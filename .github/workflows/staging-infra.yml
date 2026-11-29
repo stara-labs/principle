@@ -42,6 +42,15 @@ jobs:
             echo "::error::Staging OpenTofu initialization failed; raw output withheld from public CI."
             exit 1
           fi
+          # Recover the one synthetic service from a failed initial create in place.
+          if tofu state pull 2>"$scratch/state.log" | jq -e '
+            .resources[]? | select(.type == "google_cloud_run_v2_service" and .name == "marker") |
+            .instances[]? | select(.status == "tainted" and
+              .attributes.name == "principle-staging-marker" and
+              .attributes.project == "principle-staging-202611")
+          ' > /dev/null; then
+            tofu untaint google_cloud_run_v2_service.marker > "$scratch/untaint.log" 2>&1
+          fi
           if ! tofu plan -input=false -lock-timeout=90s -out="$scratch/plan" > "$scratch/plan.log" 2>&1; then
             echo "::error::Staging OpenTofu plan failed; raw output withheld from public CI."
             exit 1

@@ -43,17 +43,28 @@ resource "google_cloud_run_v2_service" "marker" {
 
     containers {
       image = var.image
+
+      ports {
+        container_port = 8080
+      }
+
+      startup_probe {
+        timeout_seconds   = 2
+        period_seconds    = 5
+        failure_threshold = 8
+        http_get {
+          path = "/commit.txt"
+          port = 8080
+        }
+      }
+
       resources {
         cpu_idle = true
         limits = {
           cpu    = "1"
-          memory = "128Mi"
+          memory = "256Mi"
         }
       }
     }
-  }
-
-  lifecycle {
-    ignore_changes = [template[0].containers[0].image]
   }
 }
