@@ -12,6 +12,17 @@ directly to `main` or bypass a failed, pending, or missing check. Use only synth
 fixtures and staging. Never commit secrets, real tax data, or private partner materials,
 or expose them in CI output.
 
+## Keep the design simple
+
+Use the simplest design that meets the agreed behavior and security needs.
+Keep ordinary product logic in the app or API. Run migrations through the
+release pipeline, and run tests and one-off diagnostics in CI or on demand.
+
+Add a queue, worker, scheduler, or separate service only for a concrete need:
+for example, work that must outlive a request, safe retries, a security boundary,
+or measured load. Explain that need in the ticket and PR. Do not leave temporary
+diagnostic jobs deployed by default.
+
 ## Design and frontend
 
 Components and interaction patterns must adhere to the
