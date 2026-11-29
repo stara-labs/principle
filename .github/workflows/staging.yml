@@ -44,7 +44,7 @@ jobs:
             test "$?" -eq 1
             echo 'infra=true' >> "$GITHUB_OUTPUT"
           fi
-          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- infra/staging-edge-ip; then
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- infra/staging-edge-ip scripts/ci/verify-staging-address-plan.py; then
             echo 'address=false' >> "$GITHUB_OUTPUT"
           else
             test "$?" -eq 1
