@@ -44,6 +44,7 @@ resource "google_cloud_run_v2_service" "marker" {
     containers {
       image = var.image
       resources {
+        cpu_idle = true
         limits = {
           cpu    = "1"
           memory = "128Mi"
