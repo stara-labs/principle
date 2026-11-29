@@ -1,0 +1,9 @@
+# Local environment, infrastructure and short-lived CI credentials
+.env
+.env.*
+!.env.example
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+gha-creds-*.json
