@@ -62,16 +62,11 @@ jobs:
             echo "::error::Staging OpenTofu plan failed; raw output withheld from public CI."
             exit 1
           fi
-          if ! tofu show -json "$scratch/plan" 2>"$scratch/show.log" | jq -e '
-            [.resource_changes[]? |
-              select(.mode == "managed") |
-              select(.address != "google_cloud_run_v2_service.marker" or
-                     (.change.actions | any(. == "delete")))] | length == 0
-          ' > /dev/null; then
-            echo "::error::Unexpected infrastructure change; nothing applied."
+          if ! tofu show -json "$scratch/plan" 2>"$scratch/show.log" |
+            python3 ../../scripts/ci/verify-staging-address-plan.py; then
+            echo "::error::Unexpected address plan; nothing applied."
             exit 1
           fi
-          printf 'Reviewed main commit: %s\nPlan digest: %s\n' "$GITHUB_SHA" "$(sha256sum "$scratch/plan" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
           if ! tofu apply -input=false "$scratch/plan" > "$scratch/apply.log" 2>&1; then
             echo "::error::Staging OpenTofu apply failed; raw output withheld from public CI."
             exit 1
