@@ -1,0 +1,71 @@
+name: Apply private staging HTTPS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/staging-edge/**'
+      - '.github/workflows/staging-edge.yml'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: principle-staging-edge
+  queue: max
+jobs:
+  edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: principle-staging-202611
+          workload_identity_provider: projects/819610010044/locations/global/workloadIdentityPools/github-edge/providers/principle
+          service_account: stage-edge@principle-staging-202611.iam.gserviceaccount.com
+      - name: Apply the exact reviewed HTTPS plan
+        working-directory: infra/staging-edge
+        env:
+          TF_VAR_staging_iap_member: ${{ secrets.STAGING_IAP_MEMBER }}
+          TF_IN_AUTOMATION: "true"
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          if ! tofu init -input=false -lockfile=readonly >"$scratch/init.log" 2>&1; then
+            echo "::error::Staging edge initialization failed; raw output withheld."
+            exit 1
+          fi
+          if ! tofu plan -input=false -lock-timeout=90s -out="$scratch/plan" >"$scratch/plan.log" 2>&1; then
+            echo "::error::Staging edge plan failed; raw output withheld."
+            exit 1
+          fi
+          if ! tofu show -json "$scratch/plan" 2>"$scratch/show.log" | jq -e '
+            ["google_compute_region_network_endpoint_group.marker",
+             "google_compute_backend_service.edge",
+             "google_cloud_run_v2_service_iam_member.iap_invoker",
+             "google_iap_web_backend_service_iam_member.reviewer",
+             "google_compute_url_map.edge",
+             "google_compute_managed_ssl_certificate.edge",
+             "google_compute_ssl_policy.edge",
+             "google_compute_target_https_proxy.edge",
+             "google_compute_global_forwarding_rule.https"] as $scope |
+            [.resource_changes[]? | select(.mode == "managed")] as $resources |
+            ($resources | map(.address) | sort) == ($scope | sort) and
+            all($resources[]; .change.actions == ["create"] or .change.actions == ["no-op"])
+          ' >/dev/null; then
+            echo "::error::Unexpected staging edge plan; nothing applied."
+            exit 1
+          fi
+          printf 'Reviewed main commit: %s\nPlan digest: %s\n' "$GITHUB_SHA" "$(sha256sum "$scratch/plan" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          if ! tofu apply -input=false "$scratch/plan" >"$scratch/apply.log" 2>&1; then
+            echo "::error::Staging edge apply failed; raw output withheld."
+            exit 1
+          fi
+          printf 'Configured one private staging HTTPS listener. DNS IPv4: %s\n' "$(tofu output -raw staging_a_record)" >> "$GITHUB_STEP_SUMMARY"
