@@ -13,8 +13,9 @@ terraform {
 }
 
 provider "google" {
-  project = "principle-staging-202611"
-  region  = "us-central1"
+  project                         = "principle-staging-202611"
+  region                          = "us-central1"
+  add_terraform_attribution_label = false
 }
 
 locals {
