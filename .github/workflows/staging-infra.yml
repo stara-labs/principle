@@ -5,11 +5,18 @@ on:
       image:
         type: string
         required: true
+      marker_changed:
+        type: boolean
+        required: true
+      reserve_address:
+        type: boolean
+        required: true
 permissions:
   contents: read
   id-token: write
 jobs:
   apply:
+    if: inputs.marker_changed
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -70,3 +77,55 @@ jobs:
             exit 1
           fi
           echo 'Applied this exact private plan in staging.' >> "$GITHUB_STEP_SUMMARY"
+  reserve-address:
+    if: inputs.reserve_address
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: principle-staging-202611
+          workload_identity_provider: projects/819610010044/locations/global/workloadIdentityPools/github-infra/providers/principle
+          service_account: stage-infra@principle-staging-202611.iam.gserviceaccount.com
+      - name: Reserve only the staging A-record address
+        working-directory: infra/staging-edge-ip
+        env:
+          TF_IN_AUTOMATION: "true"
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          if ! tofu init -input=false -lockfile=readonly >"$scratch/init.log" 2>&1; then
+            echo "::error::Address initialization failed; raw output withheld."
+            exit 1
+          fi
+          if ! tofu plan -input=false -lock-timeout=90s -out="$scratch/plan" >"$scratch/plan.log" 2>&1; then
+            echo "::error::Address plan failed; raw output withheld."
+            exit 1
+          fi
+          if ! tofu show -json "$scratch/plan" 2>"$scratch/show.log" | jq -e '
+            [.resource_changes[]? | select(.mode == "managed")] |
+            length == 1 and all(.[]; .address == "google_compute_global_address.staging"
+              and (.change.actions == ["create"] or .change.actions == ["no-op"])
+              and .change.after.project == "principle-staging-202611"
+              and .change.after.name == "principle-staging-edge"
+              and .change.after.address_type == "EXTERNAL"
+              and .change.after.ip_version == "IPV4")' >/dev/null; then
+            echo "::error::Unexpected address plan; nothing applied."
+            exit 1
+          fi
+          if ! tofu apply -input=false "$scratch/plan" >"$scratch/apply.log" 2>&1; then
+            echo "::error::Address apply failed; raw output withheld."
+            exit 1
+          fi
+          ip="$(tofu output -raw staging_a_record)"
+          [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]
+          printf 'Namecheap A record for staging.principle.tax: %s\n' "$ip" >> "$GITHUB_STEP_SUMMARY"

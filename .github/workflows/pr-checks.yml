@@ -25,6 +25,12 @@ jobs:
           tofu fmt -check
           tofu init -backend=false -input=false
           tofu validate
+      - name: Validate the staging DNS address without cloud credentials
+        working-directory: infra/staging-edge-ip
+        run: |
+          tofu fmt -check
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
       - name: Build and verify the marker without cloud credentials
         shell: bash
         run: |
