@@ -31,6 +31,12 @@ jobs:
           tofu fmt -check
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
+      - name: Validate staging HTTPS without cloud credentials
+        working-directory: infra/staging-edge
+        run: |
+          tofu fmt -check
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
       - name: Build and verify the marker without cloud credentials
         shell: bash
         run: |
