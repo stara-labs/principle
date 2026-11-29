@@ -1,0 +1,125 @@
+name: Deploy main to staging
+on:
+  push:
+    branches: [main]
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: principle-staging
+  queue: max
+env:
+  PROJECT: principle-staging-202611
+  REGION: us-central1
+  SERVICE: principle-staging-marker
+  REGISTRY: us-central1-docker.pkg.dev
+  IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-images/marker
+  PROVIDER: projects/819610010044/locations/global/workloadIdentityPools/github-release/providers/principle
+  SERVICE_ACCOUNT: stage-release@principle-staging-202611.iam.gserviceaccount.com
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      infra: ${{ steps.scope.outputs.infra }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether staging infrastructure changed
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- infra/staging .github/workflows/staging-infra.yml; then
+            echo 'infra=false' >> "$GITHUB_OUTPUT"
+          else
+            test "$?" -eq 1
+            echo 'infra=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build isolated synthetic marker
+        run: docker build --platform linux/amd64 --build-arg "REVISION=$GITHUB_SHA" -t "$IMAGE:$GITHUB_SHA" deploy/staging-marker
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: publish-auth
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: false
+      - name: Push the exact image and record its digest
+        id: image
+        env:
+          ACCESS_TOKEN: ${{ steps.publish-auth.outputs.access_token }}
+        run: |
+          printf '%s' "$ACCESS_TOKEN" | docker login --username oauth2accesstoken --password-stdin "$REGISTRY"
+          trap 'docker logout "$REGISTRY" >/dev/null' EXIT
+          docker push "$IMAGE:$GITHUB_SHA"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")"
+          [[ "$digest" =~ @sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+  infra:
+    needs: publish
+    if: needs.publish.outputs.infra == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/staging-infra.yml
+    with:
+      image: ${{ needs.publish.outputs.digest }}
+  deploy:
+    needs: [publish, infra]
+    if: ${{ always() && needs.publish.result == 'success' && (needs.infra.result == 'success' || needs.infra.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Deploy immutable image and read serving revision
+        id: service
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          gcloud run services update "$SERVICE" --image "$DIGEST" --project "$PROJECT" --region "$REGION" --quiet >/dev/null
+          url="$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)')"
+          revision="$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.latestReadyRevisionName)')"
+          actual="$(gcloud run revisions describe "$revision" --project "$PROJECT" --region "$REGION" --format='value(status.imageDigest)')"
+          test "$actual" = "$DIGEST"
+          printf 'url=%s\nrevision=%s\n' "$url" "$revision" >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: smoke-auth
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ steps.service.outputs.url }}
+          id_token_include_email: true
+          create_credentials_file: false
+      - name: Verify the serving endpoint contains the exact merged commit
+        env:
+          URL: ${{ steps.service.outputs.url }}
+          AUTH_TOKEN: ${{ steps.smoke-auth.outputs.id_token }}
+          REVISION: ${{ steps.service.outputs.revision }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          curl --silent --show-error --fail --max-time 30 --retry 2 -H "Authorization: Bearer $AUTH_TOKEN" "$URL/commit.txt" | bash deploy/staging-marker/verify-marker.sh "$GITHUB_SHA"
+          status="$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' "$URL/commit.txt")"
+          case "$status" in 401|403) ;; *) echo "Unexpected anonymous status: $status"; exit 1;; esac
+          printf 'Commit: %s\nImage: %s\nReady revision: %s\nAuthenticated SHA matched; anonymous request denied.\n' "$GITHUB_SHA" "$DIGEST" "$REVISION" >> "$GITHUB_STEP_SUMMARY"
