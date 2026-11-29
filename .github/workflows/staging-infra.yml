@@ -1,0 +1,63 @@
+name: Apply staging infrastructure
+on:
+  workflow_call:
+    inputs:
+      image:
+        type: string
+        required: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/staging
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: principle-staging-202611
+          workload_identity_provider: projects/819610010044/locations/global/workloadIdentityPools/github-infra/providers/principle
+          service_account: stage-infra@principle-staging-202611.iam.gserviceaccount.com
+      - name: Plan and apply reviewed staging-only infrastructure
+        env:
+          TF_VAR_image: ${{ inputs.image }}
+          TF_IN_AUTOMATION: "true"
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          if ! tofu init -input=false > "$scratch/init.log" 2>&1; then
+            echo "::error::Staging OpenTofu initialization failed; raw output withheld from public CI."
+            exit 1
+          fi
+          if ! tofu plan -input=false -lock-timeout=90s -out="$scratch/plan" > "$scratch/plan.log" 2>&1; then
+            echo "::error::Staging OpenTofu plan failed; raw output withheld from public CI."
+            exit 1
+          fi
+          if ! tofu show -json "$scratch/plan" 2>"$scratch/show.log" | jq -e '
+            [.resource_changes[]? |
+              select(.mode == "managed") |
+              select(.address != "google_cloud_run_v2_service.marker" or
+                     (.change.actions | any(. == "delete")))] | length == 0
+          ' > /dev/null; then
+            echo "::error::Unexpected infrastructure change; nothing applied."
+            exit 1
+          fi
+          printf 'Reviewed main commit: %s\nPlan digest: %s\n' "$GITHUB_SHA" "$(sha256sum "$scratch/plan" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          if ! tofu apply -input=false "$scratch/plan" > "$scratch/apply.log" 2>&1; then
+            echo "::error::Staging OpenTofu apply failed; raw output withheld from public CI."
+            exit 1
+          fi
+          echo 'Applied this exact private plan in staging.' >> "$GITHUB_STEP_SUMMARY"

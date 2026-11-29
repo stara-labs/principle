@@ -1,0 +1,36 @@
+name: PR checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  bootstrap-required:
+    name: bootstrap-required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check synthetic bootstrap fixture
+        run: bash scripts/ci/verify-bootstrap.sh
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - name: Validate staging configuration without cloud credentials
+        working-directory: infra/staging
+        run: |
+          tofu fmt -check
+          tofu init -backend=false -input=false
+          tofu validate
+      - name: Build and verify the marker without cloud credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 --build-arg "REVISION=$GITHUB_SHA" -t principle-marker:pr deploy/staging-marker
+          container="$(docker run -d -p 127.0.0.1::8080 principle-marker:pr)"
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          address="$(docker port "$container" 8080/tcp)"
+          curl --silent --show-error --fail --retry 5 --retry-delay 1 --retry-connrefused --max-time 15 "http://$address/commit.txt" | bash deploy/staging-marker/verify-marker.sh "$GITHUB_SHA"
