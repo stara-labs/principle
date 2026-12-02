@@ -1,0 +1,9 @@
+.page {
+  --color-text: #18242d;
+
+  max-inline-size: 42rem;
+  margin-inline: auto;
+  padding: 2rem 1rem;
+  color: var(--color-text);
+  font-family: system-ui, sans-serif;
+}

@@ -1,0 +1,33 @@
+{
+  "name": "principle",
+  "private": true,
+  "workspaces": ["apps/web", "apps/api"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test:app",
+    "typecheck": "tsc -p apps/web/tsconfig.json && tsc -p apps/api/tsconfig.json",
+    "lint": "eslint --config apps/web/eslint.config.mjs 'apps/**/*.{ts,tsx}' && stylelint --config apps/web/stylelint.config.mjs 'apps/web/src/**/*.module.css'",
+    "format:check": "prettier --check 'apps/**/*.{ts,tsx,css}'",
+    "test:app": "vitest run apps",
+    "test:integration": "node --import tsx --test tests/integration/api/*.test.ts",
+    "test:acceptance": "cucumber-js --import 'tests/acceptance/*.mjs' 'tests/acceptance/*.feature'",
+    "verify:compose": "bash scripts/ci/verify-compose.sh"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^11.3.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^22.15.3",
+    "eslint": "^9.26.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "jsdom": "^26.1.0",
+    "playwright": "^1.51.1",
+    "prettier": "^3.5.3",
+    "stylelint": "^16.19.1",
+    "stylelint-config-standard": "^38.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.32.0",
+    "vitest": "^3.1.3"
+  }
+}

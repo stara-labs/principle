@@ -7,3 +7,7 @@
 *.tfstate.*
 *.tfplan
 gha-creds-*.json
+
+# npm dependencies and app build output
+node_modules/
+apps/web/dist/
