@@ -3,8 +3,7 @@ import { loadRecords, type AppRecord } from "./records";
 import styles from "./App.module.css";
 
 type RecordState =
-  | { status: "loading" | "error" }
-  | { status: "loaded"; records: AppRecord[] };
+  { status: "loading" | "error" } | { status: "loaded"; records: AppRecord[] };
 
 export function App() {
   const [state, setState] = useState<RecordState>({ status: "loading" });

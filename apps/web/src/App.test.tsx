@@ -11,14 +11,20 @@ afterEach(() => {
 it("presents API records in an accessible named list", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockResolvedValue(Response.json([{ id: 1, name: "Synthetic practice" }])),
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json([{ id: 1, name: "Synthetic practice" }]),
+      ),
   );
 
   render(<App />);
 
   expect(screen.getByRole("status").textContent).toBe("Loading records…");
   const list = await screen.findByRole("list", { name: "Synthetic records" });
-  expect(within(list).getByRole("listitem").textContent).toBe("Synthetic practice");
+  expect(within(list).getByRole("listitem").textContent).toBe(
+    "Synthetic practice",
+  );
 });
 
 it("announces a record request failure", async () => {
@@ -26,5 +32,7 @@ it("announces a record request failure", async () => {
 
   render(<App />);
 
-  expect((await screen.findByRole("alert")).textContent).toBe("Records are unavailable.");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Records are unavailable.",
+  );
 });

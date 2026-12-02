@@ -1,7 +1,11 @@
 import { Pool } from "pg";
 
 export function openDatabase(connectionString: string) {
-  return new Pool({ connectionString, connectionTimeoutMillis: 2000, query_timeout: 2500 });
+  return new Pool({
+    connectionString,
+    connectionTimeoutMillis: 2000,
+    query_timeout: 2500,
+  });
 }
 
 export async function migrate(pool: Pool) {

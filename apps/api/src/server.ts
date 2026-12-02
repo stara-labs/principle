@@ -8,7 +8,9 @@ export function createApp(pool: Pool) {
 
     if (request.method !== "GET") {
       response.setHeader("Allow", "GET");
-      response.writeHead(405).end(JSON.stringify({ error: "Method not allowed" }));
+      response
+        .writeHead(405)
+        .end(JSON.stringify({ error: "Method not allowed" }));
       return;
     }
 
@@ -36,7 +38,9 @@ export function createApp(pool: Pool) {
           response.writeHead(404).end(JSON.stringify({ error: "Not found" }));
       }
     } catch {
-      response.writeHead(503).end(JSON.stringify({ error: "Database unavailable" }));
+      response
+        .writeHead(503)
+        .end(JSON.stringify({ error: "Database unavailable" }));
     }
   });
 }
