@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: principle
+      POSTGRES_USER: principle
+      POSTGRES_PASSWORD: local-synthetic-only
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "principle", "-d", "principle"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  app:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      APP_HOST: 0.0.0.0
+      PGHOST: db
+      PGDATABASE: principle
+      PGUSER: principle
+      PGPASSWORD: local-synthetic-only
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/ready',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  db-data:
