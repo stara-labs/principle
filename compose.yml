@@ -1,0 +1,56 @@
+x-app-build: &app-build
+  context: .
+  dockerfile: apps/api/Dockerfile
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: principle
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD, pg_isready, -h, '127.0.0.1', -U, postgres, -d, principle]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  api:
+    build: *app-build
+    command: [npm, run, start, --workspace, '@principle/api']
+    environment:
+      DATABASE_URL: postgresql://postgres@db:5432/principle
+    ports:
+      - '127.0.0.1:${API_PORT:-3000}:3000'
+    networks: [default, database]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/ready').then(r => { if (!r.ok) process.exit(1) })"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  web:
+    build: *app-build
+    command: [npm, run, start, --workspace, '@principle/web']
+    environment:
+      API_ORIGIN: http://api:3000
+    ports:
+      - '127.0.0.1:${WEB_PORT:-5173}:5173'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/').then(r => { if (!r.ok) process.exit(1) })"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+
+networks:
+  database:
+    internal: true
+
+volumes:
+  db-data:

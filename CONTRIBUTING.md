@@ -12,6 +12,38 @@ directly to `main` or bypass a failed, pending, or missing check. Use only synth
 fixtures and staging. Never commit secrets, real tax data, or private partner materials,
 or expose them in CI output.
 
+## Local application
+
+Install Docker with the Compose v2 plugin (including `up --wait`). From the root of a fresh
+clone run:
+
+```sh
+docker compose up --build --wait
+```
+
+Open `http://localhost:5173` to view the synthetic record. The API exposes records at
+`http://localhost:3000/api/records` and readiness at `http://localhost:3000/ready`.
+The API applies migrations and inserts the synthetic seed during initial startup. Compose
+keeps data across restarts in its project volume. Use `docker compose down --volumes` to
+remove the local stack and its disposable data. Startup requires no GCP credentials.
+
+The local and CI database uses PostgreSQL 16 on an internal Compose network. The staging
+application slice should select PostgreSQL 16 for its database, run the same migrations
+through the release workflow, and use the same schema-dependent API readiness endpoint.
+
+With Node.js 22 and npm installed, run `npm ci` and `npm run check` from the repository root.
+For Compose verification, install the Playwright Chromium browser and its OS dependencies
+with `npm exec -- playwright install --with-deps chromium` on CI Linux. On a supported
+workstation with browser dependencies installed, use `npm exec -- playwright install chromium`.
+Run `npm run verify:compose` to exercise a separate disposable stack with dynamically assigned
+ports. The verifier exercises API readiness, browser rendering, and persistence across a full
+stop and start, and removes its Compose volume on exit.
+
+Record Compose and app check evidence for the exact PR revision in
+[PRI-10](https://linear.app/principle-tax/issue/PRI-10/set-up-the-new-repo-and-environments).
+Use `release:none` for this slice. Record the failed app-only and corrected revisions with
+their `bootstrap-required` results and GitHub merge eligibility when available.
+
 ## Keep the design simple
 
 Use the simplest design that meets the agreed behavior and security needs.
