@@ -65,9 +65,10 @@ Then("the browser shows the added record after reload", async function () {
     .getByText("Synthetic fixture practice", { exact: true }).waitFor();
 });
 
-When("I stop and start the full stack with the same volume", function () {
+When("I stop and start the full stack with the same volume", async function () {
   compose("stop");
   compose("up", "--build", "--wait");
+  await this.page.goto(origin("web", "5173"));
 });
 
 Then("the seeded record is present exactly once", function () {
