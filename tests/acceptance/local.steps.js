@@ -52,6 +52,7 @@ function verifyDatabase() {
   );
   assert.equal(volume.Labels["com.docker.compose.project"], project);
   assert.equal(volume.Labels["com.docker.compose.volume"], "data");
+  return volume;
 }
 
 function sql(statement) {
@@ -171,10 +172,11 @@ When(
   "I start the stopped stack normally with the same volume",
   { timeout: 150_000 },
   function () {
-    verifyDatabase();
+    const { CreatedAt: createdAt } = verifyDatabase();
+    assert.ok(createdAt, "Docker must report the volume creation timestamp");
     compose("stop");
     compose("up", "--wait", "--wait-timeout", "120");
-    verifyDatabase();
+    assert.equal(verifyDatabase().CreatedAt, createdAt);
     assert.notEqual(apiInstance().startedAt, this.api.startedAt);
   },
 );
