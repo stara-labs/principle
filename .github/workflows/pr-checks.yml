@@ -8,7 +8,7 @@ jobs:
   bootstrap-required:
     name: bootstrap-required
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
         with:
@@ -46,3 +46,14 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null' EXIT
           address="$(docker port "$container" 8080/tcp)"
           curl --silent --show-error --fail --retry 5 --retry-delay 1 --retry-all-errors --retry-max-time 12 --max-time 5 "http://$address/commit.txt" | bash deploy/staging-marker/verify-marker.sh "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Check applications
+        run: npm run check
+      - name: Install Chromium for acceptance tests
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify disposable Compose stack
+        run: npm run check:compose
