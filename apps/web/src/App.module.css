@@ -1,0 +1,17 @@
+:root {
+  --page-background: #f6f8fa;
+  --text-color: #182433;
+}
+
+body {
+  margin: 0;
+  background: var(--page-background);
+  color: var(--text-color);
+  font-family: system-ui, sans-serif;
+}
+
+.content {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}

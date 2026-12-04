@@ -34,6 +34,30 @@ Use semantic HTML and accessible React components, CSS Modules for component sty
 custom properties for shared tokens. For example, a panel collapse control is a native
 button with an accessible name and a clear keyboard path to reopen it.
 
+## Local application
+
+Install Docker Engine with the Compose v2 plugin, or Docker Desktop, and start the Docker daemon.
+From a fresh clone with local ports 5173 and 3000 available, run:
+
+```sh
+docker compose up --build --wait
+```
+
+Open <http://127.0.0.1:5173> to see the synthetic record. The API exposes the same
+record at <http://127.0.0.1:3000/api/records/sample-return> and reports database
+readiness at <http://127.0.0.1:3000/health/ready>. Startup applies the database
+migration and inserts the synthetic records. The local PostgreSQL 17 instance uses
+trust authentication on the private Compose network and has no published port. Local
+startup requires no GCP credentials.
+
+`docker compose down` stops the stack and preserves local data. `docker compose down --volumes`
+also erases the disposable database for this Compose project.
+
+The later staging application slice should use PostgreSQL major 17 and check the same API
+readiness endpoint against the migrated staging database. The endpoint returns HTTP 200
+when the application schema is queryable and the initial migration is recorded, and
+HTTP 503 when the database is unreachable or the application schema is missing.
+
 ## Tests
 
 Put unit and component tests beside their source, API/Postgres tests under
@@ -42,6 +66,26 @@ Put unit and component tests beside their source, API/Postgres tests under
 changed and why. Run the same checks locally and in CI. The current synthetic bootstrap
 check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not prove
 application behavior.
+
+Install Node.js 24 and use the npm version bundled with it. The `bootstrap-required` job
+runs the same application and Compose entry points as developers run locally:
+
+```sh
+npm ci
+npm run check
+npx --no-install playwright install chromium
+npm run check:compose
+```
+
+On Linux, install Playwright's Chromium system dependencies as needed. The Compose
+verifier uses a unique project and dynamically assigned loopback ports. It validates
+project ownership before integration, checks an empty-schema PostgreSQL fixture read-only,
+and removes the test project's containers and volume when it exits.
+
+Link application check evidence and the corresponding PR to
+[PRI-10](https://linear.app/principle-tax/issue/PRI-10/set-up-the-new-repo-and-environments).
+Record the app-only failure and corrected success with their exact head SHAs and Actions
+runs when verifying the required GitHub gate.
 
 Record decisions that change conventions in `docs/decisions/` and update this guide in the
 same PR when the convention changes.

@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: principle_local
+      POSTGRES_DB: principle_local
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, principle_local, -d, principle_local]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    init: true
+    environment:
+      PGHOST: db
+      PGUSER: principle_local
+      PGDATABASE: principle_local
+      NODE_ENV: development
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${PRINCIPLE_API_PORT-3000}:3000'
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health/ready',{signal:AbortSignal.timeout(3500)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  web:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    init: true
+    command: [npm, run, dev, --workspace, apps/web]
+    environment:
+      API_ORIGIN: http://api:3000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${PRINCIPLE_WEB_PORT-5173}:5173'
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5173/',{signal:AbortSignal.timeout(2000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  data:
