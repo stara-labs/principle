@@ -10,7 +10,16 @@ assert.match(project ?? "", /^principle-test-[a-f0-9-]{36}$/);
 function compose(...args) {
   return execFileSync(
     "docker",
-    ["compose", "--env-file", "/dev/null", "-f", "compose.yml", "-p", project, ...args],
+    [
+      "compose",
+      "--env-file",
+      "/dev/null",
+      "-f",
+      "compose.yml",
+      "-p",
+      project,
+      ...args,
+    ],
     { encoding: "utf8", timeout: 130_000 },
   ).trim();
 }

@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import styles from "./App.module.css";
 
 type RecordState =
-  | { status: "loading" | "error" }
-  | { status: "ready"; label: string };
+  { status: "loading" | "error" } | { status: "ready"; label: string };
 
 export function App() {
   const [record, setRecord] = useState<RecordState>({ status: "loading" });

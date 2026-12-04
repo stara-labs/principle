@@ -52,7 +52,9 @@ test("a reachable disposable database without app relations yields 503", async (
         { signal: AbortSignal.timeout(5000) },
       );
       assert.equal(response.status, 503);
-      assert.deepEqual(await response.json(), { error: "Database unavailable" });
+      assert.deepEqual(await response.json(), {
+        error: "Database unavailable",
+      });
     } finally {
       await new Promise((resolve, reject) => {
         api.close((error) => (error ? reject(error) : resolve()));
