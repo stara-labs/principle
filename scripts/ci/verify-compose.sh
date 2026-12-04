@@ -22,7 +22,55 @@ cleanup() {
   if (( status != 0 )); then
     "${compose[@]}" logs --no-color || true
   fi
-  "${compose[@]}" down --volumes || status=1
+
+  local ids id labels names service
+  if ids=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$project"); then
+    while IFS= read -r id; do
+      [[ -n "$id" ]] || continue
+      if labels=$(docker container inspect --format '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}' "$id"); then
+        case "$labels" in
+          "$project/db"|"$project/api"|"$project/web")
+            docker container rm -f "$id" || status=1
+            continue
+            ;;
+        esac
+      fi
+      echo "Preserving container $id because its ownership could not be verified." >&2
+      status=1
+    done <<< "$ids"
+  else
+    status=1
+  fi
+
+  if ids=$(docker network ls -q --no-trunc --filter "name=^${project}_default$"); then
+    while IFS= read -r id; do
+      [[ -n "$id" ]] || continue
+      if labels=$(docker network inspect --format '{{.Name}}/{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.network"}}' "$id") &&
+        [[ "$labels" == "${project}_default/$project/default" ]]; then
+        docker network rm "$id" || status=1
+      else
+        echo "Preserving network $id because its ownership could not be verified." >&2
+        status=1
+      fi
+    done <<< "$ids"
+  else
+    status=1
+  fi
+
+  if names=$(docker volume ls --format '{{.Name}}'); then
+    if grep -Fxq "$volume" <<< "$names"; then
+      if labels=$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' "$volume") &&
+        [[ "$labels" == "$project/data" ]]; then
+        docker volume rm "$volume" || status=1
+      else
+        echo "Preserving volume $volume because its ownership could not be verified." >&2
+        status=1
+      fi
+    fi
+  else
+    status=1
+  fi
+
   exit "$status"
 }
 trap cleanup EXIT

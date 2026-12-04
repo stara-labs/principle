@@ -28,7 +28,10 @@ function verifyDatabase() {
   const container = compose("ps", "-q", "db");
   assert.ok(container);
   const [db] = JSON.parse(
-    execFileSync("docker", ["inspect", container], { encoding: "utf8" }),
+    execFileSync("docker", ["inspect", container], {
+      encoding: "utf8",
+      timeout: 5_000,
+    }),
   );
   const volumeName = `${project}_data`;
   assert.equal(db.Config.Labels["com.docker.compose.project"], project);
@@ -44,6 +47,7 @@ function verifyDatabase() {
   const [volume] = JSON.parse(
     execFileSync("docker", ["volume", "inspect", volumeName], {
       encoding: "utf8",
+      timeout: 5_000,
     }),
   );
   assert.equal(volume.Labels["com.docker.compose.project"], project);
@@ -98,6 +102,8 @@ After(async function () {
 
 Then(
   "PostgreSQL, the API and the browser show {string}",
+  // Allow four Compose calls, two Docker inspections, the fetch, and both browser waits.
+  { timeout: 560_000 },
   async function (label) {
     assert.equal(
       sql("SELECT label FROM demo_records WHERE key = 'sample-return'"),
