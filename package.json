@@ -1,0 +1,11 @@
+{
+  "name": "principle",
+  "private": true,
+  "workspaces": ["apps/api"],
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "npm test --workspace apps/api"
+  }
+}
