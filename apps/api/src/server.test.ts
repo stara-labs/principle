@@ -39,28 +39,62 @@ test('npm start serves GET /health on loopback', { timeout: 10_000 }, async (t) 
     detached: !isWindows,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const closed = once(child, 'close');
+  let childClosed = false;
+  const closed = once(child, 'close').then((result) => {
+    childClosed = true;
+    return result;
+  });
   const output = createInterface({ input: child.stdout });
+
+  async function waitForClose(close: Promise<unknown[]>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, 1_000);
+    });
+    try {
+      return await Promise.race([close, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function signalProcessGroup(pid: number, signal: NodeJS.Signals) {
+    try {
+      process.kill(-pid, signal);
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  }
+
   t.after(async () => {
     output.close();
-    if (child.pid && isWindows) {
-      if (child.exitCode === null && child.signalCode === null) {
-        const cleanup = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+    try {
+      const pid = child.pid;
+      if (pid && isWindows && !childClosed) {
+        const cleanup = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
           stdio: ['ignore', 'ignore', 'inherit'],
         });
-        const [code] = await once(cleanup, 'close');
-        if (child.exitCode === null && child.signalCode === null) {
-          assert.equal(code, 0, 'taskkill failed to stop the npm start process tree');
+        try {
+          const result = await waitForClose(once(cleanup, 'close'));
+          assert.ok(result, 'taskkill timed out while stopping the npm start process tree');
+          if (result[0] !== 0) {
+            assert.ok(await waitForClose(closed), `taskkill exited with code ${result[0]} and npm start did not close`);
+            return;
+          }
+        } finally {
+          cleanup.unref();
+          if (cleanup.exitCode === null && cleanup.signalCode === null) cleanup.kill();
         }
+      } else if (pid && !isWindows) {
+        signalProcessGroup(pid, 'SIGTERM');
+        if (await waitForClose(closed)) return;
+        signalProcessGroup(pid, 'SIGKILL');
       }
-    } else if (child.pid) {
-      try {
-        process.kill(-child.pid, 'SIGTERM');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
+      assert.ok(await waitForClose(closed), 'npm start did not close after forced teardown');
+    } finally {
+      child.stdout.destroy();
+      child.unref();
     }
-    await closed;
   });
 
   const origin = await Promise.race([
