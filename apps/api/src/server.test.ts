@@ -5,9 +5,13 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { createApiServer, loopback } from './server.ts';
 
-test('GET /health returns JSON and an unmapped route returns 404', async (t) => {
+test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_000 }, async (t) => {
   const server = createApiServer();
-  t.after(() => server[Symbol.asyncDispose]());
+  t.after(() => {
+    const disposed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    return disposed;
+  });
   server.listen(0, loopback);
   await once(server, 'listening');
 
@@ -15,28 +19,41 @@ test('GET /health returns JSON and an unmapped route returns 404', async (t) => 
   assert.ok(address && typeof address === 'object');
   const origin = `http://${loopback}:${address.port}`;
 
-  const health = await fetch(`${origin}/health`);
+  const health = await fetch(`${origin}/health`, { signal: t.signal });
   assert.equal(health.status, 200);
   assert.equal(health.headers.get('content-type'), 'application/json');
   assert.deepEqual(await health.json(), { status: 'ok' });
 
-  const missing = await fetch(`${origin}/missing`);
+  const missing = await fetch(`${origin}/missing`, { signal: t.signal });
   assert.equal(missing.status, 404);
   assert.deepEqual(await missing.json(), { error: 'not found' });
 });
 
 test('npm start serves GET /health on loopback', { timeout: 10_000 }, async (t) => {
-  const child = spawn('npm', ['start', '--workspace', 'apps/api'], {
+  const npmCli = process.env.npm_execpath;
+  assert.ok(npmCli, 'Run the startup smoke test through npm test');
+  const isWindows = process.platform === 'win32';
+  const child = spawn(process.execPath, [npmCli, 'start', '--workspace', 'apps/api'], {
     cwd: new URL('../../../', import.meta.url),
     env: { ...process.env, PORT: '0' },
-    detached: true,
+    detached: !isWindows,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const closed = once(child, 'close');
   const output = createInterface({ input: child.stdout });
   t.after(async () => {
     output.close();
-    if (child.pid) {
+    if (child.pid && isWindows) {
+      if (child.exitCode === null && child.signalCode === null) {
+        const cleanup = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+          stdio: ['ignore', 'ignore', 'inherit'],
+        });
+        const [code] = await once(cleanup, 'close');
+        if (child.exitCode === null && child.signalCode === null) {
+          assert.equal(code, 0, 'taskkill failed to stop the npm start process tree');
+        }
+      }
+    } else if (child.pid) {
       try {
         process.kill(-child.pid, 'SIGTERM');
       } catch (error) {
