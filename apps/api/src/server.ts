@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
 
 export const loopback = '127.0.0.1';
 
@@ -12,9 +13,12 @@ export function createApiServer() {
   });
 }
 
-if (import.meta.main) {
-  const port = 3000;
-  createApiServer().listen(port, loopback, () => {
-    console.log(`API listening at http://${loopback}:${port}`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = createApiServer();
+  server.listen(Number(process.env.PORT ?? 3000), loopback, () => {
+    const address = server.address();
+    if (address && typeof address === 'object') {
+      console.log(`API listening at http://${address.address}:${address.port}`);
+    }
   });
 }

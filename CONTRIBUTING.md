@@ -44,7 +44,7 @@ check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not
 application behavior.
 
 With Node 24, run `npm ci --ignore-scripts` and `npm test` from the repository root.
-The test opens a loopback server on an ephemeral port. For a manual check, run
+The API tests use ephemeral loopback ports, including a subprocess check of `npm start --workspace apps/api` with `PORT=0`. The subprocess test uses POSIX process-group cleanup. For a manual check, run
 `npm start --workspace apps/api` and request `http://127.0.0.1:3000/health`.
 Expect HTTP 200 and `{"status":"ok"}`.
 
