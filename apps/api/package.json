@@ -1,0 +1,10 @@
+{
+  "name": "@principle/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test src/server.test.ts"
+  }
+}

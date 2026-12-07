@@ -7,3 +7,4 @@
 *.tfstate.*
 *.tfplan
 gha-creds-*.json
+node_modules/
