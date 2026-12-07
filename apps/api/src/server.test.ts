@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createApiServer, loopback } from './server.ts';
 
 test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_000 }, async (t) => {
@@ -29,69 +30,32 @@ test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_
   assert.deepEqual(await missing.json(), { error: 'not found' });
 });
 
-test('npm start serves GET /health on loopback', { timeout: 10_000 }, async (t) => {
-  const npmCli = process.env.npm_execpath;
-  assert.ok(npmCli, 'Run the startup smoke test through npm test');
-  const isWindows = process.platform === 'win32';
-  const child = spawn(process.execPath, [npmCli, 'start', '--workspace', 'apps/api'], {
-    cwd: new URL('../../../', import.meta.url),
+test('API entry point starts and serves GET /health on loopback', { timeout: 10_000 }, async (t) => {
+  // Start the server directly so this PID is the listener, not a launcher.
+  const child = spawn(process.execPath, ['src/server.ts'], {
+    cwd: new URL('../', import.meta.url),
     env: { ...process.env, PORT: '0' },
-    detached: !isWindows,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  let childClosed = false;
-  const closed = once(child, 'close').then((result) => {
-    childClosed = true;
-    return result;
-  });
+  // Observe process exit independently of the stdout stream closing.
+  const exited = once(child, 'exit');
   const output = createInterface({ input: child.stdout });
 
-  async function waitForClose(close: Promise<unknown[]>) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<undefined>((resolve) => {
-      timer = setTimeout(resolve, 1_000);
-    });
-    try {
-      return await Promise.race([close, deadline]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  function signalProcessGroup(pid: number, signal: NodeJS.Signals) {
-    try {
-      process.kill(-pid, signal);
-    } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
-    }
-  }
-
   t.after(async () => {
-    output.close();
+    const deadline = new AbortController();
     try {
-      const pid = child.pid;
-      if (pid && isWindows && !childClosed) {
-        const cleanup = spawn('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
-          stdio: ['ignore', 'ignore', 'inherit'],
-        });
-        try {
-          const result = await waitForClose(once(cleanup, 'close'));
-          assert.ok(result, 'taskkill timed out while stopping the npm start process tree');
-          if (result[0] !== 0) {
-            assert.ok(await waitForClose(closed), `taskkill exited with code ${result[0]} and npm start did not close`);
-            return;
-          }
-        } finally {
-          cleanup.unref();
-          if (cleanup.exitCode === null && cleanup.signalCode === null) cleanup.kill();
-        }
-      } else if (pid && !isWindows) {
-        signalProcessGroup(pid, 'SIGTERM');
-        if (await waitForClose(closed)) return;
-        signalProcessGroup(pid, 'SIGKILL');
-      }
-      assert.ok(await waitForClose(closed), 'npm start did not close after forced teardown');
+      output.close();
+      if (!child.pid) return; // The startup assertion reports the spawn error.
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      child.kill('SIGKILL');
+      await Promise.race([
+        exited,
+        delay(1_000, undefined, { signal: deadline.signal }).then(() => {
+          assert.fail('API test process did not exit after forced teardown');
+        }),
+      ]);
     } finally {
+      deadline.abort();
       child.stdout.destroy();
       child.unref();
     }
@@ -103,10 +67,10 @@ test('npm start serves GET /health on loopback', { timeout: 10_000 }, async (t) 
         const match = /^API listening at (http:\/\/127\.0\.0\.1:[1-9]\d*)$/.exec(line);
         if (match) return match[1];
       }
-      assert.fail('npm start closed stdout before reporting a loopback listener');
+      assert.fail('API process closed stdout before reporting a loopback listener');
     })(),
-    closed.then(([code, signal]) => {
-      assert.fail(`npm start exited before reporting a loopback listener (${code ?? signal})`);
+    exited.then(([code, signal]) => {
+      assert.fail(`API process exited before reporting a loopback listener (${code ?? signal})`);
     }),
   ]);
   const health = await fetch(`${origin}/health`, { signal: t.signal });
