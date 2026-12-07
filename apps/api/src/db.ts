@@ -64,6 +64,11 @@ export function createDatabase(connectionString: string) {
               release(true);
               throw timedOut;
             }
+            // Recompute the server timeout on every checkout so pool wait counts against the query budget.
+            const remainingMs = Math.floor(deadline - performance.now());
+            if (remainingMs < 1) throw timedOut;
+            await acquired.query("SELECT set_config('statement_timeout', $1, false)", [`${remainingMs}ms`]);
+            if (expired || performance.now() >= deadline) throw timedOut;
             const { rows: [row] } = await acquired.query<{
               migrated: boolean;
               key: string | null;

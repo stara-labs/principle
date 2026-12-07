@@ -14,6 +14,8 @@ import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 const run = promisify(execFile);
 const fixtureDatabase = 'principle_integration';
 const unavailable = { error: 'service unavailable' };
+const sharedDeadlineMs = 750;
+const ciToleranceMs = 200;
 
 async function dockerCommand(...args: string[]) {
   const { stdout } = await run('docker', args, { timeout: 120_000 });
@@ -263,8 +265,6 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
             assert.equal(occupied.length, 4, 'all four API pool slots must be occupied before the next request');
             const originalPids = new Set(occupied.map(({ pid }) => pid));
 
-            const sharedDeadlineMs = 750;
-            const ciToleranceMs = 200;
             const queuedAt = performance.now();
             const response = expectJson(api.origin, '/api/records/sample-return', 503, unavailable).then(() => {
               const elapsed = performance.now() - queuedAt;
@@ -299,6 +299,13 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
           for (const result of results) {
             if (result.status === 'rejected') throw result.reason;
           }
+          const cleanupDeadline = performance.now() + ciToleranceMs;
+          let blocked = await blockedQueries();
+          while (blocked.length > 0 && performance.now() < cleanupDeadline) {
+            await delay(10);
+            blocked = await blockedQueries();
+          }
+          assert.deepEqual(blocked, [], 'timed-out API statements must stop waiting while the table lock is held');
         } finally {
           try {
             await locker.query('ROLLBACK');
@@ -366,7 +373,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         ]);
         const elapsed = performance.now() - started;
         t.diagnostic(`Database outage HTTP batch completed in ${elapsed.toFixed(1)} ms`);
-        assert.ok(elapsed < 2_000, 'unavailable database responses must be bounded');
+        assert.ok(elapsed < sharedDeadlineMs + ciToleranceMs, 'unavailable database responses must be bounded');
 
         await docker('start', name);
         assert.equal(await docker('port', name, '5432/tcp'), endpoint);
