@@ -1,10 +1,35 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import pg from 'pg';
+import { createDatabase, databaseDeadlineMs } from './db.ts';
 import { createApiServer, loopback } from './server.ts';
+
+test('database discards a client acquired after the request deadline', async (t) => {
+  const release = t.mock.fn((_destroy: boolean) => {});
+  const query = t.mock.fn(() => {});
+  const client = Object.assign(new EventEmitter(), { release, query });
+  const acquisition = Promise.withResolvers<typeof client>();
+  const connect = t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const database = createDatabase('postgresql://127.0.0.1/late_acquisition_test');
+  t.after(() => database.close());
+
+  const read = database.readSample();
+  assert.equal(connect.mock.callCount(), 1);
+  const rejected = assert.rejects(read, { message: 'Database deadline exceeded' });
+  t.mock.timers.tick(databaseDeadlineMs);
+  await rejected;
+
+  acquisition.resolve(client);
+  await acquisition.promise;
+  assert.deepEqual(release.mock.calls.map((call) => call.arguments), [[true]]);
+  assert.equal(query.mock.callCount(), 0);
+});
 
 test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_000 }, async (t) => {
   const server = createApiServer();
