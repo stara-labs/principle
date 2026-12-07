@@ -143,12 +143,14 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
   const docker = await localDocker();
   const name = `principle-api-test-${randomUUID()}`;
   const endpoint = `${loopback}:${await selectFixturePort()}`;
-  await docker('create', '--name', name, '--publish', `${endpoint}:5432`,
-    '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17');
+  const password = randomUUID();
   try {
+    await docker('create', '--name', name, '--publish', `${endpoint}:5432`,
+      '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', `POSTGRES_PASSWORD=${password}`,
+      '--env', 'POSTGRES_HOST_AUTH_METHOD=scram-sha-256', 'postgres:17');
     await docker('start', name);
     assert.equal(await docker('port', name, '5432/tcp'), endpoint);
-    const connectionString = `postgresql://postgres@${endpoint}/${fixtureDatabase}`;
+    const connectionString = `postgresql://postgres:${password}@${endpoint}/${fixtureDatabase}`;
     const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 1_000 });
     pool.on('error', () => {});
     try {
@@ -389,6 +391,11 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       await pool.end();
     }
   } finally {
-    await docker('rm', '--force', '--volumes', name);
+    try {
+      await docker('rm', '--force', '--volumes', name);
+    } catch (error) {
+      const { stderr } = error as { stderr?: string };
+      if (stderr?.trim() !== `Error response from daemon: No such container: ${name}`) throw error;
+    }
   }
 });
