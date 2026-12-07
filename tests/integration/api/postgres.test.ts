@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createServer } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
@@ -89,7 +89,7 @@ test('migration preserves the original error and discards the client when rollba
   const releases: boolean[] = [];
   const pool = {
     async connect() {
-      return {
+      return Object.assign(new EventEmitter(), {
         async query(sql: string) {
           statements.push(sql);
           if (sql.startsWith('CREATE TABLE IF NOT EXISTS public.schema_migrations')) throw migrationError;
@@ -98,7 +98,7 @@ test('migration preserves the original error and discards the client when rollba
         release(discard: boolean) {
           releases.push(discard);
         },
-      };
+      });
     },
   } as unknown as pg.Pool;
 
@@ -110,6 +110,29 @@ test('migration preserves the original error and discards the client when rollba
     'ROLLBACK',
   ]);
   assert.deepEqual(releases, [true]);
+});
+
+test('migration discards a client that emits a connection error during rollback', async () => {
+  const migrationError = new Error('migration failed');
+  const connectionError = new Error('connection lost');
+  const statements: string[] = [];
+  const releases: boolean[] = [];
+  const client = Object.assign(new EventEmitter(), {
+    async query(sql: string) {
+      statements.push(sql);
+      if (sql.startsWith('CREATE TABLE IF NOT EXISTS public.schema_migrations')) throw migrationError;
+      if (sql === 'ROLLBACK') client.emit('error', connectionError);
+    },
+    release(discard: boolean) {
+      releases.push(discard);
+    },
+  });
+  const pool = { connect: async () => client } as unknown as pg.Pool;
+
+  await assert.rejects(migrate(pool), (error: unknown) => error === migrationError);
+  assert.equal(statements.at(-1), 'ROLLBACK');
+  assert.deepEqual(releases, [true]);
+  assert.equal(client.listenerCount('error'), 0);
 });
 
 test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async (t) => {

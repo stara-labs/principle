@@ -8,6 +8,11 @@ export async function migrate(pool: Pool) {
   const sql = await readFile(new URL('../migrations/001-synthetic-records.sql', import.meta.url), 'utf8');
   const client = await pool.connect();
   let discard = true;
+  let connectionError: Error | undefined;
+  const onClientError = (error: Error) => {
+    connectionError ??= error;
+  };
+  client.on('error', onClientError);
   try {
     await client.query('BEGIN');
     try {
@@ -20,6 +25,7 @@ export async function migrate(pool: Pool) {
         await client.query('INSERT INTO public.schema_migrations (version) VALUES ($1)', [1]);
       }
       await client.query('COMMIT');
+      if (connectionError) throw connectionError;
       discard = false;
     } catch (error) {
       try {
@@ -31,7 +37,8 @@ export async function migrate(pool: Pool) {
       throw error;
     }
   } finally {
-    client.release(discard);
+    client.off('error', onClientError);
+    client.release(discard || connectionError !== undefined);
   }
 }
 
