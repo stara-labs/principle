@@ -23,6 +23,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test API health
         run: npm test
+      - name: Test API with disposable PostgreSQL 17
+        run: npm run test:integration
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
         with:
           tofu_version: 1.13.10

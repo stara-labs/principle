@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import pg from 'pg';
+import { migrate, seed } from '../../../apps/api/src/migrate.ts';
+import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
+
+const run = promisify(execFile);
+const fixtureDatabase = 'principle_integration';
+const unavailable = { error: 'service unavailable' };
+
+async function docker(...args: string[]) {
+  const { stdout } = await run('docker', args, { timeout: 120_000 });
+  return stdout.trim();
+}
+
+async function startApi(connectionString: string) {
+  const server = createApiServer(connectionString);
+  server.listen(0, loopback);
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  return {
+    origin: `http://${loopback}:${address.port}`,
+    async close() {
+      if (!server.listening) return;
+      const closed = server[Symbol.asyncDispose]();
+      server.closeAllConnections();
+      await closed;
+    },
+  };
+}
+
+async function expectJson(origin: string, path: string, status: number, body: object) {
+  const response = await fetch(`${origin}${path}`, { signal: AbortSignal.timeout(2_500) });
+  assert.equal(response.status, status, path);
+  assert.equal(response.headers.get('content-type'), 'application/json');
+  assert.deepEqual(await response.json(), body);
+}
+
+async function waitForPostgres(pool: pg.Pool) {
+  const deadline = performance.now() + 20_000;
+  while (true) {
+    try {
+      return await pool.query('SELECT current_database() AS database, current_setting(\'server_version_num\')::integer AS version');
+    } catch (error) {
+      if (performance.now() >= deadline) throw error;
+      await delay(150);
+    }
+  }
+}
+
+test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async () => {
+  // All mutation and teardown targets come from this invocation's container.
+  // A caller-supplied DATABASE_URL is never used for fixture operations.
+  const name = `principle-api-test-${randomUUID()}`;
+  await docker('create', '--name', name, '--publish', `${loopback}::5432`,
+    '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17');
+  try {
+    await docker('start', name);
+    const address = await docker('port', name, '5432/tcp');
+    assert.match(address, /^127\.0\.0\.1:[1-9]\d*$/);
+    const connectionString = `postgresql://postgres@${address}/${fixtureDatabase}`;
+    const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 1_000 });
+    pool.on('error', () => {});
+    try {
+      const { rows: [fixture] } = await waitForPostgres(pool);
+      assert.equal(fixture.database, fixtureDatabase);
+      assert.equal(Math.floor(fixture.version / 10_000), 17);
+
+      const unconfigured = await startApi('');
+      try {
+        await expectJson(unconfigured.origin, '/health', 200, { status: 'ok' });
+        await expectJson(unconfigured.origin, '/health/ready', 503, unavailable);
+        await expectJson(unconfigured.origin, '/api/records/sample-return', 503, unavailable);
+      } finally {
+        await unconfigured.close();
+      }
+
+      const api = await startApi(connectionString);
+      try {
+        await expectJson(api.origin, '/health/ready', 503, unavailable);
+        await expectJson(api.origin, '/api/records/sample-return', 503, unavailable);
+
+        await pool.query(`CREATE TABLE public.schema_migrations (
+          version integer PRIMARY KEY CONSTRAINT reject_fixture_version CHECK (version <> 1)
+        )`);
+        await assert.rejects(migrate(pool), { code: '23514', constraint: 'reject_fixture_version' });
+        const { rows: [rollback] } = await pool.query(`SELECT
+          to_regclass('public.synthetic_records') AS records,
+          (SELECT count(*)::integer FROM public.schema_migrations) AS versions`);
+        assert.deepEqual(rollback, { records: null, versions: 0 });
+        await pool.query('ALTER TABLE public.schema_migrations DROP CONSTRAINT reject_fixture_version');
+        await migrate(pool);
+        await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
+        await expectJson(api.origin, '/api/records/sample-return', 404, { error: 'not found' });
+        await seed(pool);
+        await expectJson(api.origin, '/api/records/sample-return', 200, { key: 'sample-return', label: 'Sample return' });
+
+        await pool.query('DELETE FROM public.schema_migrations WHERE version = 1');
+        assert.equal((await pool.query('SELECT key, label FROM public.synthetic_records')).rowCount, 1);
+        await expectJson(api.origin, '/health/ready', 503, unavailable);
+        await expectJson(api.origin, '/api/records/sample-return', 503, unavailable);
+        await pool.query('INSERT INTO public.schema_migrations (version) VALUES (1)');
+
+        const locker = await pool.connect();
+        let discardLocker = true;
+        try {
+          await locker.query('BEGIN');
+          await locker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          const started = performance.now();
+          await Promise.all([
+            expectJson(api.origin, '/health', 200, { status: 'ok' }),
+            ...Array.from({ length: 5 }, () => expectJson(api.origin, '/health/ready', 503, unavailable)),
+            expectJson(api.origin, '/api/records/sample-return', 503, unavailable),
+          ]);
+          assert.ok(performance.now() - started < 2_000, 'slow database responses must be bounded');
+        } finally {
+          try {
+            await locker.query('ROLLBACK');
+            discardLocker = false;
+          } finally {
+            locker.release(discardLocker);
+          }
+        }
+        await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
+        await expectJson(api.origin, '/api/records/sample-return', 200, { key: 'sample-return', label: 'Sample return' });
+      } finally {
+        await api.close();
+      }
+
+      const restarted = await startApi(connectionString);
+      try {
+        await migrate(pool);
+        await seed(pool);
+        await seed(pool);
+        const { rows } = await pool.query('SELECT key, label FROM public.synthetic_records');
+        assert.deepEqual(rows, [{ key: 'sample-return', label: 'Sample return' }]);
+        await expectJson(restarted.origin, '/api/records/sample-return', 200, rows[0]);
+
+        await docker('stop', '--time', '1', name);
+        const started = performance.now();
+        await Promise.all([
+          expectJson(restarted.origin, '/health', 200, { status: 'ok' }),
+          expectJson(restarted.origin, '/health/ready', 503, unavailable),
+          expectJson(restarted.origin, '/api/records/sample-return', 503, unavailable),
+        ]);
+        assert.ok(performance.now() - started < 2_000, 'unavailable database responses must be bounded');
+      } finally {
+        await restarted.close();
+      }
+    } finally {
+      await pool.end();
+    }
+  } finally {
+    await docker('rm', '--force', name);
+  }
+});
