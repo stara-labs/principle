@@ -240,15 +240,65 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         try {
           await locker.query('BEGIN');
           await locker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          const { rows: [blocker] } = await locker.query('SELECT pg_backend_pid() AS pid');
+          const blockedQueries = async () => {
+            const { rows } = await pool.query<{ pid: number; query: string }>(`
+              SELECT pid, query
+              FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND $1::integer = ANY(pg_blocking_pids(pid))
+                AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+            `, [blocker.pid]);
+            return rows;
+          };
           const started = performance.now();
-          await Promise.all([
+          const occupyingRequests = Array.from({ length: 4 }, () =>
+            expectJson(api.origin, '/health/ready', 503, unavailable));
+          const queuedRequest = async () => {
+            let occupied = await blockedQueries();
+            while (occupied.length < 4 && performance.now() - started < 200) {
+              await delay(10);
+              occupied = await blockedQueries();
+            }
+            assert.equal(occupied.length, 4, 'all four API pool slots must be occupied before the next request');
+            const originalPids = new Set(occupied.map(({ pid }) => pid));
+
+            const sharedDeadlineMs = 750;
+            const ciToleranceMs = 200;
+            const queuedAt = performance.now();
+            const response = expectJson(api.origin, '/api/records/sample-return', 503, unavailable).then(() => {
+              const elapsed = performance.now() - queuedAt;
+              t.diagnostic(`Queued and blocked database HTTP response completed in ${elapsed.toFixed(1)} ms`);
+              assert.ok(elapsed < sharedDeadlineMs + ciToleranceMs,
+                'pool acquisition and the blocked query must share one HTTP deadline');
+            });
+            const releaseSlotAndObserveQuery = async () => {
+              await delay(350);
+              const stillOccupied = await blockedQueries();
+              assert.equal(stillOccupied.filter(({ pid }) => originalPids.has(pid)).length, 4,
+                'the pool must stay occupied during the queue wait');
+              const { rows: [terminated] } = await pool.query<{ stopped: boolean }>(
+                'SELECT pg_terminate_backend($1::integer) AS stopped', [occupied[0].pid]);
+              assert.equal(terminated.stopped, true);
+              while (performance.now() - queuedAt < sharedDeadlineMs) {
+                if ((await blockedQueries()).some(({ pid }) => !originalPids.has(pid))) return;
+                await delay(10);
+              }
+              assert.fail('the queued request must acquire a client and reach the table lock before its deadline');
+            };
+            const results = await Promise.allSettled([response, releaseSlotAndObserveQuery()]);
+            for (const result of results) {
+              if (result.status === 'rejected') throw result.reason;
+            }
+          };
+          const results = await Promise.allSettled([
+            ...occupyingRequests,
             expectJson(api.origin, '/health', 200, { status: 'ok' }),
-            ...Array.from({ length: 5 }, () => expectJson(api.origin, '/health/ready', 503, unavailable)),
-            expectJson(api.origin, '/api/records/sample-return', 503, unavailable),
+            queuedRequest(),
           ]);
-          const elapsed = performance.now() - started;
-          t.diagnostic(`Slow database HTTP batch completed in ${elapsed.toFixed(1)} ms`);
-          assert.ok(elapsed < 2_000, 'slow database responses must be bounded');
+          for (const result of results) {
+            if (result.status === 'rejected') throw result.reason;
+          }
         } finally {
           try {
             await locker.query('ROLLBACK');
