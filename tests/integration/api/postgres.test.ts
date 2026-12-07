@@ -14,9 +14,22 @@ const run = promisify(execFile);
 const fixtureDatabase = 'principle_integration';
 const unavailable = { error: 'service unavailable' };
 
-async function docker(...args: string[]) {
+async function dockerCommand(...args: string[]) {
   const { stdout } = await run('docker', args, { timeout: 120_000 });
   return stdout.trim();
+}
+
+async function localDocker() {
+  const host = process.env.DOCKER_HOST;
+  if (!process.env.DOCKER_CONTEXT && host) {
+    assert.match(host, /^unix:\/\/\/[^\r\n]+$/, 'fixture requires a local Docker socket');
+    return (...args: string[]) => dockerCommand('--host', host, ...args);
+  }
+
+  const context = process.env.DOCKER_CONTEXT || await dockerCommand('context', 'show');
+  const endpoint = await dockerCommand('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context);
+  assert.match(endpoint, /^unix:\/\/\/[^\r\n]+$/, 'fixture requires a local Docker socket');
+  return (...args: string[]) => dockerCommand('--context', context, ...args);
 }
 
 async function startApi(connectionString: string) {
@@ -55,9 +68,40 @@ async function waitForPostgres(pool: pg.Pool) {
   }
 }
 
-test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async () => {
+test('migration preserves the original error and discards the client when rollback fails', async () => {
+  const migrationError = new Error('migration failed');
+  const rollbackError = new Error('rollback failed');
+  const statements: string[] = [];
+  const releases: boolean[] = [];
+  const pool = {
+    async connect() {
+      return {
+        async query(sql: string) {
+          statements.push(sql);
+          if (sql.startsWith('CREATE TABLE IF NOT EXISTS public.schema_migrations')) throw migrationError;
+          if (sql === 'ROLLBACK') throw rollbackError;
+        },
+        release(discard: boolean) {
+          releases.push(discard);
+        },
+      };
+    },
+  } as unknown as pg.Pool;
+
+  await assert.rejects(migrate(pool), (error: unknown) => error === migrationError);
+  assert.deepEqual(statements, [
+    'BEGIN',
+    'SELECT pg_advisory_xact_lock(1409017, 1)',
+    'CREATE TABLE IF NOT EXISTS public.schema_migrations (version integer PRIMARY KEY)',
+    'ROLLBACK',
+  ]);
+  assert.deepEqual(releases, [true]);
+});
+
+test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async (t) => {
   // All mutation and teardown targets come from this invocation's container.
   // A caller-supplied DATABASE_URL is never used for fixture operations.
+  const docker = await localDocker();
   const name = `principle-api-test-${randomUUID()}`;
   await docker('create', '--name', name, '--publish', `${loopback}::5432`,
     '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17');
@@ -72,6 +116,12 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       const { rows: [fixture] } = await waitForPostgres(pool);
       assert.equal(fixture.database, fixtureDatabase);
       assert.equal(Math.floor(fixture.version / 10_000), 17);
+      const expectedSystemId = await docker('exec', '--user', 'postgres', name, 'psql',
+        '-XAt', '-v', 'ON_ERROR_STOP=1', '-h', '/var/run/postgresql', '-U', 'postgres', '-d', fixtureDatabase,
+        '-c', 'SELECT system_identifier::text FROM pg_control_system()');
+      assert.match(expectedSystemId, /^\d+$/);
+      const { rows: [identity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
+      assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
 
       const unconfigured = await startApi('');
       try {
@@ -119,7 +169,9 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
             ...Array.from({ length: 5 }, () => expectJson(api.origin, '/health/ready', 503, unavailable)),
             expectJson(api.origin, '/api/records/sample-return', 503, unavailable),
           ]);
-          assert.ok(performance.now() - started < 2_000, 'slow database responses must be bounded');
+          const elapsed = performance.now() - started;
+          t.diagnostic(`Slow database HTTP batch completed in ${elapsed.toFixed(1)} ms`);
+          assert.ok(elapsed < 2_000, 'slow database responses must be bounded');
         } finally {
           try {
             await locker.query('ROLLBACK');
@@ -150,7 +202,14 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
           expectJson(restarted.origin, '/health/ready', 503, unavailable),
           expectJson(restarted.origin, '/api/records/sample-return', 503, unavailable),
         ]);
-        assert.ok(performance.now() - started < 2_000, 'unavailable database responses must be bounded');
+        const elapsed = performance.now() - started;
+        t.diagnostic(`Database outage HTTP batch completed in ${elapsed.toFixed(1)} ms`);
+        assert.ok(elapsed < 2_000, 'unavailable database responses must be bounded');
+
+        await docker('start', name);
+        await waitForPostgres(pool);
+        await expectJson(restarted.origin, '/health/ready', 200, { status: 'ok' });
+        await expectJson(restarted.origin, '/api/records/sample-return', 200, rows[0]);
       } finally {
         await restarted.close();
       }
