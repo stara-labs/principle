@@ -43,5 +43,13 @@ changed and why. Run the same checks locally and in CI. The current synthetic bo
 check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not prove
 application behavior.
 
+With Node 24, run `npm ci --ignore-scripts` and `npm test` from the repository root.
+The API tests use ephemeral loopback ports. The startup test runs the Node entry point directly so the test owns the server process. To verify the npm command itself, run
+`npm start --workspace apps/api` and request `http://127.0.0.1:3000/health`.
+Expect HTTP 200 and `{"status":"ok"}`.
+
+For API changes, record the local test result in the PR and link the `bootstrap-required`
+job run for the exact PR revision, including the result of its `Test API health` step.
+
 Record decisions that change conventions in `docs/decisions/` and update this guide in the
 same PR when the convention changes.

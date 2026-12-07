@@ -15,6 +15,14 @@ jobs:
           persist-credentials: false
       - name: Check synthetic bootstrap fixture
         run: bash scripts/ci/verify-bootstrap.sh
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install npm workspace
+        run: npm ci --ignore-scripts
+      - name: Test API health
+        run: npm test
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
         with:
           tofu_version: 1.13.10
