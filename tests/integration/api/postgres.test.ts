@@ -382,6 +382,6 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       await pool.end();
     }
   } finally {
-    await docker('rm', '--force', name);
+    await docker('rm', '--force', '--volumes', name);
   }
 });
