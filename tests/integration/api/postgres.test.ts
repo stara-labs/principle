@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -30,6 +31,19 @@ async function localDocker() {
   const endpoint = await dockerCommand('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context);
   assert.match(endpoint, /^unix:\/\/\/[^\r\n]+$/, 'fixture requires a local Docker socket');
   return (...args: string[]) => dockerCommand('--context', context, ...args);
+}
+
+async function selectFixturePort() {
+  const listener = createServer();
+  listener.listen(0, loopback);
+  await once(listener, 'listening');
+  try {
+    const address = listener.address();
+    assert.ok(address && typeof address === 'object');
+    return address.port;
+  } finally {
+    await listener[Symbol.asyncDispose]();
+  }
 }
 
 async function startApi(connectionString: string) {
@@ -103,13 +117,13 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
   // A caller-supplied DATABASE_URL is never used for fixture operations.
   const docker = await localDocker();
   const name = `principle-api-test-${randomUUID()}`;
-  await docker('create', '--name', name, '--publish', `${loopback}::5432`,
+  const endpoint = `${loopback}:${await selectFixturePort()}`;
+  await docker('create', '--name', name, '--publish', `${endpoint}:5432`,
     '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', 'POSTGRES_HOST_AUTH_METHOD=trust', 'postgres:17');
   try {
     await docker('start', name);
-    const address = await docker('port', name, '5432/tcp');
-    assert.match(address, /^127\.0\.0\.1:[1-9]\d*$/);
-    const connectionString = `postgresql://postgres@${address}/${fixtureDatabase}`;
+    assert.equal(await docker('port', name, '5432/tcp'), endpoint);
+    const connectionString = `postgresql://postgres@${endpoint}/${fixtureDatabase}`;
     const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 1_000 });
     pool.on('error', () => {});
     try {
@@ -220,8 +234,43 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
             locker.release(discardLocker);
           }
         }
-        await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
-        await expectJson(api.origin, '/api/records/sample-return', 200, { key: 'sample-return', label: 'Sample return' });
+        const recoveryLocker = await pool.connect();
+        let discardRecoveryLocker = true;
+        try {
+          await recoveryLocker.query('BEGIN');
+          const { rows: [blocker] } = await recoveryLocker.query('SELECT pg_backend_pid() AS pid');
+          await recoveryLocker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          const started = performance.now();
+          const observeRecovery = async () => {
+            try {
+              while (performance.now() - started < 600) {
+                const { rowCount } = await pool.query(`
+                  SELECT DISTINCT pid
+                  FROM pg_stat_activity
+                  WHERE datname = current_database()
+                    AND $1::integer = ANY(pg_blocking_pids(pid))
+                    AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+                `, [blocker.pid]);
+                if (rowCount === 4) return;
+                await delay(10);
+              }
+              assert.fail('all four API pool clients must query concurrently after the timeout batch');
+            } finally {
+              await recoveryLocker.query('ROLLBACK');
+              discardRecoveryLocker = false;
+            }
+          };
+          const results = await Promise.allSettled([
+            ...Array.from({ length: 3 }, () => expectJson(api.origin, '/health/ready', 200, { status: 'ok' })),
+            expectJson(api.origin, '/api/records/sample-return', 200, { key: 'sample-return', label: 'Sample return' }),
+            observeRecovery(),
+          ]);
+          for (const result of results) {
+            if (result.status === 'rejected') throw result.reason;
+          }
+        } finally {
+          recoveryLocker.release(discardRecoveryLocker);
+        }
       } finally {
         await api.close();
       }
@@ -247,7 +296,10 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         assert.ok(elapsed < 2_000, 'unavailable database responses must be bounded');
 
         await docker('start', name);
+        assert.equal(await docker('port', name, '5432/tcp'), endpoint);
         await waitForPostgres(pool);
+        const { rows: [restartedIdentity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
+        assert.equal(restartedIdentity.id, expectedSystemId, 'restarted endpoint must reach the fixture cluster');
         await expectJson(restarted.origin, '/health/ready', 200, { status: 'ok' });
         await expectJson(restarted.origin, '/api/records/sample-return', 200, rows[0]);
       } finally {
