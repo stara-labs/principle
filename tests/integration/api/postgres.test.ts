@@ -17,8 +17,8 @@ const unavailable = { error: 'service unavailable' };
 const sharedDeadlineMs = 750;
 const ciToleranceMs = 200;
 
-async function dockerCommand(...args: string[]) {
-  const { stdout } = await run('docker', args, { timeout: 120_000 });
+async function dockerCommand(args: string[], env?: NodeJS.ProcessEnv) {
+  const { stdout } = await run('docker', args, { timeout: 120_000, env });
   return stdout.trim();
 }
 
@@ -26,13 +26,13 @@ async function localDocker() {
   const host = process.env.DOCKER_HOST;
   if (!process.env.DOCKER_CONTEXT && host) {
     assert.match(host, /^unix:\/\/\/[^\r\n]+$/, 'fixture requires a local Docker socket');
-    return (...args: string[]) => dockerCommand('--host', host, ...args);
+    return ['--host', host];
   }
 
-  const context = process.env.DOCKER_CONTEXT || await dockerCommand('context', 'show');
-  const endpoint = await dockerCommand('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context);
+  const context = process.env.DOCKER_CONTEXT || await dockerCommand(['context', 'show']);
+  const endpoint = await dockerCommand(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context]);
   assert.match(endpoint, /^unix:\/\/\/[^\r\n]+$/, 'fixture requires a local Docker socket');
-  return (...args: string[]) => dockerCommand('--context', context, ...args);
+  return ['--context', context];
 }
 
 async function selectFixturePort() {
@@ -140,14 +140,17 @@ test('migration discards a client that emits a connection error during rollback'
 test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async (t) => {
   // All mutation and teardown targets come from this invocation's container.
   // A caller-supplied DATABASE_URL is never used for fixture operations.
-  const docker = await localDocker();
+  const dockerOptions = await localDocker();
+  const docker = (...args: string[]) => dockerCommand([...dockerOptions, ...args]);
   const name = `principle-api-test-${randomUUID()}`;
   const endpoint = `${loopback}:${await selectFixturePort()}`;
   const password = randomUUID();
   try {
-    await docker('create', '--name', name, '--publish', `${endpoint}:5432`,
-      '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', `POSTGRES_PASSWORD=${password}`,
-      '--env', 'POSTGRES_HOST_AUTH_METHOD=scram-sha-256', 'postgres:17');
+    await dockerCommand([
+      ...dockerOptions, 'create', '--name', name, '--publish', `${endpoint}:5432`,
+      '--env', `POSTGRES_DB=${fixtureDatabase}`, '--env', 'POSTGRES_PASSWORD',
+      '--env', 'POSTGRES_HOST_AUTH_METHOD=scram-sha-256', 'postgres:17',
+    ], { ...process.env, POSTGRES_PASSWORD: password });
     await docker('start', name);
     assert.equal(await docker('port', name, '5432/tcp'), endpoint);
     const connectionString = `postgresql://postgres:${password}@${endpoint}/${fixtureDatabase}`;
