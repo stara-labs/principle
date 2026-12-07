@@ -23,10 +23,25 @@ export function createDatabase(connectionString: string) {
       let expired = false;
       let discard = true;
 
+      let rejectClientError: (error: Error) => void = () => {};
+      const clientError = new Promise<never>((_, reject) => {
+        rejectClientError = reject;
+      });
+
+      function onClientError(error: Error) {
+        discard = true;
+        rejectClientError(error);
+      }
+
       function release(destroy: boolean) {
         const acquired = client;
         client = undefined;
-        acquired?.release(destroy);
+        if (!acquired) return;
+        try {
+          acquired.release(destroy);
+        } finally {
+          acquired.removeListener('error', onClientError);
+        }
       }
 
       const timeout = new Promise<never>((_, reject) => {
@@ -40,13 +55,15 @@ export function createDatabase(connectionString: string) {
       try {
         return await Promise.race([
           timeout,
+          clientError,
           (async () => {
             const acquired = await pool.connect();
+            client = acquired;
+            acquired.on('error', onClientError);
             if (expired || performance.now() >= deadline) {
-              acquired.release(true);
+              release(true);
               throw timedOut;
             }
-            client = acquired;
             const { rows: [row] } = await acquired.query<{
               migrated: boolean;
               key: string | null;

@@ -158,6 +158,46 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         await expectJson(api.origin, '/api/records/sample-return', 503, unavailable);
         await pool.query('INSERT INTO public.schema_migrations (version) VALUES (1)');
 
+        const disconnectLocker = await pool.connect();
+        let discardDisconnectLocker = true;
+        try {
+          await disconnectLocker.query('BEGIN');
+          const { rows: [blocker] } = await disconnectLocker.query('SELECT pg_backend_pid() AS pid');
+          await disconnectLocker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          const started = performance.now();
+          await Promise.all([
+            expectJson(api.origin, '/health/ready', 503, unavailable),
+            expectJson(api.origin, '/api/records/sample-return', 503, unavailable),
+            (async () => {
+              const terminated = new Set<number>();
+              while (terminated.size < 2 && performance.now() - started < 750) {
+                const { rows } = await pool.query<{ pid: number; stopped: boolean }>(`
+                  SELECT pid, pg_terminate_backend(pid) AS stopped
+                  FROM pg_stat_activity
+                  WHERE datname = current_database()
+                    AND $1::integer = ANY(pg_blocking_pids(pid))
+                    AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+                `, [blocker.pid]);
+                for (const row of rows) {
+                  if (row.stopped) terminated.add(row.pid);
+                }
+                if (terminated.size < 2) await delay(10);
+              }
+              assert.equal(terminated.size, 2, 'both API queries must be disconnected while blocked');
+            })(),
+          ]);
+          await expectJson(api.origin, '/health', 200, { status: 'ok' });
+        } finally {
+          try {
+            await disconnectLocker.query('ROLLBACK');
+            discardDisconnectLocker = false;
+          } finally {
+            disconnectLocker.release(discardDisconnectLocker);
+          }
+        }
+        await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
+        await expectJson(api.origin, '/api/records/sample-return', 200, { key: 'sample-return', label: 'Sample return' });
+
         const locker = await pool.connect();
         let discardLocker = true;
         try {
