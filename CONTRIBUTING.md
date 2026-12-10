@@ -74,5 +74,8 @@ container behind, remove only the `principle-api-test-*` container belonging to 
 
 `GET /health` reports API liveness. `GET /health/ready` checks the database schema and
 migration version. Both readiness and sample retrieval share a 750 ms per-request
-budget for acquiring a database connection and querying it. Use the measured HTTP
-response time under database failure when setting PRI-19 probe budgets.
+budget for acquiring a database connection and querying it. The PRI-17 `bootstrap-required`
+run `48464638228` for revision `8c1f1a9aab475589892ef5155089e061bb400a7e`
+measured 751.2 ms for the queued and blocked HTTP request and 3.5 ms for the outage
+batch. Set PRI-19's HTTP and Compose probe budgets above the 950 ms integration
+assertion ceiling.
