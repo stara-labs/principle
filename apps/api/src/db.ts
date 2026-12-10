@@ -64,10 +64,11 @@ export function createDatabase(connectionString: string) {
               release(true);
               throw timedOut;
             }
-            // Recompute the server timeout on every checkout so pool wait counts against the query budget.
+            await acquired.query('BEGIN READ ONLY');
+            // Include pool wait and transaction setup in the remaining query budget.
             const remainingMs = Math.floor(deadline - performance.now());
-            if (remainingMs < 1) throw timedOut;
-            await acquired.query("SELECT set_config('statement_timeout', $1, false)", [`${remainingMs}ms`]);
+            if (expired || remainingMs < 1) throw timedOut;
+            await acquired.query("SELECT set_config('statement_timeout', $1, true)", [`${remainingMs}ms`]);
             if (expired || performance.now() >= deadline) throw timedOut;
             const { rows: [row] } = await acquired.query<{
               migrated: boolean;
@@ -79,6 +80,8 @@ export function createDatabase(connectionString: string) {
               LEFT JOIN public.schema_migrations AS migration USING (version)
               LEFT JOIN public.synthetic_records AS record ON record.key = $1
             `, [sampleRecordKey]);
+            if (expired || performance.now() >= deadline) throw timedOut;
+            await acquired.query('COMMIT');
             if (expired || performance.now() >= deadline) throw timedOut;
             discard = false;
             if (!row.migrated) throw new Error('Required database migration is missing');

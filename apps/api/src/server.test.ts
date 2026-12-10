@@ -31,6 +31,38 @@ test('database discards a client acquired after the request deadline', async (t)
   assert.equal(query.mock.callCount(), 0);
 });
 
+test('database discards a client whose record query stalls at the shared deadline', { timeout: 5_000 }, async (t) => {
+  const release = t.mock.fn((_destroy: boolean) => {});
+  const queryStarted = Promise.withResolvers<void>();
+  const stalledQuery = Promise.withResolvers<never>();
+  const query = t.mock.fn(async (sql: string) => {
+    if (sql === 'BEGIN READ ONLY' || sql.startsWith("SELECT set_config('statement_timeout'")) return;
+    assert.match(sql, /FROM \(VALUES \(1\)\)/);
+    queryStarted.resolve();
+    return stalledQuery.promise;
+  });
+  const client = Object.assign(new EventEmitter(), { release, query });
+  const acquisition = Promise.withResolvers<typeof client>();
+  t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  const database = createDatabase('postgresql://127.0.0.1/stalled_query_test');
+  t.after(() => database.close());
+
+  const read = database.readSample();
+  const rejected = assert.rejects(read, { message: 'Database deadline exceeded' });
+  const poolWaitMs = 250;
+  t.mock.timers.tick(poolWaitMs);
+  acquisition.resolve(client);
+  await queryStarted.promise;
+
+  t.mock.timers.tick(databaseDeadlineMs - poolWaitMs - 1);
+  assert.equal(release.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  await rejected;
+  assert.deepEqual(release.mock.calls.map((call) => call.arguments), [[true]]);
+});
+
 test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_000 }, async (t) => {
   const server = createApiServer();
   t.after(() => {
