@@ -1,0 +1,76 @@
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import App from './App';
+
+const sampleRecord = {
+  key: 'sample-return',
+  label: 'Synthetic sample return',
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function renderWithResponse(response: Promise<Response>) {
+  const fetchRecord = vi.fn<typeof fetch>().mockReturnValue(response);
+  vi.stubGlobal('fetch', fetchRecord);
+
+  await act(async () => {
+    root.render(<App />);
+  });
+
+  expect(fetchRecord).toHaveBeenCalledTimes(1);
+  expect(fetchRecord).toHaveBeenCalledWith(
+    '/api/records/sample-return',
+    expect.objectContaining({ method: 'GET' }),
+  );
+}
+
+it('shows a loading status while the request is pending', async () => {
+  const pendingResponse = new Promise<Response>(() => {});
+  await renderWithResponse(pendingResponse);
+
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    'Loading sample record…',
+  );
+  expect(container.querySelector('dl')).toBeNull();
+});
+
+it('shows the two labeled fields from the synthetic response', async () => {
+  await renderWithResponse(Promise.resolve(Response.json(sampleRecord)));
+
+  expect(container.querySelector('h1')?.textContent).toBe('Sample record');
+  const fields = [...container.querySelectorAll('dl > dt, dl > dd')].map(
+    (element) => [element.tagName, element.textContent],
+  );
+  expect(fields).toEqual([
+    ['DT', 'Key'],
+    ['DD', sampleRecord.key],
+    ['DT', 'Label'],
+    ['DD', sampleRecord.label],
+  ]);
+  expect(container.querySelector('[role="status"]')).toBeNull();
+});
+
+it('announces a failed request as an alert', async () => {
+  await renderWithResponse(Promise.resolve(new Response(null, { status: 503 })));
+
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    'Unable to load the sample record.',
+  );
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('dl')).toBeNull();
+});

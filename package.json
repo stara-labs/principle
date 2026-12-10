@@ -1,7 +1,7 @@
 {
   "name": "principle",
   "private": true,
-  "workspaces": ["apps/api"],
+  "workspaces": ["apps/api", "apps/web"],
   "engines": {
     "node": "24.x"
   },
