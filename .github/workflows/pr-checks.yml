@@ -21,6 +21,10 @@ jobs:
           package-manager-cache: false
       - name: Install npm workspace
         run: npm ci --ignore-scripts
+      - name: Build web workspace
+        run: npm run build --workspace apps/web
+      - name: Test web workspace
+        run: npm test --workspace apps/web
       - name: Test API health
         run: npm test
       - name: Test API with disposable PostgreSQL 17
