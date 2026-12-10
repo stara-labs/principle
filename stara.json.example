@@ -2,8 +2,8 @@
   "version": 1,
   "team": "PRI",
   "handbook": {
-    "repo": "example/engineering-handbook",
-    "commit": "0000000000000000000000000000000000000000"
+    "repo": "stara-labs/principle-product-engineering-handbook",
+    "commit": "c9b861781751e3d09461456f0945e9ebdb4692f9"
   },
   "policy": {
     "approver": "11111111-1111-4111-8111-111111111111",

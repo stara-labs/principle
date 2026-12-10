@@ -8,3 +8,6 @@
 *.tfplan
 gha-creds-*.json
 node_modules/
+
+# Local harness project configuration
+/stara.json
