@@ -8,7 +8,9 @@ jobs:
   bootstrap-required:
     name: bootstrap-required
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: principle-pr-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
         with:
@@ -26,7 +28,7 @@ jobs:
       - name: Test web workspace
         run: npm test --workspace apps/web
       - name: Test API health
-        run: npm test
+        run: env -u API_HOST npm test
       - name: Test API with disposable PostgreSQL 17
         run: npm run test:integration
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
@@ -60,3 +62,48 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null' EXIT
           address="$(docker port "$container" 8080/tcp)"
           curl --silent --show-error --fail --retry 5 --retry-delay 1 --retry-all-errors --retry-max-time 12 --max-time 5 "http://$address/commit.txt" | bash deploy/staging-marker/verify-marker.sh "$GITHUB_SHA"
+      - name: Start local stack
+        id: local-stack
+        timeout-minutes: 10
+        run: |
+          docker compose up --build --wait --wait-timeout 120
+          docker compose ps
+      - name: Run local stack Chromium smoke
+        id: chromium-smoke
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          smoke_dir="$(mktemp -d "$RUNNER_TEMP/principle-smoke.XXXXXX")"
+          trap 'rm -rf -- "$smoke_dir"' EXIT
+          cp tests/acceptance/local-stack.test.mjs "$smoke_dir/"
+          cd "$smoke_dir"
+          npm install --ignore-scripts --no-save --no-package-lock playwright@1.58.2
+          export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
+          ./node_modules/.bin/playwright install --with-deps chromium
+          node --test local-stack.test.mjs
+      - name: Capture local stack diagnostics
+        if: ${{ always() && (steps.local-stack.outcome == 'failure' || steps.chromium-smoke.outcome == 'failure' || steps.local-stack.outcome == 'cancelled' || steps.chromium-smoke.outcome == 'cancelled') }}
+        timeout-minutes: 1
+        run: |
+          docker compose ps --all || true
+          docker compose logs --no-color --tail=200 || true
+      - name: Tear down local stack and verify cleanup
+        if: ${{ always() && steps.local-stack.outcome != '' && steps.local-stack.outcome != 'skipped' }}
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          status=0
+          docker compose down --volumes || status=1
+          filter="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          for resource in container network volume; do
+            if ! remaining="$(docker "$resource" ls --quiet --filter "$filter" $([[ "$resource" == container ]] && printf '%s' --all))"; then
+              echo "Could not list $resource resources for $COMPOSE_PROJECT_NAME"
+              status=1
+            elif [[ -n "$remaining" ]]; then
+              printf 'Remaining %s resources for %s:\n%s\n' "$resource" "$COMPOSE_PROJECT_NAME" "$remaining"
+              status=1
+            else
+              echo "No $resource resources remain for $COMPOSE_PROJECT_NAME"
+            fi
+          done
+          exit "$status"

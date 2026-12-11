@@ -1,0 +1,25 @@
+FROM node:24-alpine AS workspace
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+
+FROM workspace AS api
+ENV NODE_ENV=production
+RUN npm ci --ignore-scripts --omit=dev --workspace apps/api
+COPY apps/api/src/ apps/api/src/
+COPY apps/api/migrations/ apps/api/migrations/
+WORKDIR /app/apps/api
+USER node
+EXPOSE 3000
+CMD ["sh", "-c", "node src/migrate.ts migrate && node src/migrate.ts seed && exec node src/server.ts"]
+
+FROM workspace AS web-build
+RUN npm ci --ignore-scripts
+COPY apps/web/index.html apps/web/index.html
+COPY apps/web/src/ apps/web/src/
+RUN npm run build --workspace apps/web
+
+FROM nginx:alpine AS web
+COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=web-build /app/apps/web/dist/ /usr/share/nginx/html/
