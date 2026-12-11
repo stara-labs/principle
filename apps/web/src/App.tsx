@@ -1,0 +1,75 @@
+import React, { useEffect, useState } from 'react';
+
+type SampleRecord = {
+  key: string;
+  label: string;
+};
+
+function isSampleRecord(value: unknown): value is SampleRecord {
+  return typeof value === 'object'
+    && value !== null
+    && !Array.isArray(value)
+    && Object.keys(value).length === 2
+    && 'key' in value
+    && typeof value.key === 'string'
+    && 'label' in value
+    && typeof value.label === 'string';
+}
+
+type ViewState =
+  | { status: 'loading' }
+  | { status: 'success'; record: SampleRecord }
+  | { status: 'error' };
+
+export default function App() {
+  const [state, setState] = useState<ViewState>({ status: 'loading' });
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadRecord() {
+      try {
+        const response = await fetch('/api/records/sample-return', {
+          method: 'GET',
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error('Sample record request failed');
+        }
+
+        const record: unknown = await response.json();
+        if (!isSampleRecord(record)) {
+          throw new Error('Invalid sample record response');
+        }
+        if (!controller.signal.aborted) {
+          setState({ status: 'success', record });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setState({ status: 'error' });
+        }
+      }
+    }
+
+    void loadRecord();
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <main>
+      <h1>Sample record</h1>
+      {state.status === 'loading' && <p role="status">Loading sample record…</p>}
+      <div role="alert">
+        {state.status === 'error' && <p>Unable to load the sample record.</p>}
+      </div>
+      {state.status === 'success' && (
+        <dl>
+          <dt>Key</dt>
+          <dd>{state.record.key}</dd>
+          <dt>Label</dt>
+          <dd>{state.record.label}</dd>
+        </dl>
+      )}
+    </main>
+  );
+}
