@@ -74,3 +74,18 @@ it('announces a failed request as an alert', async () => {
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(container.querySelector('dl')).toBeNull();
 });
+
+it.each([
+  ['null', null],
+  ['missing label', { key: sampleRecord.key }],
+  ['non-string label', { ...sampleRecord, label: 42 }],
+  ['unexpected field', { ...sampleRecord, extra: 'not part of the contract' }],
+])('shows the existing error for a successful response with %s', async (_description, payload) => {
+  await renderWithResponse(Promise.resolve(Response.json(payload)));
+
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    'Unable to load the sample record.',
+  );
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('dl')).toBeNull();
+});

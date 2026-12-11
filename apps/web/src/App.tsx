@@ -5,6 +5,17 @@ type SampleRecord = {
   label: string;
 };
 
+function isSampleRecord(value: unknown): value is SampleRecord {
+  return typeof value === 'object'
+    && value !== null
+    && !Array.isArray(value)
+    && Object.keys(value).length === 2
+    && 'key' in value
+    && typeof value.key === 'string'
+    && 'label' in value
+    && typeof value.label === 'string';
+}
+
 type ViewState =
   | { status: 'loading' }
   | { status: 'success'; record: SampleRecord }
@@ -26,7 +37,10 @@ export default function App() {
           throw new Error('Sample record request failed');
         }
 
-        const record: SampleRecord = await response.json();
+        const record: unknown = await response.json();
+        if (!isSampleRecord(record)) {
+          throw new Error('Invalid sample record response');
+        }
         if (!controller.signal.aborted) {
           setState({ status: 'success', record });
         }
