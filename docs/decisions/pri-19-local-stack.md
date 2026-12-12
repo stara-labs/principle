@@ -25,8 +25,11 @@ not start the changed stack. These structural results apply to the rehearsal.
 
 ## Candidate verification
 
-App, Compose, and GitHub checks are pending. Capture the exact candidate revision with
-these results before treating any item as verified.
+The review reports a successful CI run for commit
+`125248eaa9cbe6e11fd97879dfbdda0a2a5c6dbe`. The supplied check metadata lists a reused
+`fresh-clone-compose` receipt (`48cc6124-8cda-4a85-a15a-121efafee61d`, sequence 14).
+The workflow link and individual step outcomes remain to be corroborated. The reported
+success applies to the reviewed commit. The remaining evidence is listed below.
 
 | Area | Evidence to record |
 | --- | --- |
@@ -39,7 +42,7 @@ these results before treating any item as verified.
 
 ## Review record
 
-The release impact is limited to local development and PR validation. The nine scoped
+The release impact is limited to local development and PR validation. The eight scoped
 paths are hand-written changes. Confirm the lockfile diff before recording the count
 of generated changes. In the draft PR body, link both work items and record local
 results, clean-clone evidence, exact-revision PR checks, and unresolved verification.

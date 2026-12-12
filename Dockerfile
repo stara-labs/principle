@@ -9,6 +9,8 @@ ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev --workspace apps/api
 COPY apps/api/src/ apps/api/src/
 COPY apps/api/migrations/ apps/api/migrations/
+RUN chmod -R a+r apps/api/package.json apps/api/src apps/api/migrations \
+    && find apps/api/src apps/api/migrations -type d -exec chmod a+x {} +
 WORKDIR /app/apps/api
 USER node
 EXPOSE 3000
