@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: principle
+      POSTGRES_DB: principle
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "principle", "-d", "principle", "-t", "2"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      API_HOST: 0.0.0.0
+      DATABASE_URL: postgresql://principle@db:5432/principle
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+      - frontend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+
+  web:
+    build:
+      context: .
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    networks:
+      - frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 3 -O /dev/null http://127.0.0.1/ && wget -q -T 3 -O /dev/null http://127.0.0.1/health/ready"]
+      interval: 2s
+      timeout: 8s
+      retries: 30
+
+networks:
+  database:
+    internal: true
+  frontend:
+
+volumes:
+  database:
