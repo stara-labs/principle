@@ -53,6 +53,8 @@ jobs:
           tofu fmt -check
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
+      - name: Test staging database role isolation on disposable PostgreSQL
+        run: bash tests/ops/staging-db-roles.test.sh
       - name: Test staging release guards without cloud credentials
         run: bash tests/ops/staging-app-release.test.sh
       - name: Test the staging candidate HTTP verifier

@@ -80,6 +80,25 @@ tofu test
   do not route back to it.
 
 
+## One-time database roles
+
+Run [bootstrap-roles.sql](bootstrap-roles.sql) once, before migration, only as
+the owner of the empty, synthetic staging database. It creates two NOLOGIN
+roles, grants migration writes and runtime reads, and revokes PUBLIC access
+to the database and schema. Set credentials and enable LOGIN separately over
+the approved private administration path; never pass passwords in command
+arguments, commit them, or save them in OpenTofu state. The two roles must not
+be direct or indirect members of any administrative role.
+
+Test the policy with `bash tests/ops/staging-db-roles.test.sh` at the repo root.
+The test uses a disposable PostgreSQL 17 container with no network and verifies
+permission errors for runtime writes and schema changes. Local success does not
+prove Cloud SQL access, credential injection or TLS identity. Before starting
+the live bootstrap, choose and verify the staging-only administration path
+and a server identity verification method for both app connections. Keep any
+temporary administration workload distinct from the runtime, migrator and HTTP
+smoke identities.
+
 ## First release sequence
 
 1. Apply the isolated `infra/staging-app-network` prerequisite separately.
