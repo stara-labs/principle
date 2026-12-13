@@ -10,6 +10,7 @@ const exec = promisify(execFile);
 const origin = 'http://127.0.0.1:8080';
 const sample = { key: 'sample-return', label: 'Sample return' };
 const appImage = process.env.PRI20_APP_IMAGE;
+const packagedPort = '4317';
 
 async function docker(...args) {
   const { stdout } = await exec('docker', args, { timeout: 150_000 });
@@ -40,7 +41,14 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   const compose = (...args) => docker(
     'compose', '--project-name', project, '--file', 'compose.yaml', '--profile', 'packaged-smoke', ...args,
   );
-  t.after(() => compose('down', '--volumes', '--remove-orphans'));
+  t.after(async () => {
+    await compose('down', '--volumes', '--remove-orphans');
+    const label = `label=com.docker.compose.project=${project}`;
+    for (const resource of ['container', 'network', 'volume']) {
+      assert.equal(await docker(resource, 'ls', ...(resource === 'container' ? ['--all'] : []), '--quiet', '--filter', label), '',
+        `no remaining packaged-smoke ${resource}s`);
+    }
+  });
 
   await compose('up', '--wait', '--wait-timeout', '120', 'db');
   await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'sh', '-c',
@@ -53,7 +61,7 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal(runningImageId, imageId, 'running container image ID');
   t.diagnostic(`Running packaged image ${runningImageId} after migration and seed`);
 
-  const address = await compose('port', 'packaged', '3000');
+  const address = await compose('port', 'packaged', packagedPort);
   assert.match(address, /^127\.0\.0\.1:\d+$/, 'loopback HTTP binding');
   const appOrigin = `http://${address}`;
 
@@ -61,6 +69,10 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal(sampleResponse.status, 200, 'packaged synthetic record status');
   assert.match(sampleResponse.headers.get('content-type') ?? '', /^application\/json\b/i, 'synthetic record content type');
   assert.deepEqual(await sampleResponse.json(), sample, 'packaged synthetic record');
+
+  const readiness = await request(`${appOrigin}/health/ready`);
+  assert.equal(readiness.status, 200, 'packaged database readiness status');
+  assert.deepEqual(await readiness.json(), { status: 'ok' });
 
   const health = await request(`${appOrigin}/health`);
   assert.equal(health.status, 200, 'packaged API health status');
@@ -84,6 +96,11 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal(missing.status, 404, 'unknown API route status');
   assert.match(missing.headers.get('content-type') ?? '', /^application\/json\b/i, 'unknown API route content type');
   assert.deepEqual(await missing.json(), { error: 'not found' }, 'unknown API route JSON');
+
+  // The standalone Nginx target returns 404 for an unmatched client path.
+  assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404,
+    'unmatched client navigation preserves the original web target status');
+  await assertSampleInChromium(appOrigin, t);
 });
 
 test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
@@ -95,6 +112,10 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
   assert.deepEqual(await readiness.json(), { status: 'ok' });
   t.diagnostic('GET /health/ready returned HTTP 200 and {"status":"ok"}');
 
+  await assertSampleInChromium(origin, t);
+});
+
+async function assertSampleInChromium(origin, t) {
   const browser = await chromium.launch({ timeout: 15_000 });
   let timer;
   try {
@@ -137,4 +158,4 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
     clearTimeout(timer);
     await browser.close();
   }
-});
+}
