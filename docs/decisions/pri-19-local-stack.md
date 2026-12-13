@@ -25,11 +25,24 @@ not start the changed stack. These structural results apply to the rehearsal.
 
 ## Candidate verification
 
-The review reports a successful CI run for commit
-`125248eaa9cbe6e11fd97879dfbdda0a2a5c6dbe`. The supplied check metadata lists a reused
-`fresh-clone-compose` receipt (`48cc6124-8cda-4a85-a15a-121efafee61d`, sequence 14).
-The workflow link and individual step outcomes remain to be corroborated. The reported
-success applies to the reviewed commit. The remaining evidence is listed below.
+The supplied CI metadata reports that `bootstrap-required` succeeded in run
+`48944082263`, job `150535671532`, for PR head
+`4d3afcdb0e2651632ebb18a703be879a390ecac7`. The tested checkout was
+`064e8516528351aa0da11ea7c99b328f1f15ea05`. Tree equivalence between those revisions
+remains unverified.
+
+The job reported success for setup and checkout, the synthetic bootstrap fixture
+check, Node setup, workspace install, web build and tests, API health, and API tests
+with disposable PostgreSQL 17. OpenTofu setup, staging configuration, DNS and HTTPS
+validation, and marker build and verification also succeeded. Local stack startup,
+Chromium smoke, teardown and cleanup verification, post-job actions, and job
+completion succeeded. The local stack diagnostics step was skipped. Runtime logs
+remain unavailable in the supplied evidence.
+
+The supplied metadata reports that the PR is no longer a draft and that ruleset
+`28342747` on `main` requires the `bootstrap-required` context from integration
+`15368`. Whether an intentionally failing PR is blocked and whether this check was
+ever the sole blocker on an otherwise eligible PR remain unverified.
 
 | Area | Evidence to record |
 | --- | --- |
@@ -38,13 +51,12 @@ success applies to the reviewed commit. The remaining evidence is listed below.
 | Probes and Chromium | Record both proxied HTTP 200 JSON responses, Chromium version, document status, same-origin fixture GET and response, and visible heading, key, and label. Repeat after `down` and startup with the retained volume. Recreate only the API and repeat the proxied probes after DNS cache refresh with the existing Nginx container. |
 | Missing fixture | In the disposable project remove only the `sample-return` row. Record readiness HTTP 200 and smoke failure at the fixture check. Restore the row with the existing seed and record smoke success. |
 | Cleanup | Compare unrelated container, network, and volume IDs before startup and after teardown. Record project label listings for `down` with the volume retained and `down --volumes` with all three listings empty. Use the effective Compose project name. |
-| PR checks and enforcement | Link the exact draft PR revision's `bootstrap-required` run with existing checks, startup, Chromium and cleanup results. Exercise a failed smoke and partial startup in disposable CI runs and record the job result, diagnostics and project resource listings. Check timeout and cancellation behavior separately. Inspect the effective rules for `main` and verify the required check context. Record any unavailable evidence and keep enforcement open until confirmed. |
+| PR checks and enforcement | Establish tree equivalence between the reported PR head and tested checkout and record exact-revision CI evidence for the updated candidate. Exercise a failed smoke and partial startup in disposable CI runs and record the job result, diagnostics and project resource listings. Verify timeout and cancellation behavior separately. Enforcement against an intentionally failing PR and historical sole-blocker status remain open. |
 
 ## Review record
 
 The release impact is limited to local development and PR validation. The eight scoped
 paths are hand-written changes. Confirm the lockfile diff before recording the count
-of generated changes. In the draft PR body, link both work items and record local
+of generated changes. The PR body should link both work items and record local
 results, clean-clone evidence, exact-revision PR checks, and unresolved verification.
-The draft PR and required-check confirmation are pending.
 [PRI-19](https://linear.app/principle-tax/issue/pri-19/verify-the-one-command-local-stack-from-a-clean-clone) · [PRI-10](https://linear.app/principle-tax/issue/PRI-10/set-up-the-new-repo-and-environments)
