@@ -1,0 +1,214 @@
+terraform {
+  required_version = "= 1.13.10"
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "= 8.12.0"
+    }
+  }
+  backend "gcs" {
+    bucket = "principle-staging-202611-tofu-state"
+    prefix = "cloud-run/app"
+  }
+}
+
+locals {
+  project = "principle-staging-202611"
+  region  = "us-central1"
+}
+
+provider "google" {
+  project = local.project
+  region  = local.region
+}
+
+variable "app_release" {
+  description = "Null for database bootstrap; otherwise a reviewed app image and database credential versions."
+  type = object({
+    image                       = string
+    runtime_db_secret_version   = string
+    migration_db_secret_version = string
+  })
+  default = null
+
+  validation {
+    condition = var.app_release == null ? true : (
+      can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
+      can(regex("^[1-9][0-9]*$", var.app_release.runtime_db_secret_version)) &&
+      can(regex("^[1-9][0-9]*$", var.app_release.migration_db_secret_version))
+    )
+    error_message = "Use a staging app image digest and two numeric database secret version references."
+  }
+}
+
+variable "network_name" {
+  type        = string
+  description = "Existing staging VPC with approved private services access for Cloud SQL."
+  validation {
+    condition     = can(regex("^principle-staging-[a-z0-9-]+$", var.network_name))
+    error_message = "Select an explicitly named Principle staging VPC."
+  }
+}
+
+variable "subnet_name" {
+  type        = string
+  description = "Approved us-central1 subnet on the staging VPC for Direct VPC egress."
+  validation {
+    condition     = can(regex("^principle-staging-[a-z0-9-]+$", var.subnet_name))
+    error_message = "Select an explicitly named Principle staging subnet."
+  }
+}
+
+resource "google_service_account" "runtime" {
+  account_id   = "stage-app-runtime"
+  display_name = "Principle staging app runtime"
+}
+
+resource "google_service_account" "migration" {
+  account_id   = "stage-app-migration"
+  display_name = "Principle staging app migration"
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_database" {
+  count = var.app_release == null ? 0 : 1
+
+  secret_id = "principle-staging-app-runtime-database-url"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "migration_database" {
+  count = var.app_release == null ? 0 : 1
+
+  secret_id = "principle-staging-app-migration-database-url"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.migration.email}"
+}
+
+resource "google_sql_database_instance" "app" {
+  name                = "principle-staging-app"
+  region              = local.region
+  database_version    = "POSTGRES_17"
+  deletion_protection = true
+
+  settings {
+    edition                     = "ENTERPRISE"
+    tier                        = "db-custom-1-3840"
+    disk_autoresize             = true
+    deletion_protection_enabled = true
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = "projects/${local.project}/global/networks/${var.network_name}"
+      ssl_mode        = "ENCRYPTED_ONLY"
+    }
+  }
+}
+
+resource "google_sql_database" "app" {
+  name     = "principle_staging"
+  instance = google_sql_database_instance.app.name
+}
+
+resource "google_cloud_run_v2_service" "app" {
+  count = var.app_release == null ? 0 : 1
+
+  name                = "principle-staging-app"
+  location            = local.region
+  ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  deletion_protection = true
+
+  template {
+    service_account = google_service_account.runtime.email
+    timeout         = "15s"
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 1
+    }
+
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+      network_interfaces {
+        network    = var.network_name
+        subnetwork = var.subnet_name
+      }
+    }
+
+    containers {
+      image = var.app_release.image
+      ports {
+        container_port = 8080
+      }
+      env {
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret_iam_member.runtime_database[0].secret_id
+            version = var.app_release.runtime_db_secret_version
+          }
+        }
+      }
+      startup_probe {
+        timeout_seconds   = 2
+        period_seconds    = 5
+        failure_threshold = 8
+        http_get {
+          path = "/health"
+          port = 8080
+        }
+      }
+      resources {
+        cpu_idle = true
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+      }
+    }
+  }
+
+  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.runtime_database]
+}
+
+resource "google_cloud_run_v2_job" "migration" {
+  count = var.app_release == null ? 0 : 1
+
+  name                = "principle-staging-app-migration"
+  location            = local.region
+  deletion_protection = true
+
+  template {
+    task_count  = 1
+    parallelism = 1
+    template {
+      service_account = google_service_account.migration.email
+      max_retries     = 0
+      timeout         = "300s"
+
+      vpc_access {
+        egress = "PRIVATE_RANGES_ONLY"
+        network_interfaces {
+          network    = var.network_name
+          subnetwork = var.subnet_name
+        }
+      }
+
+      containers {
+        image   = var.app_release.image
+        command = ["sh", "-c"]
+        args    = ["node src/migrate.ts migrate && node src/migrate.ts seed"]
+        env {
+          name = "DATABASE_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret_iam_member.migration_database[0].secret_id
+              version = var.app_release.migration_db_secret_version
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database]
+}
