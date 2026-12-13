@@ -9,7 +9,7 @@ run "default_is_database_only" {
   command = plan
 
   assert {
-    condition     = length(google_cloud_run_v2_service.app) == 0 && length(google_cloud_run_v2_job.migration) == 0
+    condition     = length(google_cloud_run_v2_service.app) == 0 && length(google_cloud_run_v2_job.migration) == 0 && length(google_project_iam_member.app_cloudsql_client) == 0
     error_message = "The bootstrap plan must not create workloads."
   }
 
@@ -28,6 +28,14 @@ run "release_keeps_app_private_and_migration_separate" {
       runtime_db_secret_version   = "1"
       migration_db_secret_version = "2"
     }
+  }
+
+  assert {
+    condition = toset(keys(google_project_iam_member.app_cloudsql_client)) == toset(["runtime", "migration"]) && alltrue([
+      for binding in google_project_iam_member.app_cloudsql_client : binding.role == "roles/cloudsql.client" &&
+      binding.condition[0].expression == "resource.name == 'projects/principle-staging-202611/instances/principle-staging-app'"
+    ])
+    error_message = "Only runtime and migration may connect to the one staging instance."
   }
 
   assert {

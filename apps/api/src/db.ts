@@ -1,16 +1,16 @@
 import { performance } from 'node:perf_hooks';
 import pg from 'pg';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 export const databaseDeadlineMs = 750;
 export const sampleRecordKey = 'sample-return';
 
-export function createDatabase(connectionString: string) {
-  const pool = new pg.Pool({
-    connectionString,
+export function createDatabase(source: string | Pool, closePool?: () => Promise<void>) {
+  const pool = typeof source === 'string' ? new pg.Pool({
+    connectionString: source,
     max: 4,
     connectionTimeoutMillis: databaseDeadlineMs,
-  });
+  }) : source;
   // An idle connection can fail independently of any request.
   pool.on('error', () => {});
 
@@ -93,6 +93,6 @@ export function createDatabase(connectionString: string) {
         release(discard);
       }
     },
-    close: () => pool.end(),
+    close: closePool ?? (() => pool.end()),
   };
 }

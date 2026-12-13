@@ -34,10 +34,17 @@ tofu test
   `app_release` object. Never clear that object on an existing release as a
   rollback; it removes the workload declarations. This draft does not
   implement credential bootstrap or store credentials in OpenTofu.
-- The runtime role should only have connection and SELECT access needed for
-  readiness and the synthetic sample. Confirm TLS server identity verification
-  from Cloud Run against the approved private endpoint before rollout. The
-  Cloud SQL encryption requirement alone is not proof of peer verification.
+- The API and migration job use the Cloud SQL connector with explicit private
+  transport over Direct VPC egress. Only their two workload identities receive
+  a Cloud SQL Client binding, restricted to the one staging instance. The
+  bootstrap plan creates no connector grants.
+- For workload secrets, use a PostgreSQL URL with `localhost` as a literal
+  placeholder, the corresponding `principle_staging_runtime` or
+  `principle_staging_migrator` user, database `principle_staging`, and the
+  percent-encoded credential. Do not set a port, query, TLS flags, or real
+  hostname in the URL. The connector sets the endpoint and verifies identity.
+  Verify the real API and migration clients on the private candidate before
+  cutover, including cold startup and rejection of a mismatched identity.
 - Use the dedicated private, versioned app state bucket rather than another
   prefix in the marker bucket. Confirm the app prefix has not been used in the
   old bucket before initializing, or plan an explicit state migration.

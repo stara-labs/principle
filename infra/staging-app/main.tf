@@ -118,6 +118,22 @@ resource "google_sql_database" "app" {
   instance = google_sql_database_instance.app.name
 }
 
+# The connector may authenticate only to this instance; no DB admin rights.
+resource "google_project_iam_member" "app_cloudsql_client" {
+  for_each = var.app_release == null ? {} : {
+    runtime   = google_service_account.runtime.email
+    migration = google_service_account.migration.email
+  }
+  project = local.project
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${each.value}"
+
+  condition {
+    title      = "principle-staging-app-instance-only"
+    expression = "resource.name == 'projects/${local.project}/instances/${google_sql_database_instance.app.name}'"
+  }
+}
+
 resource "google_cloud_run_v2_service" "app" {
   count = var.app_release == null ? 0 : 1
 
@@ -147,6 +163,10 @@ resource "google_cloud_run_v2_service" "app" {
       image = var.app_release.image
       ports {
         container_port = 8080
+      }
+      env {
+        name  = "CLOUD_SQL_INSTANCE"
+        value = google_sql_database_instance.app.connection_name
       }
       env {
         name = "DATABASE_URL"
@@ -182,7 +202,7 @@ resource "google_cloud_run_v2_service" "app" {
     ignore_changes = [template[0].containers[0].image]
   }
 
-  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.runtime_database]
+  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.runtime_database, google_project_iam_member.app_cloudsql_client]
 }
 
 resource "google_cloud_run_v2_job" "migration" {
@@ -213,6 +233,10 @@ resource "google_cloud_run_v2_job" "migration" {
         command = ["sh", "-c"]
         args    = ["node src/migrate.ts migrate && node src/migrate.ts seed"]
         env {
+          name  = "CLOUD_SQL_INSTANCE"
+          value = google_sql_database_instance.app.connection_name
+        }
+        env {
           name = "DATABASE_URL"
           value_source {
             secret_key_ref {
@@ -229,7 +253,7 @@ resource "google_cloud_run_v2_job" "migration" {
     ignore_changes = [template[0].template[0].containers[0].image]
   }
 
-  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database]
+  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database, google_project_iam_member.app_cloudsql_client]
 }
 
 # An internal, staging-only caller. It has no database secret access.
