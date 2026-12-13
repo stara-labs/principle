@@ -2,7 +2,7 @@
 
 This root is the first code slice of PRI-77. It does not change the marker,
 the HTTPS edge, IAP access, or the staging hostname. The existing marker
-workflow remains the owner of the marker only. The separate staging app
+revision remains in place until the app cutover. The separate staging app
 workflow can publish an image and verify a no-traffic app candidate after
 explicit approval, but it never initializes remote state or applies this root.
 
@@ -42,10 +42,12 @@ tofu test
   prefix in the marker bucket. Confirm the app prefix has not been used in the
   old bucket before initializing, or plan an explicit state migration.
   Marker release and infrastructure identities currently inherit project-wide
-  Cloud Run developer access. Before creating app workloads, narrow that
-  access to marker-specific scope and prove the unchanged marker release
-  and maintenance paths work. Do not treat separate service names as IAM
-  isolation or alter the marker permissions without reviewing their callers.
+  Cloud Run developer access. Before creating app workloads, retire that
+  and remove the legacy marker workflow's overlapping Cloud Run grants.
+  Keep the address-only workflow and shared staging state bucket in place.
+  Verify effective Cloud Run write denial after legacy runs finish and
+  confirm that the existing marker still serves through IAP. See
+  [the retirement checklist](../staging/README.md#retire-the-marker-release-path).
 - Provision the GitHub `staging-app` environment with only the custom
   `main` branch rule, a required reviewer, and self-review disabled. Disable
   administrator bypass in the environment. Name distinct dispatch and approval
@@ -72,9 +74,10 @@ tofu test
 - Before any separately approved edge change, verify the candidate served
   revision and digest, the single successful migration, readiness, and the
   seeded sample read on the app origin. A ready revision is not evidence of
-  application responses. Keep the existing marker as a manual rollback target.
-  After an approved cutover, verify actual traffic and anonymous denial over
-  the protected hostname. Human Google sign-in remains PRI-21.
+  application responses. After an approved cutover, verify actual traffic
+  and anonymous denial over the protected hostname. Human Google sign-in
+  remains PRI-21. Retire the marker after successful hostname verification;
+  do not route back to it.
 
 
 ## First release sequence
@@ -101,4 +104,4 @@ tofu test
    sign-in test, traffic promotion, or rollback authorization.
 5. Keep the marker on the staging hostname until the separately reviewed
    traffic switch. Record the verified candidate, then plan actual routing
-   and the manual rollback before PRI-21 starts.
+   before PRI-21 starts. The marker is not a fallback after cutover.
