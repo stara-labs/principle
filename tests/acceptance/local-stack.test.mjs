@@ -1,11 +1,92 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 
+const exec = promisify(execFile);
 const origin = 'http://127.0.0.1:8080';
 const sample = { key: 'sample-return', label: 'Sample return' };
+const appImage = process.env.PRI20_APP_IMAGE;
 
- test('the local stack serves the synthetic sample in Chromium', async (t) => {
+async function docker(...args) {
+  const { stdout } = await exec('docker', args, { timeout: 150_000 });
+  return stdout.trim();
+}
+
+function request(url, headers) {
+  return fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(5_000) });
+}
+
+async function waitForHttp(url) {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      return await request(url);
+    } catch (error) {
+      if (Date.now() >= deadline) throw new Error(`Packaged listener did not answer at ${url}`, { cause: error });
+      await delay(250);
+    }
+  }
+}
+
+test('the packaged image serves the web and synthetic API on one port', { skip: !appImage }, async (t) => {
+  const imageId = await docker('image', 'inspect', '--format', '{{.Id}}', '--', appImage);
+  assert.match(imageId, /^sha256:[0-9a-f]{64}$/, 'locally built image ID');
+
+  const project = `pri20-${randomUUID()}`;
+  const compose = (...args) => docker(
+    'compose', '--project-name', project, '--file', 'compose.yaml', '--profile', 'packaged-smoke', ...args,
+  );
+  t.after(() => compose('down', '--volumes', '--remove-orphans'));
+
+  await compose('up', '--wait', '--wait-timeout', '120', 'db');
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'sh', '-c',
+    'node src/migrate.ts migrate && node src/migrate.ts seed');
+  await compose('up', '--detach', '--no-deps', '--no-build', 'packaged');
+
+  const container = await compose('ps', '--quiet', 'packaged');
+  assert.match(container, /^[0-9a-f]{64}$/, 'one running packaged container');
+  const runningImageId = await docker('container', 'inspect', '--format', '{{.Image}}', container);
+  assert.equal(runningImageId, imageId, 'running container image ID');
+  t.diagnostic(`Running packaged image ${runningImageId} after migration and seed`);
+
+  const address = await compose('port', 'packaged', '3000');
+  assert.match(address, /^127\.0\.0\.1:\d+$/, 'loopback HTTP binding');
+  const appOrigin = `http://${address}`;
+
+  const sampleResponse = await waitForHttp(`${appOrigin}/api/records/sample-return`);
+  assert.equal(sampleResponse.status, 200, 'packaged synthetic record status');
+  assert.match(sampleResponse.headers.get('content-type') ?? '', /^application\/json\b/i, 'synthetic record content type');
+  assert.deepEqual(await sampleResponse.json(), sample, 'packaged synthetic record');
+
+  const health = await request(`${appOrigin}/health`);
+  assert.equal(health.status, 200, 'packaged API health status');
+  assert.deepEqual(await health.json(), { status: 'ok' }, 'packaged API health JSON');
+
+  const document = await request(`${appOrigin}/`);
+  assert.equal(document.status, 200, 'packaged web document status');
+  assert.match(document.headers.get('content-type') ?? '', /^text\/html\b/i, 'web document content type');
+  const html = await document.text();
+  const script = html.match(/<script\b[^>]*\bsrc=["']([^"']+)["']/i);
+  assert.ok(script, 'web document references a built script');
+  const assetUrl = new URL(script[1], document.url);
+  assert.equal(assetUrl.origin, appOrigin, 'built script origin');
+  assert.match(assetUrl.pathname, /^\/assets\/.+\.js$/, 'built script path');
+  const asset = await request(assetUrl);
+  assert.equal(asset.status, 200, 'built script status');
+  assert.match(asset.headers.get('content-type') ?? '', /^(?:text|application)\/javascript\b/i, 'built script content type');
+  assert.ok((await asset.arrayBuffer()).byteLength > 0, 'built script has content');
+
+  const missing = await request(`${appOrigin}/api/records/unknown`, { accept: 'text/html' });
+  assert.equal(missing.status, 404, 'unknown API route status');
+  assert.match(missing.headers.get('content-type') ?? '', /^application\/json\b/i, 'unknown API route content type');
+  assert.deepEqual(await missing.json(), { error: 'not found' }, 'unknown API route JSON');
+});
+
+test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
   const readiness = await fetch(`${origin}/health/ready`, {
     redirect: 'error',
     signal: AbortSignal.timeout(5_000),

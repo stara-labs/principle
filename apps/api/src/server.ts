@@ -1,16 +1,67 @@
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
+import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDatabase } from './db.ts';
 
 export const loopback = '127.0.0.1';
+
+const webContentTypes = new Map([
+  ['.html', 'text/html; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.css', 'text/css; charset=utf-8'],
+  ['.svg', 'image/svg+xml'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+  ['.woff2', 'font/woff2'],
+]);
 
 function sendJson(response: ServerResponse, status: number, body: object) {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(body));
 }
 
-export function createApiServer(databaseUrl = process.env.DATABASE_URL) {
+async function serveWebFile(
+  response: ServerResponse,
+  webRoot: string,
+  requestUrl: string,
+  head: boolean,
+) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(requestUrl.split('?', 1)[0]);
+  } catch {
+    return false;
+  }
+
+  if (pathname === '/') pathname = '/index.html';
+  if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
+    return false;
+  }
+
+  const segments = pathname.slice(1).split('/');
+  if (segments[0] === 'api' || segments[0] === 'health' ||
+      segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    return false;
+  }
+
+  const file = join(webRoot, ...segments);
+  const contentType = webContentTypes.get(extname(file)) ?? 'application/octet-stream';
+  try {
+    const bytes = await readFile(file);
+    response.writeHead(200, { 'content-type': contentType, 'content-length': bytes.length });
+    response.end(head ? undefined : bytes);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') return false;
+    sendJson(response, 500, { error: 'internal server error' });
+    return true;
+  }
+}
+
+export function createApiServer(databaseUrl = process.env.DATABASE_URL, webRoot?: string) {
   const database = databaseUrl ? createDatabase(databaseUrl) : undefined;
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
@@ -22,6 +73,11 @@ export function createApiServer(databaseUrl = process.env.DATABASE_URL) {
     const readiness = get && request.url === '/health/ready';
     const sample = get && request.url === '/api/records/sample-return';
     if (!readiness && !sample) {
+      const head = request.method === 'HEAD';
+      if (webRoot && request.url && (get || head) &&
+          await serveWebFile(response, webRoot, request.url, head)) {
+        return;
+      }
       sendJson(response, 404, { error: 'not found' });
       return;
     }
@@ -52,7 +108,7 @@ export function createApiServer(databaseUrl = process.env.DATABASE_URL) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createApiServer();
+  const server = createApiServer(process.env.DATABASE_URL, process.env.WEB_ROOT);
   const host = process.env.API_HOST || loopback;
   server.listen(Number(process.env.PORT ?? 3000), host, () => {
     const address = server.address();
