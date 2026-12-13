@@ -34,6 +34,68 @@ Use semantic HTML and accessible React components, CSS Modules for component sty
 custom properties for shared tokens. For example, a panel collapse control is a native
 button with an accessible name and a clear keyboard path to reopen it.
 
+## Local stack
+
+Use a running Docker daemon, Docker Compose v2 with `up --wait` support, access to
+public image and npm registries, and a free host port 8080. Clone into a uniquely
+named lowercase directory such as `principle-local-alex`, beginning with a letter or
+digit and using only lowercase letters, digits, hyphens, and underscores. Run from
+the clone root. The defaults assume no `.env`, no Compose override files, and no
+Compose file or project-name overrides such as `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME`,
+`--project-directory`, or `-p`. Under those defaults Compose uses the clone directory
+basename as its project name. The stack uses public dependencies and a local synthetic
+PostgreSQL fixture. GCP credentials are unnecessary.
+
+```sh
+docker compose up --build --wait --wait-timeout 120
+```
+
+Open <http://127.0.0.1:8080/> and look for the heading **Sample record**, key
+`sample-return`, and label `Sample return`. The API runs migration and seed at startup.
+Both probes should return HTTP 200 with the JSON shown below.
+
+```sh
+curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/health/ready
+curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/api/records/sample-return
+```
+
+- Readiness returns `{"status":"ok"}`.
+- The fixture returns `{"key":"sample-return","label":"Sample return"}`.
+
+With the stack running and Node 24 available, run the Chromium smoke from the clone
+root. The subshell installs Playwright and Chromium in a temporary directory, which
+it removes on exit. On Ubuntu CI the browser installer also uses `--with-deps` to
+install system dependencies.
+
+```sh
+(
+  set -eu
+  smoke_dir="$(mktemp -d /tmp/principle-smoke.XXXXXX)"
+  trap 'rm -rf -- "$smoke_dir"' EXIT
+  cp tests/acceptance/local-stack.test.mjs "$smoke_dir/"
+  cd "$smoke_dir"
+  npm install --ignore-scripts --no-save --no-package-lock playwright@1.58.2
+  export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
+  ./node_modules/.bin/playwright install chromium
+  node --test local-stack.test.mjs
+)
+```
+
+Use `docker compose down` to remove the project's containers and networks and keep
+its database volume for the next startup. Use `docker compose down --volumes` to
+remove the project's local synthetic database as well. Use the same Compose settings
+for startup and teardown. When recording cleanup, use the effective project name
+shown by `docker compose config` as the value of the `com.docker.compose.project`
+label and check all three resource types.
+
+```sh
+project="$(basename "$PWD")" # Under the documented defaults only.
+filter="label=com.docker.compose.project=$project"
+docker container ls --all --quiet --filter "$filter"
+docker network ls --quiet --filter "$filter"
+docker volume ls --quiet --filter "$filter"
+```
+
 ## Tests
 
 Put unit and component tests beside their source, API/Postgres tests under
@@ -43,10 +105,11 @@ changed and why. Run the same checks locally and in CI. The current synthetic bo
 check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not prove
 application behavior.
 
-With Node 24, run `npm ci --ignore-scripts` and `npm test` from the repository root.
-The API tests use ephemeral loopback ports. The startup test runs the Node entry point directly so the test owns the server process. To verify the npm command itself, run
-`npm start --workspace apps/api` and request `http://127.0.0.1:3000/health`.
-Expect HTTP 200 and `{"status":"ok"}`.
+With Node 24, run `npm ci --ignore-scripts` and `env -u API_HOST npm test` from the
+repository root. The API tests use ephemeral loopback ports. The startup test runs
+the Node entry point directly so the test owns the server process. To verify the npm
+command itself, leave `PORT` and `API_HOST` unset, run `npm start --workspace apps/api`,
+and request `http://127.0.0.1:3000/health`. Expect HTTP 200 and `{"status":"ok"}`.
 
 Run `npm run test:integration` with a local Docker daemon. The test creates and removes
 its own PostgreSQL 17 container with a randomly assigned loopback port. It builds its
