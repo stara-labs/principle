@@ -25,3 +25,9 @@ RUN npm run build --workspace apps/web
 FROM nginx:alpine AS web
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist/ /usr/share/nginx/html/
+
+FROM api AS app
+COPY --from=web-build /app/apps/web/dist/ /app/apps/web/dist/
+ENV API_HOST=0.0.0.0 \
+    WEB_ROOT=/app/apps/web/dist
+CMD ["node", "src/server.ts"]

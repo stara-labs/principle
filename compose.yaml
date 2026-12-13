@@ -51,6 +51,22 @@ services:
       timeout: 8s
       retries: 30
 
+  packaged:
+    profiles: ["packaged-smoke"]
+    image: "${PRI20_APP_IMAGE:-principle-app:pri-20-local}"
+    pull_policy: never
+    environment:
+      PORT: "4317"
+      DATABASE_URL: postgresql://principle@db:5432/principle
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::4317"
+    networks:
+      - database
+      - frontend
+
 networks:
   database:
     internal: true
