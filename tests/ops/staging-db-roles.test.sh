@@ -14,8 +14,15 @@ if psql_in postgres < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; the
   echo 'Bootstrap should refuse the wrong database' >&2
   exit 1
 fi
-psql_in < infra/staging-app/bootstrap-roles.sql >/dev/null
-if psql_in < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; then
+psql_in >/dev/null <<'SQL'
+CREATE ROLE bootstrap_owner LOGIN CREATEROLE CREATEDB NOSUPERUSER;
+ALTER DATABASE principle_staging OWNER TO bootstrap_owner;
+SQL
+bootstrap_as_owner() {
+  docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U bootstrap_owner -d principle_staging
+}
+bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null
+if bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; then
   echo 'Bootstrap should refuse rerunning against existing identities' >&2
   exit 1
 fi
@@ -36,6 +43,10 @@ BEGIN
      has_schema_privilege('principle_staging_unapproved','public','USAGE') OR
      has_database_privilege('principle_staging_runtime',current_database(),'TEMP') THEN
     RAISE EXCEPTION 'Unexpected default privilege';
+  END IF;
+  IF pg_has_role('bootstrap_owner','principle_staging_migrator','SET') OR
+     pg_has_role('bootstrap_owner','principle_staging_migrator','USAGE') THEN
+    RAISE EXCEPTION 'Bootstrap owner retained temporary migration privileges';
   END IF;
   IF EXISTS (
     SELECT FROM pg_roles WHERE rolname IN ('principle_staging_runtime','principle_staging_migrator')

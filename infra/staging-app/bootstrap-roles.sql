@@ -25,7 +25,12 @@ GRANT USAGE ON SCHEMA public TO principle_staging_runtime;
 
 -- Both the migration ledger and synthetic records are created by the migrator.
 -- This default applies only to its tables in this dedicated synthetic schema.
-ALTER DEFAULT PRIVILEGES FOR ROLE principle_staging_migrator IN SCHEMA public
-  GRANT SELECT ON TABLES TO principle_staging_runtime;
+-- PostgreSQL 17 gives a non-superuser role creator ADMIN but not SET on the
+-- new role. Enable SET only while configuring the migrator's defaults.
+GRANT principle_staging_migrator TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+SET LOCAL ROLE principle_staging_migrator;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO principle_staging_runtime;
+RESET ROLE;
+REVOKE SET OPTION FOR principle_staging_migrator FROM CURRENT_USER;
 
 COMMIT;

@@ -83,7 +83,8 @@ tofu test
 ## One-time database roles
 
 Run [bootstrap-roles.sql](bootstrap-roles.sql) once, before migration, only as
-the owner of the empty, synthetic staging database. It creates two NOLOGIN
+the owner of the empty, synthetic staging database with PostgreSQL CREATEROLE
+(superuser is not required). It creates two NOLOGIN
 roles, grants migration writes and runtime reads, and revokes PUBLIC access
 to the database and schema. Set credentials and enable LOGIN separately over
 the approved private administration path; never pass passwords in command
