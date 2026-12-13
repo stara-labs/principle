@@ -26,10 +26,11 @@ not start the changed stack. These structural results apply to the rehearsal.
 ## Candidate verification
 
 The supplied CI metadata reports that `bootstrap-required` succeeded in run
-`48944082263`, job `150535671532`, for PR head
-`4d3afcdb0e2651632ebb18a703be879a390ecac7`. The tested checkout was
-`064e8516528351aa0da11ea7c99b328f1f15ea05`. Tree equivalence between those revisions
-remains unverified.
+`49067252233`, job `150932364858`, observed for PR head
+`16b0f03543eb77cced4b499987212603c59cdc6b`. The reported job head matches the PR
+head, and the job tested checkout `8310222300835adace0c2de19a4ef23af004f954`.
+Exact-revision CI verification remains open pending matching Git tree IDs for those
+commits or a successful run with a verified checkout of the exact PR head.
 
 The job reported success for setup and checkout, the synthetic bootstrap fixture
 check, Node setup, workspace install, web build and tests, API health, and API tests
