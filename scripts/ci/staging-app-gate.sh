@@ -9,6 +9,7 @@ set -euo pipefail
 # An unconfigured environment can be created automatically by GitHub, without
 # reviewers. The separate preflight must reject it before the OIDC-enabled job.
 gh api "repos/$GITHUB_REPOSITORY/environments/staging-app" | jq -e '
+  .can_admins_bypass == false and
   .deployment_branch_policy.custom_branch_policies == true and
   .deployment_branch_policy.protected_branches == false and
   any(.protection_rules[]; .type == "required_reviewers"

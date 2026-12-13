@@ -7,7 +7,7 @@ terraform {
     }
   }
   backend "gcs" {
-    bucket = "principle-staging-202611-tofu-state"
+    bucket = "principle-staging-202611-app-tofu-state"
     prefix = "cloud-run/app"
   }
 }

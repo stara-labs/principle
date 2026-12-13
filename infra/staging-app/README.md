@@ -38,10 +38,14 @@ tofu test
   readiness and the synthetic sample. Confirm TLS server identity verification
   from Cloud Run against the approved private endpoint before rollout. The
   Cloud SQL encryption requirement alone is not proof of peer verification.
-- Before the first apply, verify that the existing marker CI identity cannot
-  read or write the app state objects or mutate the app workloads or registry.
-  A separate state prefix is not an IAM boundary. If that readback fails,
-  stop and review a separate bucket or tighter IAM before applying.
+- Use the dedicated private, versioned app state bucket rather than another
+  prefix in the marker bucket. Confirm the app prefix has not been used in the
+  old bucket before initializing, or plan an explicit state migration.
+  Marker release and infrastructure identities currently inherit project-wide
+  Cloud Run developer access. Before creating app workloads, narrow that
+  access to marker-specific scope and prove the unchanged marker release
+  and maintenance paths work. Do not treat separate service names as IAM
+  isolation or alter the marker permissions without reviewing their callers.
 - Provision the GitHub `staging-app` environment with only the custom
   `main` branch rule, a required reviewer, and self-review disabled. Disable
   administrator bypass in the environment. Name distinct dispatch and approval
@@ -75,8 +79,11 @@ tofu test
 
 ## First release sequence
 
-1. Separately review and approve the bootstrap OpenTofu plan with
-   `app_release = null`. It includes the private database, staging app
+1. Apply the isolated `infra/staging-app-network` prerequisite separately.
+   It only enables the required APIs, creates a Private Google Access subnet,
+   and sets up private services access inside a new staging VPC. It does not
+   touch the existing default network or create a database. Then separately
+   review and approve the app bootstrap OpenTofu plan with `app_release = null`. It includes the private database, staging app
    registry and service identities, but no app workloads. Provision roles and
    pinned secret versions separately; never write a database URL to CI logs.
 2. After environment and federation are reviewed, manually dispatch

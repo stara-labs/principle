@@ -15,8 +15,8 @@ case "$2" in
   */git/ref/heads/main) printf '%s\n' "${FIXTURE_HEAD:-$GITHUB_SHA}";;
   */deployment-branch-policies) printf '%s\n' "$FIXTURE_RULES";;
   */environments/staging-app)
-    jq -nc --argjson review "${FIXTURE_REVIEW:-true}" '
-      {deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
+    jq -nc --argjson review "${FIXTURE_REVIEW:-true}" --argjson bypass "${FIXTURE_BYPASS:-false}" '
+      {can_admins_bypass:$bypass,deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
        protection_rules:[{type:"required_reviewers",prevent_self_review:$review,reviewers:[{type:"User"}]}]}';;
   *) exit 99;;
 esac
@@ -28,6 +28,7 @@ bash scripts/ci/staging-app-gate.sh
 if GITHUB_REF=refs/heads/not-main bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 if FIXTURE_REVIEW=false bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if FIXTURE_BYPASS=true bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 if FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
