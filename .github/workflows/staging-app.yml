@@ -1,0 +1,119 @@
+name: Prepare a protected staging app candidate
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish only for bootstrap, or verify a private candidate after bootstrap
+        type: choice
+        options: [publish-only, verify-candidate]
+        required: true
+      expected_sha:
+        description: Exact current main commit approved for this run
+        type: string
+        required: true
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: principle-staging-app-candidate
+  cancel-in-progress: false
+env:
+  PROJECT: principle-staging-202611
+  REGION: us-central1
+  REGISTRY: us-central1-docker.pkg.dev
+  IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify release source and environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: bash scripts/ci/staging-app-gate.sh
+  candidate:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: staging-app
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      OPERATION: ${{ inputs.operation }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      PROVIDER: ${{ vars.STAGING_APP_WIF_PROVIDER }}
+      SERVICE_ACCOUNT: stage-app-release@principle-staging-202611.iam.gserviceaccount.com
+      COMPOSE_PROJECT_NAME: principle-app-release-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Recheck current main and approval configuration after waiting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/staging-app-gate.sh
+          [[ "$PROVIDER" =~ ^projects/819610010044/locations/global/workloadIdentityPools/github-staging-app/providers/principle-app$ ]] || {
+            echo 'Configure the separate staging-app federation provider first.' >&2
+            exit 1
+          }
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run checks on the exact main commit
+        run: |
+          npm ci --ignore-scripts
+          npm test --workspace apps/api
+          npm test --workspace apps/web
+          npm run build --workspace apps/web
+          npm run test:integration
+      - name: Build and check the same packaged image that will be pushed
+        env:
+          PRI20_APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash scripts/ci/check-staging-app-image.sh
+      - name: Recheck the still-current approved SHA before cloud authentication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/staging-app-gate.sh
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Publish the checked image by digest
+        id: image
+        run: |
+          config="$(mktemp -d)"
+          trap 'rm -rf -- "$config"' EXIT
+          export DOCKER_CONFIG="$config"
+          gcloud auth print-access-token | docker login --username oauth2accesstoken --password-stdin "$REGISTRY"
+          tagged="$IMAGE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker push "$tagged"
+          mapfile -t matches < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tagged" | grep -F "$IMAGE@sha256:")
+          [[ ${#matches[@]} == 1 && "${matches[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "${matches[0]}" >> "$GITHUB_OUTPUT"
+          printf 'Source commit: %s\nPublished app image: %s\n' "$GITHUB_SHA" "${matches[0]}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Recheck main before modifying any staging workload
+        if: inputs.operation == 'verify-candidate'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/staging-app-gate.sh
+      - name: Migrate and verify the private no-traffic candidate
+        if: inputs.operation == 'verify-candidate'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: bash scripts/ci/verify-staging-app-candidate.sh

@@ -2,8 +2,9 @@
 
 This root is the first code slice of PRI-77. It does not change the marker,
 the HTTPS edge, IAP access, or the staging hostname. The existing marker
-workflow remains the owner of the marker only. No workflow in this slice
-publishes an app image, initializes remote state, or applies this root.
+workflow remains the owner of the marker only. The separate staging app
+workflow can publish an image and verify a no-traffic app candidate after
+explicit approval, but it never initializes remote state or applies this root.
 
 The app uses the un-targeted root Dockerfile image, pinned by digest. Cloud Run
 runs the web and API together; a separate, single-task Cloud Run job uses the
@@ -37,20 +38,67 @@ tofu test
   readiness and the synthetic sample. Confirm TLS server identity verification
   from Cloud Run against the approved private endpoint before rollout. The
   Cloud SQL encryption requirement alone is not proof of peer verification.
-- Give the release workflow a separate staging-only identity and one owner
-  for infrastructure and image changes; do not allow marker CI to mutate app
-  resources. A separate change must implement main-only triggering and
-  federation, protected environment approval, image publication by digest,
-  and serialized migration/deploy. Verify the actual initiator and approver
-  can satisfy the environment settings before running anything.
-- Name an approved pre-cutover caller and network path. An internet-origin
-  call to the default Cloud Run URL cannot reach this ingress mode merely
-  by presenting an identity token. Prefer an existing approved internal
-  caller with narrowly scoped invocation rights. If none is verified, hold
-  candidate verification; do not open ingress or reroute staging to pass a check.
+- Use the dedicated private, versioned app state bucket rather than another
+  prefix in the marker bucket. Confirm the app prefix has not been used in the
+  old bucket before initializing, or plan an explicit state migration.
+  Marker release and infrastructure identities currently inherit project-wide
+  Cloud Run developer access. Before creating app workloads, narrow that
+  access to marker-specific scope and prove the unchanged marker release
+  and maintenance paths work. Do not treat separate service names as IAM
+  isolation or alter the marker permissions without reviewing their callers.
+- Provision the GitHub `staging-app` environment with only the custom
+  `main` branch rule, a required reviewer, and self-review disabled. Disable
+  administrator bypass in the environment. Name distinct dispatch and approval
+  actors and confirm both have the right access; self-review cannot satisfy
+  this workflow. The release preflight rejects a missing environment, no
+  reviewers, self-review enabled, or an environment that admits another ref.
+- Provision the dedicated `stage-app-release` account and
+  `github-staging-app/principle-app` workload identity provider. Restrict
+  federation to this repository's numeric ID, `refs/heads/main`,
+  `workflow_dispatch`, the `staging-app` environment, and
+  `.github/workflows/staging-app.yml` at `refs/heads/main`. Then configure
+  the environment variable `STAGING_APP_WIF_PROVIDER` with that provider.
+  Grant Artifact Registry write only to the app repository and only the
+  workload-level read, update, and job execution permissions needed for
+  these three workloads. The smoke Job needs execution overrides for the
+  target, not database access. No release identity state-bucket, load balancer,
+  IAP, Cloud SQL administration or marker permissions are needed.
+- The `principle-staging-app-smoke` Job is the candidate caller. It uses the
+  approved staging subnet, Direct VPC egress and a service-scoped Run Invoker
+  grant. Verify Private Google Access and DNS/routing for the service's
+  `run.app` hostname from that subnet; the release runner itself cannot
+  exercise internal ingress. If the route or service identity cannot be
+  verified, stop at candidate verification. Do not open ingress to get a green check.
 - Before any separately approved edge change, verify the candidate served
   revision and digest, the single successful migration, readiness, and the
   seeded sample read on the app origin. A ready revision is not evidence of
   application responses. Keep the existing marker as a manual rollback target.
   After an approved cutover, verify actual traffic and anonymous denial over
   the protected hostname. Human Google sign-in remains PRI-21.
+
+
+## First release sequence
+
+1. Apply the isolated `infra/staging-app-network` prerequisite separately.
+   It only enables the required APIs, creates a Private Google Access subnet,
+   and sets up private services access inside a new staging VPC. It does not
+   touch the existing default network or create a database. Then separately
+   review and approve the app bootstrap OpenTofu plan with `app_release = null`. It includes the private database, staging app
+   registry and service identities, but no app workloads. Provision roles and
+   pinned secret versions separately; never write a database URL to CI logs.
+2. After environment and federation are reviewed, manually dispatch
+   **publish-only** against the exact current main SHA. The workflow checks and
+   builds that commit, tests the exact packaged image and publishes its digest.
+3. In a separately approved OpenTofu plan, use the published digest and
+   credential references to create the app and migration and smoke Jobs.
+   Do not route the protected hostname yet. The release workflow owns only
+   subsequent image changes; OpenTofu owns networking, secrets, identity
+   bindings and workload configuration.
+4. Dispatch **verify-candidate** for the approved current main SHA. A failed
+   migration prevents deploying the candidate. The workflow then verifies
+   the tagged revision, resolved digest and unchanged regular traffic, and
+   runs HTTP checks from the internal Job. This is not an IAP test, browser
+   sign-in test, traffic promotion, or rollback authorization.
+5. Keep the marker on the staging hostname until the separately reviewed
+   traffic switch. Record the verified candidate, then plan actual routing
+   and the manual rollback before PRI-21 starts.
