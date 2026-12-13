@@ -56,8 +56,9 @@ def plan(project, service):
         if not affected:
             # Never silently accept an alternate broad Cloud Run writer grant.
             if set(b["members"]) & {RELEASE, INFRA} and b["role"] in (
-                "roles/run.admin", "roles/editor", "roles/owner", "roles/run.serviceAgent",
-                "roles/run.sourceDeveloper", "roles/run.jobsExecutor", "roles/run.jobsExecutorWithOverrides",
+                "roles/run.admin", "roles/run.editor", "roles/editor", "roles/owner", "roles/run.serviceAgent",
+                "roles/run.sourceDeveloper", "roles/run.servicesInvoker",
+                "roles/run.jobsExecutor", "roles/run.jobsExecutorWithOverrides",
             ):
                 raise ValueError("Unexpected broad grant for a marker identity")
             continue

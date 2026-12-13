@@ -35,8 +35,15 @@ recovery operation, not a steady-state CI ability.
   reviewed project patch second, preserving unrelated members, policy version,
   audit config and etags. Use additive service bindings or an etag-guarded
   service policy; never overwrite an unrelated change to IAP.
-- After narrowing, verify the exact scoped grants and check the next authorized
-  normal marker release and its smoke checks. For maintenance, verify the
+- After narrowing, verify effective access before counting a marker release as
+  evidence. [IAM changes propagate asynchronously](https://docs.cloud.google.com/iam/docs/access-change-propagation);
+  neither policy readback nor a fixed delay proves the old access is gone.
+  Record the removal time and check both identities: marker update must be
+  allowed on the marker, release invocation must be allowed there, and
+  project-level service creation must not be allowed for either identity.
+  If any result is indeterminate, do not count a release as proof. Then check
+  the next authorized normal marker release at its exact commit and its smoke
+  checks. For maintenance, verify the
   effective permissions and run a read-only OpenTofu refresh/plan; do not
   apply infrastructure just to prove access. Once the synthetic app exists,
   verify its identity and effective update/invocation/job-execution denial for
@@ -55,6 +62,8 @@ snapshots and emits two proposed policies and a combined replay request.
 Use a private directory, keep those files out of Git and PR logs, and do not
 copy policy data into Linear. The helper never changes IAM. It rejects
 missing etags, unexpected base grants, and known alternate broad Run grants.
+The helper only inspects the supplied policy documents. It cannot rule out
+custom-role or inherited permissions; verify effective access separately.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/ops -p test_marker_iam_plan.py

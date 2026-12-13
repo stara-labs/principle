@@ -36,9 +36,13 @@ class MarkerIAMPlanTest(unittest.TestCase):
         self.assertEqual(grants[m.INVOKER], {self.edge, m.RELEASE})
 
     def test_unexpected_grant_stops(self):
-        self.project["bindings"].append({"role": "roles/run.admin", "members": [m.INFRA]})
-        with self.assertRaisesRegex(ValueError, "Unexpected broad grant"):
-            m.plan(self.project, self.service)
+        for role in ("roles/run.admin", "roles/run.editor", "roles/run.servicesInvoker"):
+            for principal in (m.RELEASE, m.INFRA):
+                with self.subTest(role=role, principal=principal):
+                    project = copy.deepcopy(self.project)
+                    project["bindings"].append({"role": role, "members": [principal]})
+                    with self.assertRaisesRegex(ValueError, "Unexpected broad grant"):
+                        m.plan(project, self.service)
 
     def test_partial_scope_does_not_guess(self):
         self.project["bindings"][0]["members"].remove(m.INFRA)
