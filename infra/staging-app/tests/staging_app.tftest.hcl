@@ -24,7 +24,7 @@ run "release_keeps_app_private_and_migration_separate" {
 
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       runtime_db_secret_version   = "1"
       migration_db_secret_version = "2"
     }
@@ -46,7 +46,7 @@ run "rejects_mutable_image" {
 
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-images/app:latest"
+      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:latest"
       runtime_db_secret_version   = "1"
       migration_db_secret_version = "2"
     }

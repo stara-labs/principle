@@ -53,6 +53,10 @@ jobs:
           tofu fmt -check
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
+      - name: Test staging release guards without cloud credentials
+        run: bash tests/ops/staging-app-release.test.sh
+      - name: Test the staging candidate HTTP verifier
+        run: node --test apps/api/src/staging-smoke.test.mjs
       - name: Validate isolated staging app infrastructure without cloud credentials
         working-directory: infra/staging-app
         run: |

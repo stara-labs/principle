@@ -33,7 +33,7 @@ variable "app_release" {
 
   validation {
     condition = var.app_release == null ? true : (
-      can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
+      can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.runtime_db_secret_version)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.migration_db_secret_version))
     )
@@ -56,6 +56,15 @@ variable "subnet_name" {
   validation {
     condition     = can(regex("^principle-staging-[a-z0-9-]+$", var.subnet_name))
     error_message = "Select an explicitly named Principle staging subnet."
+  }
+}
+
+resource "google_artifact_registry_repository" "app" {
+  location      = local.region
+  repository_id = "staging-app-images"
+  format        = "DOCKER"
+  docker_config {
+    immutable_tags = true
   }
 }
 
@@ -167,6 +176,12 @@ resource "google_cloud_run_v2_service" "app" {
     }
   }
 
+  # OpenTofu owns the workload configuration; the release workflow alone
+  # advances the image digest after bootstrap.
+  lifecycle {
+    ignore_changes = [template[0].containers[0].image]
+  }
+
   depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.runtime_database]
 }
 
@@ -210,5 +225,62 @@ resource "google_cloud_run_v2_job" "migration" {
     }
   }
 
+  lifecycle {
+    ignore_changes = [template[0].template[0].containers[0].image]
+  }
+
   depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database]
+}
+
+# An internal, staging-only caller. It has no database secret access.
+resource "google_service_account" "smoke" {
+  account_id   = "stage-app-smoke"
+  display_name = "Principle staging candidate smoke"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "smoke_invoker" {
+  count = var.app_release == null ? 0 : 1
+
+  location = local.region
+  name     = google_cloud_run_v2_service.app[0].name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.smoke.email}"
+}
+
+resource "google_cloud_run_v2_job" "smoke" {
+  count = var.app_release == null ? 0 : 1
+
+  name                = "principle-staging-app-smoke"
+  location            = local.region
+  deletion_protection = true
+
+  template {
+    task_count  = 1
+    parallelism = 1
+    template {
+      service_account = google_service_account.smoke.email
+      max_retries     = 0
+      timeout         = "120s"
+
+      vpc_access {
+        egress = "ALL_TRAFFIC"
+        network_interfaces {
+          network    = var.network_name
+          subnetwork = var.subnet_name
+        }
+      }
+
+      containers {
+        image   = var.app_release.image
+        command = ["node"]
+        args    = ["src/staging-smoke.mjs"]
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].template[0].containers[0].image]
+  }
+
+  depends_on = [google_cloud_run_v2_service_iam_member.smoke_invoker]
 }
