@@ -1,5 +1,7 @@
 name: Publish a staging app image
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -20,7 +22,7 @@ env:
   CHECKED_IMAGE: principle-staging-checked:local
 jobs:
   preflight:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -33,11 +35,16 @@ jobs:
       - name: Verify release source and environment protection
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-        run: bash scripts/ci/staging-app-gate.sh staging-image-publish
+          RELEASE_ENABLED: ${{ vars.STAGING_MAIN_RELEASE_ENABLED }}
+          EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.expected_sha }}
+        run: |
+          bash scripts/ci/staging-app-gate.sh staging-image-publish
+          if [[ "$GITHUB_EVENT_NAME" == push && "$RELEASE_ENABLED" == true ]]; then
+            bash scripts/ci/staging-app-gate.sh
+          fi
   build:
     needs: preflight
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -47,7 +54,7 @@ jobs:
       archive_sha256: ${{ steps.archive.outputs.sha256 }}
       image_id: ${{ steps.archive.outputs.image_id }}
     env:
-      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.expected_sha }}
       COMPOSE_PROJECT_NAME: principle-app-release-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -89,7 +96,9 @@ jobs:
           retention-days: 1
   publish:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.STAGING_MAIN_RELEASE_ENABLED == 'true')) && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging-image-publish
@@ -97,7 +106,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.expected_sha }}
       PROVIDER: ${{ vars.STAGING_IMAGE_PUBLISH_WIF_PROVIDER }}
       SERVICE_ACCOUNT: stage-app-publish@principle-staging-202611.iam.gserviceaccount.com
     steps:
@@ -147,3 +156,48 @@ jobs:
           [[ ${#matches[@]} == 1 && "${matches[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
           printf 'digest=%s\n' "${matches[0]}" >> "$GITHUB_OUTPUT"
           printf 'Source commit: %s\nPublished app image: %s\n' "$GITHUB_SHA" "${matches[0]}" >> "$GITHUB_STEP_SUMMARY"
+
+  candidate:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle' && vars.STAGING_MAIN_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: staging-app
+    # Serialize actual candidate mutations with the existing manual workflow.
+    concurrency:
+      group: principle-staging-app-candidate
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      EXPECTED_SHA: ${{ github.sha }}
+      REGION: us-central1
+      PROVIDER: ${{ vars.STAGING_APP_WIF_PROVIDER }}
+      SERVICE_ACCOUNT: stage-app-release@principle-staging-202611.iam.gserviceaccount.com
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Recheck the protected environment and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/staging-app-gate.sh
+          [[ "$PROVIDER" == projects/819610010044/locations/global/workloadIdentityPools/github-staging-app/providers/principle-app ]]
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Check the immutable registry tag from this run and attempt
+        run: bash scripts/ci/staging-image-handoff.sh
+      - name: Migrate and verify the private no-traffic candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/staging-app-gate.sh
+          bash scripts/ci/verify-staging-app-candidate.sh

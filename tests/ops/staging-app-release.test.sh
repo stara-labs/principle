@@ -43,6 +43,14 @@ if FIXTURE_PUBLISH_RULES='[]' bash scripts/ci/staging-app-gate.sh staging-image-
 if FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
 if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
 
+export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main
+GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh
+GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-image-publish
+if GITHUB_EVENT_NAME=pull_request bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if GITHUB_EVENT_NAME=push FIXTURE_REVIEW=false bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
 export DIGEST="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:$(printf '%064d' 0)"
 cat > "$tmp/gcloud" <<'MOCK'
@@ -50,6 +58,10 @@ cat > "$tmp/gcloud" <<'MOCK'
 set -eu
 printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
 case "$2 $3 $4" in
+  "docker images describe")
+    [[ "$5" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:$EXPECTED_SHA-42-1" ]] || exit 99
+    [[ " $* " == *" --format=value(image_summary.digest) "* ]]
+    printf '%s\n' "${FIXTURE_REGISTRY_DIGEST:-${DIGEST##*@}}";;
   "services describe principle-staging-app")
     if [[ -e "$FIXTURE/deployed" ]]; then
       pct="${FIXTURE_PERCENT:-100}"
@@ -69,6 +81,11 @@ case "$2 $3 $4" in
 esac
 MOCK
 chmod 700 "$tmp/gcloud"
+bash scripts/ci/staging-image-handoff.sh
+if FIXTURE_REGISTRY_DIGEST=unexpected bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
+if DIGEST="example.invalid/app@${DIGEST##*@}" bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
+if GITHUB_RUN_ATTEMPT=2 bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
+if EXPECTED_SHA=wrong bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
 if FIXTURE_MIGRATE=fail bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
 [[ ! -e "$tmp/deployed" ]]
 if FIXTURE_DIGEST=wrong bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi

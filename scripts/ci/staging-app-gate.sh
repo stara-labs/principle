@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$GITHUB_REPOSITORY" == stara-labs/principle && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
+[[ "$GITHUB_REPOSITORY" == stara-labs/principle && "$GITHUB_REF" == refs/heads/main ]] || exit 1
+case "$GITHUB_EVENT_NAME" in
+  workflow_dispatch) ;;
+  push)
+    [[ "${GITHUB_WORKFLOW_REF:-}" == stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main ]] || exit 1
+    ;;
+  *) exit 1 ;;
+esac
 [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" && "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]] || exit 1
 [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$EXPECTED_SHA" ]] || {
   echo 'The approved main commit moved. Start a new reviewed run.' >&2
