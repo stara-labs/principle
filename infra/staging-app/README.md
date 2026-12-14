@@ -118,7 +118,9 @@ smoke identities.
    pinned secret versions separately; never write a database URL to CI logs.
 2. Dispatch **Publish a staging app image** against the exact current main SHA.
    It checks and builds that commit, tests the exact packaged image and publishes
-   its digest. Configure the distinct `staging-image-publish` GitHub environment
+   its digest. The build job has no cloud identity. A separate publish job
+   verifies the same-run archive checksum and image ID without running the image.
+   Configure the distinct `staging-image-publish` GitHub environment
    with only the `main` branch, no required reviewers or wait timer, and no admin
    bypass. Configure its `STAGING_IMAGE_PUBLISH_WIF_PROVIDER` variable for the
    dedicated `github-staging-publish/principle-image` pool/provider. The provider
