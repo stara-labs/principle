@@ -24,6 +24,14 @@ type ViewState =
 
 export default function App() {
   const path = window.location.pathname;
+  useEffect(() => {
+    const previewName = path === '/preview/cpa' ? 'CPA workspace'
+      : path === '/preview/client' ? 'Client workspace' : undefined;
+    if (!previewName) return;
+    const previousTitle = document.title;
+    document.title = `${previewName} | Principle synthetic preview`;
+    return () => { document.title = previousTitle; };
+  }, [path]);
   if (path === '/preview/cpa') {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
   }

@@ -139,6 +139,7 @@ async function assertSampleInChromium(origin, t) {
       const main = page.getByRole('main');
       await main.getByRole('heading', { name: 'Sample record', level: 1, exact: true })
         .waitFor({ state: 'visible' });
+      assert.equal(await page.title(), 'Sample record', 'root document title');
       const values = main.locator('dl > dd');
       for (const [position, expected] of [sample.key, sample.label].entries()) {
         const field = values.nth(position);
@@ -171,7 +172,9 @@ async function assertShellsInChromium(appOrigin) {
         page.setDefaultTimeout(10_000);
         const url = appOrigin + path;
         assert.equal((await page.goto(url))?.status(), 200, 'direct preview navigation');
+        await assertPreviewTitle(page, title, 'direct load');
         assert.equal((await page.reload())?.status(), 200, 'preview reload');
+        await assertPreviewTitle(page, title, 'reload');
         assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
         await page.getByText('Synthetic preview', { exact: true }).waitFor();
         const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
@@ -205,4 +208,10 @@ async function assertShellsInChromium(appOrigin) {
   } finally {
     await browser.close();
   }
+}
+
+async function assertPreviewTitle(page, heading, navigation) {
+  const expected = `${heading} | Principle synthetic preview`;
+  await page.waitForFunction((title) => document.title === title, expected);
+  assert.equal(await page.title(), expected, `preview document title after ${navigation}`);
 }
