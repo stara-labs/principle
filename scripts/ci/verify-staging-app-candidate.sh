@@ -21,6 +21,14 @@ allocations() {
 baseline="$(allocations <<<"$before")"
 gcloud run jobs describe "$migrate" "${flags[@]}" --format='value(metadata.name)' | grep -Fxq "$migrate"
 gcloud run jobs describe "$smoke" "${flags[@]}" --format='value(metadata.name)' | grep -Fxq "$smoke"
+# In the automatic release, prove the protected serving route before
+# operating on the shared migration job. Promotion still rechecks the edge.
+if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
+  if ! bash "$(dirname "$0")/verify-staging-edge.sh"; then
+    printf '%s\n' 'Protected staging edge preflight failed before workload changes.' >&2
+    exit 1
+  fi
+fi
 gcloud run jobs update "$migrate" "${flags[@]}" --image "$DIGEST" >/dev/null
 gcloud run jobs execute "$migrate" "${flags[@]}" --wait >/dev/null
 gcloud run services update "$service" "${flags[@]}" --image "$DIGEST" --no-traffic --tag "$tag" \

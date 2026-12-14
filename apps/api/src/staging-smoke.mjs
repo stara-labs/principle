@@ -23,9 +23,10 @@ async function body(response) {
   return Buffer.concat(parts).toString('utf8');
 }
 
-export async function verifyCandidate({ origin, audience, request = fetch }) {
+export async function verifyCandidate({ origin, audience, request = fetch, target = 'candidate' }) {
   if (typeof audience !== 'string' || !service.test(audience) ||
-      origin !== audience.replace('https://', 'https://candidate---')) {
+      !['candidate', 'serving'].includes(target) ||
+      origin !== (target === 'serving' ? audience : audience.replace('https://', 'https://candidate---'))) {
     throw new Error('Invalid candidate origin or audience');
   }
   const tokenUrl = new URL(metadata);
@@ -46,8 +47,9 @@ export async function verifyCandidate({ origin, audience, request = fetch }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await verifyCandidate({ origin: process.env.APP_ORIGIN, audience: process.env.APP_AUDIENCE });
-    console.log('Private staging candidate has a healthy web shell and the expected synthetic sample.');
+    await verifyCandidate({ origin: process.env.APP_ORIGIN, audience: process.env.APP_AUDIENCE,
+      target: process.env.APP_TARGET });
+    console.log('Private staging app has a healthy web shell and the expected synthetic sample.');
   } catch {
     // Do not emit connection metadata, tokens, payloads or response headers.
     console.error('Private staging candidate HTTP verification failed.');

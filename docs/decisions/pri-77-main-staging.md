@@ -1,0 +1,50 @@
+# PRI-77: Start staging checks from main
+
+A push to `main` starts the exact-commit build and checks. The protected
+candidate path is dormant unless `STAGING_MAIN_RELEASE_ENABLED` is explicitly
+set to `true`. Manual publish remains available.
+
+Before enabling cloud jobs, independently review staging federation. Preserve
+the publisher's existing manual dispatch route. Allow push only for the
+exact publisher workflow, numeric repository ID, main ref and publisher
+environment. The automatic `staging-app-auto` job uses its own push-only pool and
+`stage-main-release` identity, with the provider configured through
+`STAGING_MAIN_RELEASE_WIF_PROVIDER`. This leaves the manual deployment
+identity, branch policy, required reviewers, self-review and admin bypass
+rules unchanged. Configure `staging-app-auto` with only the exact `main`
+branch policy and no required deployment reviewers. Its cloud federation
+accepts only that environment on the named workflow's main push.
+The reviewed merge and automated checks replace the per-run approval.
+The automatic identity reads the app registry repository
+but cannot publish. Verify the separate identity and permissions before
+activation, including denial outside the approved staging scope.
+
+After publication succeeds, the same run hands the manifest digest directly
+to the protected candidate job. The job does not rebuild, republish, or
+download the temporary build archive. It verifies the immutable registry tag
+for that run attempt, rechecks current main before mutation, and uses only that digest
+for migration and private smoke. A rerun of a subset of jobs can leave a
+different attempt tag; it fails closed rather than selecting an older image.
+
+Candidate verification does not move serving traffic, but migration/seed
+already targets the shared staging database. For database changes, verify
+compatibility with the serving revision in a disposable database. Review the
+staging migration implications before merging.
+
+The same protected, serialized job checks the fixed edge/backend/NEG route
+and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run
+traffic to the verified app revision. The deploy identity has update access to the named Cloud Run app service and
+the named migration and smoke jobs, not just their traffic or image fields.
+It may read the fixed backend and the staging project's URL maps, network
+endpoint groups and Cloud Run operation status; it must not be able to
+modify Compute edge/IAP, publish to the registry, or access production. If
+authorized reads are denied, keep the flag off and investigate rather than
+widening the role.
+
+After promotion, check the 100% revision allocation and exact digest, run
+the existing identity-authenticated smoke against the untagged Cloud Run
+URL, and recheck the edge and anonymous Google redirects. This is not a
+human sign-in test through IAP; independently verify that through the exact
+hostname. Failures halt the job and do not automatically roll traffic back.
+If a promotion fails after the traffic update, verify live serving state
+before choosing the next action.
