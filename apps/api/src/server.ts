@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createDatabase } from './db.ts';
+import { createDatabase, databaseDeadlineMs } from './db.ts';
+import { openDatabasePool } from './database-connection.ts';
 
 export const loopback = '127.0.0.1';
 
@@ -61,8 +62,10 @@ async function serveWebFile(
   }
 }
 
-export function createApiServer(databaseUrl = process.env.DATABASE_URL, webRoot?: string) {
-  const database = databaseUrl ? createDatabase(databaseUrl) : undefined;
+export function createApiServer(
+  database?: ReturnType<typeof createDatabase>,
+  webRoot?: string,
+) {
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
     if (get && request.url === '/health') {
@@ -108,12 +111,30 @@ export function createApiServer(databaseUrl = process.env.DATABASE_URL, webRoot?
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createApiServer(process.env.DATABASE_URL, process.env.WEB_ROOT);
-  const host = process.env.API_HOST || loopback;
-  server.listen(Number(process.env.PORT ?? 3000), host, () => {
-    const address = server.address();
-    if (address && typeof address === 'object') {
-      console.log(`API listening at http://${address.address}:${address.port}`);
+  try {
+    const { DATABASE_URL, CLOUD_SQL_INSTANCE, WEB_ROOT } = process.env;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    // A configured staging instance must use the connector, even if its secret is missing.
+    if (CLOUD_SQL_INSTANCE !== undefined || DATABASE_URL) {
+      const { pool, close } = await openDatabasePool(DATABASE_URL ?? '', CLOUD_SQL_INSTANCE, 'runtime', {
+        max: 4,
+        connectionTimeoutMillis: databaseDeadlineMs,
+      });
+      database = createDatabase(pool, close);
     }
-  });
+    const server = createApiServer(database, WEB_ROOT);
+    for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+      process.once(signal, () => { server.close(); });
+    }
+    const host = process.env.API_HOST || loopback;
+    server.listen(Number(process.env.PORT ?? 3000), host, () => {
+      const address = server.address();
+      if (address && typeof address === 'object') {
+        console.log(`API listening at http://${address.address}:${address.port}`);
+      }
+    });
+  } catch {
+    console.error('API database initialization failed.');
+    process.exitCode = 1;
+  }
 }

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import pg from 'pg';
+import { openDatabasePool } from './database-connection.ts';
 import type { Pool } from 'pg';
 import { sampleRecordKey } from './db.ts';
 
@@ -56,14 +56,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('Set DATABASE_URL and choose migrate or seed.');
     process.exitCode = 1;
   } else {
-    const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 2_000 });
+    let connection: Awaited<ReturnType<typeof openDatabasePool>> | undefined;
     try {
-      await (action === 'migrate' ? migrate(pool) : seed(pool));
+      connection = await openDatabasePool(connectionString, process.env.CLOUD_SQL_INSTANCE, 'migrator', {
+        connectionTimeoutMillis: 2_000,
+      });
+      await (action === 'migrate' ? migrate(connection.pool) : seed(connection.pool));
     } catch {
       console.error(`Database ${action} failed.`);
       process.exitCode = 1;
     } finally {
-      await pool.end();
+      await connection?.close();
     }
   }
 }
