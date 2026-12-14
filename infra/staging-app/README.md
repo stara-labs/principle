@@ -102,7 +102,7 @@ Test the policy with `bash tests/ops/staging-db-roles.test.sh` at the repo root.
 The test uses a disposable PostgreSQL 17 container with no network and verifies
 permission errors for runtime writes and schema changes. Local success does not
 prove Cloud SQL access, credential injection or TLS identity. Before starting
-the live bootstrap, choose and verify the staging-only administration path
+the live bootstrap, choose and verify the [staging-only administration path](private-db-bootstrap.md)
 and a server identity verification method for both app connections. Keep any
 temporary administration workload distinct from the runtime, migrator and HTTP
 smoke identities.

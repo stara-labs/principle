@@ -1,0 +1,68 @@
+# Bootstrap the private staging database
+
+Scope: synthetic staging only. This procedure does not deploy the app, route the protected
+hostname, or change production. Keep public database IPv4 and the Cloud SQL Data API disabled.
+
+## Verify the administration path before applying
+
+1. Prefer an existing approved client on the isolated staging VPC. Otherwise use a
+   short-lived VM on that subnet, with no external IP, OS Login, and an auto-deleted
+   boot disk. Use a unique administration target and allow TCP 22 only from
+   [IAP's documented TCP forwarding range][iap] to that target. Do not add a
+   network-wide SSH rule, a public IP, Cloud NAT, or a project-wide operator role.
+   Verify effective rules, including inherited rules. Scope tunnel and OS Login
+   access to the designated operator and this VM; record an expiry and cleanup owner.
+   Open the tunnel and check that the VM can reach the Google APIs it needs through
+   Private Google Access before applying the database plan.
+2. Use a dedicated temporary service account for the proxy, not the release,
+   runtime, migration, or smoke identity. Grant only the connector permissions
+   for the intended staging instance and read back the effective scope. Do not
+   copy personal Google credentials or service account keys onto the VM.
+3. Verify a pinned [Cloud SQL Auth Proxy][proxy] release through trusted release
+   provenance, and transfer the binary through the existing IAP channel. The VM
+   does not need internet package installation. Verify that the proxy path can
+   reach the Admin API over TCP 443. After creating the instance, verify that it
+   reaches the intended private endpoint over TCP 3307. Run the proxy with
+   `--private-ip`, bound only to VM loopback. Reach that loopback port with SSH
+   local forwarding over IAP, bound only to operator loopback. Do not expose the
+   proxy port in any VPC firewall rule. The proxy verifies the Cloud SQL server;
+   the operator connects to their local forwarded port.
+
+## Apply and verify
+
+1. Review a fresh OpenTofu plan for exact merged main with `app_release=null`.
+   Expect the private Cloud SQL instance and database, the app image registry,
+   and three app service accounts, with no workload, routing, or unrelated
+   access changes. Stop on drift, scope expansion, or a failed preflight.
+2. Through the private tunnel, verify the connected database is the empty
+   synthetic staging database. Verify the session principal has CREATEROLE and
+   is the database owner; do not assume the default account is the owner. Run
+   [bootstrap-roles.sql](bootstrap-roles.sql) once with psql error-stop enabled.
+   Stop rather than broadening privilege if the approved principal cannot run it.
+3. Set different passwords for the two SQL-created roles with an approved
+   secret-handling method such as interactive psql `\password`, then enable
+   LOGIN for those existing roles. Do not recreate them with Cloud SQL's default
+   account-creation flow, which can grant administrative role membership. Verify
+   role attributes and direct and transitive membership, then make a fresh,
+   separately authenticated connection as each role. Verify the migration role
+   can create a disposable table and the runtime cannot write or create objects.
+   Roll back the disposable probe and confirm the application schema stays empty.
+4. Store the two credential URLs as separate, numbered Secret Manager versions
+   for the corresponding app and migration workload. Do not expose URLs, verifier
+   strings, or credentials in commands, shell history, code, OpenTofu state, logs,
+   or review artifacts. A new secret version alone does not rotate the database
+   password or update a workload pinned to an older version.
+5. On success or abort, end the proxy and SSH session, remove the temporary
+   grants and firewall rule, and delete the VM and its boot disk. Verify those
+   resources are gone and the temporary identity cannot connect. Preserve only
+   sanitized verification outcomes, not raw credential or network output.
+
+The next release gate is a real cold staging candidate. Verify the API and
+migration workloads use their own pinned versions, private connector TLS
+works, migration and seed finish, and the runtime can read the expected sample.
+Capture the first authenticated request status and latency on the cold candidate
+separately from eventual readiness. Keep the hostname on its current target
+until the candidate is verified and the cutover is approved.
+
+[iap]: https://docs.cloud.google.com/compute/docs/connect/ssh-using-iap
+[proxy]: https://docs.cloud.google.com/sql/docs/postgres/sql-proxy
