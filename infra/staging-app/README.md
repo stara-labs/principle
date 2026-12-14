@@ -116,9 +116,19 @@ smoke identities.
    review and approve the app bootstrap OpenTofu plan with `app_release = null`. It includes the private database, staging app
    registry and service identities, but no app workloads. Provision roles and
    pinned secret versions separately; never write a database URL to CI logs.
-2. After environment and federation are reviewed, manually dispatch
-   **publish-only** against the exact current main SHA. The workflow checks and
-   builds that commit, tests the exact packaged image and publishes its digest.
+2. Dispatch **Publish a staging app image** against the exact current main SHA.
+   It checks and builds that commit, tests the exact packaged image and publishes
+   its digest. Configure the distinct `staging-image-publish` GitHub environment
+   with only the `main` branch, no required reviewers or wait timer, and no admin
+   bypass. Configure its `STAGING_IMAGE_PUBLISH_WIF_PROVIDER` variable for the
+   dedicated `github-staging-publish/principle-image` pool/provider. The provider
+   must restrict federation to the immutable repository ID and repository name,
+   `refs/heads/main`, `workflow_dispatch`, the publish-only environment, and
+   the exact `.github/workflows/staging-image-publish.yml@refs/heads/main`
+   workflow. Only `stage-app-publish` may be impersonated by this pool; grant
+   it Artifact Registry Writer on `staging-app-images` only. No project roles,
+   Cloud Run access, secret access, or credentials from the deploy environment
+   are needed. Keep the existing `staging-app` reviewers and federation unchanged.
 3. In a separately approved OpenTofu plan, use the published digest and
    credential references to create the app and migration and smoke Jobs.
    Do not route the protected hostname yet. The release workflow owns only
