@@ -8,6 +8,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { createDatabase } from '../../../apps/api/src/db.ts';
 import { migrate, seed } from '../../../apps/api/src/migrate.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 
@@ -49,7 +50,7 @@ async function selectFixturePort() {
 }
 
 async function startApi(connectionString: string) {
-  const server = createApiServer(connectionString);
+  const server = createApiServer(connectionString ? createDatabase(connectionString) : undefined);
   server.listen(0, loopback);
   await once(server, 'listening');
   const address = server.address();

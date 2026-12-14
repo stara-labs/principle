@@ -63,11 +63,9 @@ async function serveWebFile(
 }
 
 export function createApiServer(
-  databaseUrl = process.env.DATABASE_URL,
+  database?: ReturnType<typeof createDatabase>,
   webRoot?: string,
-  connectedDatabase?: ReturnType<typeof createDatabase>,
 ) {
-  const database = connectedDatabase ?? (databaseUrl ? createDatabase(databaseUrl) : undefined);
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
     if (get && request.url === '/health') {
@@ -115,15 +113,16 @@ export function createApiServer(
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { DATABASE_URL, CLOUD_SQL_INSTANCE, WEB_ROOT } = process.env;
-    let database;
-    if (CLOUD_SQL_INSTANCE !== undefined) {
+    let database: ReturnType<typeof createDatabase> | undefined;
+    // A configured staging instance must use the connector, even if its secret is missing.
+    if (CLOUD_SQL_INSTANCE !== undefined || DATABASE_URL) {
       const { pool, close } = await openDatabasePool(DATABASE_URL ?? '', CLOUD_SQL_INSTANCE, 'runtime', {
         max: 4,
         connectionTimeoutMillis: databaseDeadlineMs,
       });
       database = createDatabase(pool, close);
     }
-    const server = createApiServer(DATABASE_URL, WEB_ROOT, database);
+    const server = createApiServer(database, WEB_ROOT);
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       process.once(signal, () => { server.close(); });
     }

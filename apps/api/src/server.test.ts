@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { createDatabase, databaseDeadlineMs } from './db.ts';
 import { createApiServer, loopback } from './server.ts';
@@ -91,7 +92,7 @@ test('API entry point starts and serves GET /health on loopback', { timeout: 10_
   // Start the server directly so this PID is the listener, not a launcher.
   const child = spawn(process.execPath, ['src/server.ts'], {
     cwd: new URL('../', import.meta.url),
-    env: { ...process.env, PORT: '0' },
+    env: { PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   // Observe process exit independently of the stdout stream closing.
@@ -133,4 +134,22 @@ test('API entry point starts and serves GET /health on loopback', { timeout: 10_
   const health = await fetch(`${origin}/health`, { signal: t.signal });
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { status: 'ok' });
+});
+
+test('invalid private database configuration stops startup without logging its credentials', async () => {
+  const fakePassword = 'synthetic-test-password';
+  await assert.rejects(promisify(execFile)(process.execPath, ['src/server.ts'], {
+    cwd: new URL('../', import.meta.url),
+    env: {
+      PORT: '0',
+      CLOUD_SQL_INSTANCE: 'test-project:us-central1:test-instance',
+      // Connector mode rejects real hosts in DATABASE_URL.
+      DATABASE_URL: `postgresql://principle_staging_runtime:${fakePassword}@127.0.0.1/principle_staging`,
+    },
+    timeout: 5_000,
+  }), {
+    code: 1,
+    stdout: '',
+    stderr: 'API database initialization failed.\n',
+  });
 });
