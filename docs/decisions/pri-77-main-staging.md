@@ -22,16 +22,22 @@ for that run attempt, rechecks main after approval, and uses only that digest
 for migration and private smoke. A rerun of a subset of jobs can leave a
 different attempt tag; it fails closed rather than selecting an older image.
 
-Candidate verification does not move serving traffic or change IAP, but
-migration/seed still targets the shared staging database. For database changes,
-verify compatibility with the serving revision in a disposable database and
-verify it still reads correctly before approving promotion. Promotion to the
-protected hostname remains separate; this change does not implement automatic
-traffic promotion or modify production.
+Candidate verification does not move serving traffic, but migration/seed
+already targets the shared staging database. For database changes, verify
+compatibility with the serving revision in a disposable database. Review the
+live migration implications before approval.
 
-To verify a future promotion, compare positive-traffic Cloud Run allocations
-with the approved candidate revision and read that revision's image digest.
-Then open the exact protected hostname in a fresh authorized browser and
-check the API-backed synthetic sample, confirm the request was served by that
-revision, and verify the signed-out request still redirects to sign-in.
-Publication, latest-ready status, and 0%-traffic smoke are not promotion proof.
+The same protected, serialized job checks the fixed edge/backend/NEG route
+and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run
+traffic to the verified app revision. Before enabling, verify the deployment
+identity can read those exact route resources and update app traffic. It
+must not be able to modify Compute edge/IAP or production. If the expected
+reads are denied, keep the flag off; do not widen permissions ad hoc.
+
+After promotion, check the 100% revision allocation and exact digest, run
+the existing identity-authenticated smoke against the untagged Cloud Run
+URL, and recheck the edge and anonymous Google redirects. This is not a
+human sign-in test through IAP; independently verify that through the exact
+hostname. Failures halt the job and do not automatically roll traffic back.
+If a promotion fails after the traffic update, verify live serving state
+before choosing the next action.

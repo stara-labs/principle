@@ -201,3 +201,7 @@ jobs:
         run: |
           bash scripts/ci/staging-app-gate.sh
           bash scripts/ci/verify-staging-app-candidate.sh
+      - name: Promote the verified digest to protected staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/promote-staging-app.sh

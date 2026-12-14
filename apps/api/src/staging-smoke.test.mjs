@@ -39,3 +39,13 @@ test('a wrong synthetic sample fails closed', async () => {
   const { request } = fixtures(true);
   await assert.rejects(verifyCandidate({ origin, audience, request }), /Expected readiness/);
 });
+
+test('uses the untagged service origin only for serving checks', async () => {
+  const { request, calls } = fixtures();
+  await verifyCandidate({ origin: audience, audience, target: 'serving', request });
+  assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience);
+  for (const { url } of calls.slice(1)) assert.equal(new URL(url).origin, audience);
+  await assert.rejects(verifyCandidate({ origin, audience, target: 'serving', request }));
+  await assert.rejects(verifyCandidate({ origin: audience, audience, request }));
+  assert.equal(calls.length, 4);
+});

@@ -58,25 +58,44 @@ cat > "$tmp/gcloud" <<'MOCK'
 set -eu
 printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
 case "$2 $3 $4" in
+  "url-maps describe principle-staging-edge") echo '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/global/backendServices/principle-staging-edge"}]}' ;;
+  "backend-services describe principle-staging-edge")
+    printf '{"iap":{"enabled":%s},"backends":[{"group":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/regions/us-central1/networkEndpointGroups/principle-staging-app-neg"}]}\n' "${FIXTURE_IAP_ENABLED:-true}";;
+  "network-endpoint-groups describe principle-staging-app-neg") echo "${FIXTURE_NEG_TARGET:-principle-staging-app}";;
+  "services update-traffic principle-staging-app")
+    [[ " $* " == *" --to-revisions=principle-staging-app-42-1=100 "* ]] || exit 99
+    touch "$FIXTURE/promoted";;
   "docker images describe")
     [[ "$5" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:$EXPECTED_SHA-42-1" ]] || exit 99
     [[ " $* " == *" --format=value(image_summary.digest) "* ]]
     printf '%s\n' "${FIXTURE_REGISTRY_DIGEST:-${DIGEST##*@}}";;
   "services describe principle-staging-app")
-    if [[ -e "$FIXTURE/deployed" ]]; then
+    if [[ -e "$FIXTURE/promoted" ]]; then
+      printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"%s","percent":100}]}}\n' "${FIXTURE_ROUTED_REVISION:-principle-staging-app-42-1}"
+    elif [[ -e "$FIXTURE/deployed" ]]; then
       pct="${FIXTURE_PERCENT:-100}"
-      printf '{"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":%s},{"revisionName":"principle-staging-app-42-1","tag":"candidate","url":"https://candidate---app-hash-uc.a.run.app"}]}}\n' "$pct"
+      printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":%s},{"revisionName":"principle-staging-app-42-1","tag":"candidate","url":"https://candidate---app-hash-uc.a.run.app"}]}}\n' "$pct"
     else
       printf '%s\n' '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":100}]}}'
     fi;;
-  "jobs describe principle-staging-app-migration"|"jobs describe principle-staging-app-smoke") echo "$4";;
+  "jobs describe principle-staging-app-migration"|"jobs describe principle-staging-app-smoke")
+    if [[ " $* " == *" --format=value(spec.template.spec.template.spec.containers[0].image) "* ]]; then
+      echo "${FIXTURE_SMOKE_DIGEST:-$DIGEST}"
+    else echo "$4"; fi;;
   "jobs update principle-staging-app-migration"|"jobs update principle-staging-app-smoke") :;;
   "jobs execute principle-staging-app-migration") [[ "${FIXTURE_MIGRATE:-pass}" == pass ]];;
   "services update principle-staging-app")
     [[ " $* " == *" --no-traffic "* && " $* " == *" --tag candidate "* ]]
     touch "$FIXTURE/deployed";;
   "revisions describe principle-staging-app-42-1") echo "${FIXTURE_DIGEST:-$DIGEST}";;
-  "jobs execute principle-staging-app-smoke") [[ " $* " == *" --wait "* && " $* " == *"APP_ORIGIN=https://candidate---app-hash-uc.a.run.app,"* ]];;
+  "jobs execute principle-staging-app-smoke")
+    if [[ -e "$FIXTURE/promoted" ]]; then
+      [[ " $* " == *"APP_ORIGIN=https://app-hash-uc.a.run.app,APP_AUDIENCE=https://app-hash-uc.a.run.app,APP_TARGET=serving"* ]] || exit 99
+      touch "$FIXTURE/serving-smoked"
+      [[ "${FIXTURE_SERVING_SMOKE:-pass}" == pass ]]
+    else
+      [[ " $* " == *" --wait "* && " $* " == *"APP_ORIGIN=https://candidate---app-hash-uc.a.run.app,"* ]]
+    fi;;
   *) exit 99;;
 esac
 MOCK
@@ -98,3 +117,26 @@ bash scripts/ci/verify-staging-app-candidate.sh
 grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 grep -q 'protected hostname was not changed' "$GITHUB_STEP_SUMMARY"
 echo 'Release guards passed: branch, SHA, environment, migration, digest, traffic and private smoke.'
+
+cat > "$tmp/curl" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s' "${FIXTURE_EDGE_HTTP:-302 https://accounts.google.com/signin}"
+MOCK
+chmod 700 "$tmp/curl"
+export GITHUB_EVENT_NAME=push
+if FIXTURE_HEAD=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_IAP_ENABLED=false bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_EDGE_HTTP='200 ' bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_NEG_TARGET=marker bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_SMOKE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+[[ ! -e "$tmp/promoted" ]]
+if FIXTURE_ROUTED_REVISION=old bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+[[ -e "$tmp/promoted" && ! -e "$tmp/serving-smoked" ]]
+rm "$tmp/promoted"
+if FIXTURE_SERVING_SMOKE=fail bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+[[ -e "$tmp/promoted" && -e "$tmp/serving-smoked" ]]
+rm "$tmp/promoted" "$tmp/serving-smoked"
+bash scripts/ci/promote-staging-app.sh
+[[ -e "$tmp/serving-smoked" ]]
+echo 'Promotion guards passed: immutable revision, fixed IAP route, stale head, 100% traffic and private serving smoke.'
