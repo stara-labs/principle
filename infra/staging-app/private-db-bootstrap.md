@@ -12,6 +12,9 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    network-wide SSH rule, a public IP, Cloud NAT, or a project-wide operator role.
    Verify effective rules, including inherited rules. Scope tunnel and OS Login
    access to the designated operator and this VM; record an expiry and cleanup owner.
+   Before changing access, record what already exists. Keep a private run receipt
+   of the exact resources and bindings this run creates, including whether the
+   VM and disk are new or reused. Leave existing resources and grants untouched.
    Open the tunnel and check that the VM can reach the Google APIs it needs through
    Private Google Access before applying the database plan.
 2. Use a dedicated temporary service account for the proxy, not the release,
@@ -56,10 +59,27 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    strings, or credentials in commands, shell history, code, OpenTofu state, logs,
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
-5. On success or abort, end the proxy and SSH session, remove the temporary
-   grants and firewall rule, and delete the VM and its boot disk. Verify those
-   resources are gone and the temporary identity cannot connect. Preserve only
-   sanitized verification outcomes, not raw credential or network output.
+## Abort and cleanup
+
+- If a privilege check fails or credential publication is incomplete, stop
+  promotion. While the private admin route is still open, roll back probe
+  transactions, set the app roles enabled by this run back to `NOLOGIN`, and
+  close the test sessions. Check for remaining sessions on those exact roles
+  and terminate them before removing the admin route. `NOLOGIN` blocks fresh
+  sessions; it does not end existing ones. Verify fresh logins are denied.
+  Disable only the secret versions this run created for the failed bootstrap
+  and verify no workload references them. If containment cannot be verified,
+  escalate to the staging owner as unresolved and do not proceed with release.
+  Before retrying, inspect current role attributes, memberships, and the schema.
+  The one-time SQL commits role creation; do not rerun it blindly or drop roles
+  to work around partial completion.
+- On success or abort, close only this run's proxy and SSH sessions. Revoke
+  only the temporary bindings and firewall rule recorded as new in the run
+  receipt. Delete the VM and its auto-deleted boot disk only if this run created
+  them; on a reused client leave the VM, disk, and existing grants in place.
+  Verify recorded disposable resources and grants are gone and the temporary
+  identity no longer has connector access. Keep only sanitized verification
+  outcomes, not raw credential or network output.
 
 The next release gate is a real cold staging candidate. Verify the API and
 migration workloads use their own pinned versions, private connector TLS
