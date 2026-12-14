@@ -173,8 +173,8 @@ jobs:
     env:
       EXPECTED_SHA: ${{ github.sha }}
       REGION: us-central1
-      PROVIDER: ${{ vars.STAGING_APP_WIF_PROVIDER }}
-      SERVICE_ACCOUNT: stage-app-release@principle-staging-202611.iam.gserviceaccount.com
+      PROVIDER: ${{ vars.STAGING_MAIN_RELEASE_WIF_PROVIDER }}
+      SERVICE_ACCOUNT: stage-main-release@principle-staging-202611.iam.gserviceaccount.com
       DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -185,7 +185,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/ci/staging-app-gate.sh
-          [[ "$PROVIDER" == projects/819610010044/locations/global/workloadIdentityPools/github-staging-app/providers/principle-app ]]
+          [[ "$PROVIDER" == projects/819610010044/locations/global/workloadIdentityPools/github-staging-main/providers/principle-main ]]
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
           project_id: ${{ env.PROJECT }}

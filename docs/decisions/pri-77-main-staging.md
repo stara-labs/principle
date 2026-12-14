@@ -4,16 +4,16 @@ A push to `main` starts the exact-commit build and checks. The protected
 candidate path is dormant unless `STAGING_MAIN_RELEASE_ENABLED` is explicitly
 set to `true`. Manual publish remains available.
 
-Before enabling cloud jobs, read and independently review both staging
-federation conditions. The publisher was provisioned for manual dispatch.
-Allow the push event only on the exact publisher workflow, repository ID,
-main ref and publisher environment. For the deployment provider, allow the
-push event on that exact workflow only with the separate protected
-`staging-app` environment and staging deployment principal. Preserve the
-manual trusted routes, branch policy, required reviewers, no self-review,
-and no admin bypass. Do not broaden principal or resource scopes. Confirm
-the deployment principal can read back the immutable registry tag, and
-verify public staging sign-in and anonymous denial before activation.
+Before enabling cloud jobs, independently review staging federation. Preserve
+the publisher's existing manual dispatch route. Allow push only for the
+exact publisher workflow, numeric repository ID, main ref and publisher
+environment. The automatic `staging-app` job uses its own push-only pool and
+`stage-main-release` identity, with the provider configured through
+`STAGING_MAIN_RELEASE_WIF_PROVIDER`. This leaves the manual deployment
+identity, branch policy, required reviewers, self-review and admin bypass
+rules unchanged. The automatic identity reads the app registry repository
+but cannot publish. Verify the separate identity and permissions before
+activation, including denial outside the approved staging scope.
 
 After publication succeeds, the same run hands the manifest digest directly
 to the protected candidate job. The job does not rebuild, republish, or
@@ -29,10 +29,13 @@ live migration implications before approval.
 
 The same protected, serialized job checks the fixed edge/backend/NEG route
 and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run
-traffic to the verified app revision. Before enabling, verify the deployment
-identity can read those exact route resources and update app traffic. It
-must not be able to modify Compute edge/IAP or production. If the expected
-reads are denied, keep the flag off; do not widen permissions ad hoc.
+traffic to the verified app revision. The deploy identity has update access to the named Cloud Run app service and
+the named migration and smoke jobs, not just their traffic or image fields.
+It may read the fixed backend and the staging project's URL maps, network
+endpoint groups and Cloud Run operation status; it must not be able to
+modify Compute edge/IAP, publish to the registry, or access production. If
+authorized reads are denied, keep the flag off and investigate rather than
+widening the role.
 
 After promotion, check the 100% revision allocation and exact digest, run
 the existing identity-authenticated smoke against the untagged Cloud Run

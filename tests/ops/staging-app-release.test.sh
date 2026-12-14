@@ -29,6 +29,16 @@ MOCK
 chmod 700 "$tmp/gh"
 export FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"branch"}]}'
 cd "$root"
+# Automatic deployment must not reuse the manual release identity (which has
+# registry write access), or its federation provider.
+workflow=.github/workflows/staging-image-publish.yml
+candidate="$(sed -n '/^  candidate:$/,$p' "$workflow")"
+grep -Fq 'vars.STAGING_MAIN_RELEASE_WIF_PROVIDER' <<<"$candidate"
+grep -Fq 'github-staging-main/providers/principle-main' <<<"$candidate"
+grep -Fq 'stage-main-release@principle-staging-202611.iam.gserviceaccount.com' <<<"$candidate"
+if grep -Eq 'STAGING_APP_WIF_PROVIDER|github-staging-app/providers|stage-app-(release|publish)@' <<<"$candidate"; then exit 1; fi
+grep -Fq 'vars.STAGING_APP_WIF_PROVIDER' .github/workflows/staging-app.yml
+
 bash scripts/ci/staging-app-gate.sh
 if GITHUB_REF=refs/heads/not-main bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
