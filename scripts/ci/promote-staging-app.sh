@@ -13,37 +13,6 @@ service=principle-staging-app
 revision="$service-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 smoke=principle-staging-app-smoke
 flags=(--project "$PROJECT" --region "$REGION" --quiet)
-global=(--project "$PROJECT" --global --quiet)
-host=staging.principle.tax
-edge=principle-staging-edge
-neg=principle-staging-app-neg
-
-verify_edge() {
-  # Select only non-secret topology fields; never fetch OAuth credentials or policies.
-  gcloud compute url-maps describe "$edge" "${global[@]}" --format='json(hostRules,pathMatchers)' |
-    jq -e --arg host "$host" --arg backend "https://www.googleapis.com/compute/v1/projects/$PROJECT/global/backendServices/$edge" '
-      [.hostRules[] | select(.hosts == [$host]) | .pathMatcher] as $matches |
-      ($matches|length) == 1 and
-      ([.pathMatchers[] | select(.name == $matches[0] and
-        (.defaultService == $backend) and
-        ((.pathRules // [])|length) == 0 and ((.routeRules // [])|length) == 0)]|length) == 1
-    ' >/dev/null || return 1
-  gcloud compute backend-services describe "$edge" "${global[@]}" --format='json(iap.enabled,backends.group)' |
-    jq -e --arg expected "/projects/$PROJECT/regions/$REGION/networkEndpointGroups/$neg" '
-      .iap.enabled == true and (.backends|length) == 1 and
-      ((.backends[0].group // "") | endswith($expected))
-    ' >/dev/null || return 1
-  gcloud compute network-endpoint-groups describe "$neg" "${flags[@]}" --format='json(cloudRun.service,cloudRun.tag,cloudRun.urlMask)' |
-    jq -e --arg service "$service" '
-      .cloudRun.service == $service and (.cloudRun.tag // "") == "" and (.cloudRun.urlMask // "") == ""
-    ' >/dev/null || return 1
-  local path observed status location
-  for path in / /api/records/sample-return; do
-    observed="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "https://$host$path")"
-    read -r status location <<<"$observed"
-    [[ "$status" == 302 && "$location" == https://accounts.google.com/* ]] || return 1
-  done
-}
 
 check_revision() {
   local actual
@@ -51,7 +20,7 @@ check_revision() {
   [[ "$actual" == "$DIGEST" ]] || return 1
 }
 
-verify_edge || exit 1
+bash "$(dirname "$0")/verify-staging-edge.sh" || exit 1
 check_revision || exit 1
 before="$(gcloud run services describe "$service" "${flags[@]}" --format=json)"
 audience="$(jq -er --arg rev "$revision" '
@@ -78,7 +47,7 @@ jq -e --arg revision "$revision" --arg audience "$audience" '
 ' <<<"$after" >/dev/null
 check_revision || exit 1
 promotion_status='Exact revision and digest observed at 100%; postchecks did not complete. Check staging before retrying.'
-verify_edge || exit 1
+bash "$(dirname "$0")/verify-staging-edge.sh" || exit 1
 # Execute the already digest-pinned smoke job against the untagged URL, so
 # this checks the traffic-serving service rather than rechecking a tag.
 [[ "$(gcloud run jobs describe "$smoke" "${flags[@]}" --format='value(spec.template.spec.template.spec.containers[0].image)')" == "$DIGEST" ]] || exit 1

@@ -80,6 +80,8 @@ printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
 case "$2 $3 $4" in
   "url-maps describe principle-staging-edge") printf '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/%s/global/backendServices/principle-staging-edge"}]}\n' "${FIXTURE_EDGE_PROJECT:-principle-staging-202611}" ;;
   "backend-services describe principle-staging-edge")
+    [[ " $* " == *" --format=json(iap.enabled,backends[].group) "* ]] || exit 98
+    [[ "${FIXTURE_EDGE_READ:-pass}" == pass ]] || exit 1
     printf '{"iap":{"enabled":%s},"backends":[{"group":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/regions/us-central1/networkEndpointGroups/principle-staging-app-neg"}]}\n' "${FIXTURE_IAP_ENABLED:-true}";;
   "network-endpoint-groups describe principle-staging-app-neg") printf '{"cloudRun":{"service":"%s","tag":"%s","urlMask":"%s"}}\n' "${FIXTURE_NEG_TARGET:-principle-staging-app}" "${FIXTURE_NEG_TAG:-}" "${FIXTURE_NEG_MASK:-}";;
   "services update-traffic principle-staging-app")
@@ -144,6 +146,16 @@ printf '%s' "${FIXTURE_EDGE_HTTP:-302 https://accounts.google.com/signin}"
 MOCK
 chmod 700 "$tmp/curl"
 export GITHUB_EVENT_NAME=push
+# Fail before updating or executing migration when the edge cannot be proved.
+rm "$tmp/deployed"
+for fixture in FIXTURE_EDGE_READ=denied FIXTURE_NEG_TARGET=marker FIXTURE_EDGE_HTTP='200 '; do
+  : > "$tmp/calls"
+  if env "$fixture" bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
+  if grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"; then exit 1; fi
+done
+: > "$tmp/calls"
+bash scripts/ci/verify-staging-app-candidate.sh
+grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
 if FIXTURE_HEAD=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'
 if FIXTURE_IAP_ENABLED=false bash scripts/ci/promote-staging-app.sh; then exit 1; fi
