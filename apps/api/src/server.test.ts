@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
@@ -152,4 +155,35 @@ test('invalid private database configuration stops startup without logging its c
     stdout: '',
     stderr: 'API database initialization failed.\n',
   });
+});
+
+test('only the two named preview routes serve the web entry document', { timeout: 5_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'principle-preview-test-'));
+  await writeFile(join(root, 'index.html'), '<div id="root"></div>');
+  const server = createApiServer(undefined, root);
+  t.after(async () => {
+    try {
+      const disposed = server[Symbol.asyncDispose]();
+      server.closeAllConnections();
+      await disposed;
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  server.listen(0, loopback);
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = `http://${loopback}:${address.port}`;
+  for (const path of ['/', '/preview/cpa', '/preview/client?review=1']) {
+    const response = await fetch(origin + path, { signal: t.signal });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /^text\/html/);
+    assert.equal(await response.text(), '<div id="root"></div>');
+  }
+  for (const path of ['/preview/elsewhere', '/preview/client/missing', '/api/records/unknown']) {
+    const response = await fetch(origin + path, { signal: t.signal });
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: 'not found' });
+  }
 });

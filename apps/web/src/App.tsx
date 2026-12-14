@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import ShellPreview from './ShellPreview';
 
 type SampleRecord = {
   key: string;
@@ -22,6 +23,15 @@ type ViewState =
   | { status: 'error' };
 
 export default function App() {
+  const path = window.location.pathname;
+  if (path === '/preview/cpa') {
+    return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
+  }
+  if (path === '/preview/client') return <ShellPreview audience="client" />;
+  return <main><SampleRecordView /></main>;
+}
+
+function SampleRecordView({ nested = false }: { nested?: boolean }) {
   const [state, setState] = useState<ViewState>({ status: 'loading' });
 
   useEffect(() => {
@@ -56,8 +66,8 @@ export default function App() {
   }, []);
 
   return (
-    <main>
-      <h1>Sample record</h1>
+    <>
+      {nested ? <h2>Sample record</h2> : <h1>Sample record</h1>}
       {state.status === 'loading' && <p role="status">Loading sample record…</p>}
       <div role="alert">
         {state.status === 'error' && <p>Unable to load the sample record.</p>}
@@ -70,6 +80,6 @@ export default function App() {
           <dd>{state.record.label}</dd>
         </dl>
       )}
-    </main>
+    </>
   );
 }

@@ -101,6 +101,7 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404,
     'unmatched client navigation preserves the original web target status');
   await assertSampleInChromium(appOrigin, t);
+  await assertShellsInChromium(appOrigin);
 });
 
 test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
@@ -113,6 +114,7 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
   t.diagnostic('GET /health/ready returned HTTP 200 and {"status":"ok"}');
 
   await assertSampleInChromium(origin, t);
+  await assertShellsInChromium(origin);
 });
 
 async function assertSampleInChromium(origin, t) {
@@ -156,6 +158,51 @@ async function assertSampleInChromium(origin, t) {
     ]);
   } finally {
     clearTimeout(timer);
+    await browser.close();
+  }
+}
+
+async function assertShellsInChromium(appOrigin) {
+  const browser = await chromium.launch({ timeout: 15_000 });
+  try {
+    for (const [path, title] of [['/preview/cpa', 'CPA workspace'], ['/preview/client', 'Client workspace']]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      try {
+        page.setDefaultTimeout(10_000);
+        const url = appOrigin + path;
+        assert.equal((await page.goto(url))?.status(), 200, 'direct preview navigation');
+        assert.equal((await page.reload())?.status(), 200, 'preview reload');
+        assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
+        await page.getByText('Synthetic preview', { exact: true }).waitFor();
+        const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
+        assert.equal(await home.getAttribute('aria-current'), 'page');
+        assert.equal(await home.getAttribute('href'), path);
+        assert.deepEqual(await page.locator('nav, main, aside').evaluateAll((elements) =>
+          elements.map((element) => element.tagName)), ['NAV', 'MAIN', 'ASIDE']);
+        const [nav, workspace, context] = await Promise.all(
+          ['nav', 'main', 'aside'].map((selector) => page.locator(selector).boundingBox()),
+        );
+        assert.ok(nav && workspace && context && nav.x < workspace.x && workspace.x < context.x);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true);
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'workspace');
+        if (path === '/preview/cpa') {
+          await page.getByText('Sample return', { exact: true }).waitFor();
+        }
+        await page.setViewportSize({ width: 640, height: 900 });
+        // Model enlarged root text separately from the narrow viewport.
+        await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        const narrowMain = await page.locator('main').boundingBox();
+        const narrowContext = await page.locator('aside').boundingBox();
+        assert.ok(narrowMain && narrowContext && narrowContext.y >= narrowMain.y + narrowMain.height);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
     await browser.close();
   }
 }

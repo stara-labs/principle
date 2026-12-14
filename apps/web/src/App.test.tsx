@@ -22,6 +22,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
 });
 
 async function renderWithResponse(response: Promise<Response>) {
@@ -88,4 +89,27 @@ it.each([
   );
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(container.querySelector('dl')).toBeNull();
+});
+
+it('renders the CPA preview around the existing sample API', async () => {
+  window.history.replaceState(null, '', '/preview/cpa');
+  await renderWithResponse(Promise.resolve(Response.json(sampleRecord)));
+  expect(container.querySelector('h1')?.textContent).toBe('CPA workspace');
+  expect(container.querySelector('main')?.textContent).toContain(sampleRecord.label);
+  expect(container.querySelector('aside h2')?.textContent).toBe('Record context');
+  expect(container.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe('/preview/cpa');
+  expect(container.textContent).toContain('Synthetic preview');
+});
+
+it('labels the client fixture and does not fetch data for it', async () => {
+  window.history.replaceState(null, '', '/preview/client');
+  const fetchRecord = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchRecord);
+  await act(async () => { root.render(<App />); });
+  expect(container.querySelector('h1')?.textContent).toBe('Client workspace');
+  expect(container.querySelector('main')?.textContent).toContain('Waiting for review');
+  expect(container.querySelector('aside h2')?.textContent).toBe('What happens next');
+  expect(container.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe('/preview/client');
+  expect(container.textContent).toContain('Synthetic preview');
+  expect(fetchRecord).not.toHaveBeenCalled();
 });
