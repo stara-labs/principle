@@ -45,10 +45,14 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    account-creation flow, which can grant administrative role membership. Verify
    role attributes and direct and transitive membership, then make a fresh,
    separately authenticated connection as each role. Verify the migration role
-   can create a disposable table and the runtime cannot write or create objects.
-   Roll back the disposable probe and confirm the application schema stays empty.
+   can create a uniquely named disposable table in the empty schema. Commit only
+   that fixture so a separate runtime login can read it and demonstrate that
+   writes and object creation are denied. Roll back the runtime probes even
+   if they unexpectedly succeed. Drop the fixture as migrator on success or
+   abort and confirm the application schema is empty before migration.
 4. Store the two credential URLs as separate, numbered Secret Manager versions
-   for the corresponding app and migration workload. Do not expose URLs, verifier
+   for the corresponding app and migration workload. The connector expects
+   `localhost` as a URL placeholder, not a routable endpoint. Do not expose URLs, verifier
    strings, or credentials in commands, shell history, code, OpenTofu state, logs,
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
