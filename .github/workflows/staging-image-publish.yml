@@ -28,20 +28,19 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      activate: ${{ steps.preflight.outputs.activate }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Verify release source and environment protection
+        id: preflight
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ENABLED: ${{ vars.STAGING_MAIN_RELEASE_ENABLED }}
           EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.expected_sha }}
-        run: |
-          bash scripts/ci/staging-app-gate.sh staging-image-publish
-          if [[ "$GITHUB_EVENT_NAME" == push && "$RELEASE_ENABLED" == true ]]; then
-            bash scripts/ci/staging-app-gate.sh
-          fi
+        run: bash scripts/ci/staging-main-preflight.sh
   build:
     needs: preflight
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
@@ -95,10 +94,10 @@ jobs:
           compression-level: 0
           retention-days: 1
   publish:
-    needs: build
+    needs: [preflight, build]
     outputs:
       digest: ${{ steps.image.outputs.digest }}
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.STAGING_MAIN_RELEASE_ENABLED == 'true')) && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.preflight.outputs.activate == 'true')) && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: staging-image-publish
@@ -158,8 +157,8 @@ jobs:
           printf 'Source commit: %s\nPublished app image: %s\n' "$GITHUB_SHA" "${matches[0]}" >> "$GITHUB_STEP_SUMMARY"
 
   candidate:
-    needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle' && vars.STAGING_MAIN_RELEASE_ENABLED == 'true'
+    needs: [preflight, publish]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle' && needs.preflight.outputs.activate == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging-app

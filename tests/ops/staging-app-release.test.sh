@@ -51,6 +51,26 @@ if GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted bash scripts/ci/staging-
 if GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 if GITHUB_EVENT_NAME=push FIXTURE_REVIEW=false bash scripts/ci/staging-app-gate.sh; then exit 1; fi
 
+# Downstream cloud jobs consume only this canonical output, never the raw
+# feature flag (Actions compares expression strings case-insensitively).
+export GITHUB_OUTPUT="$tmp/github-output"
+for flag in '' false TRUE true; do
+  : > "$GITHUB_OUTPUT"
+  if [[ -z "$flag" ]]; then
+    env -u RELEASE_ENABLED GITHUB_EVENT_NAME=push bash scripts/ci/staging-main-preflight.sh
+  else
+    GITHUB_EVENT_NAME=push RELEASE_ENABLED="$flag" bash scripts/ci/staging-main-preflight.sh
+  fi
+  if [[ "$flag" == true ]]; then
+    grep -Fxq 'activate=true' "$GITHUB_OUTPUT"
+  else
+    grep -Fxq 'activate=false' "$GITHUB_OUTPUT"
+  fi
+done
+: > "$GITHUB_OUTPUT"
+if GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_REVIEW=false bash scripts/ci/staging-main-preflight.sh; then exit 1; fi
+[[ ! -s "$GITHUB_OUTPUT" ]]
+
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
 export DIGEST="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:$(printf '%064d' 0)"
 cat > "$tmp/gcloud" <<'MOCK'
