@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDatabase, databaseDeadlineMs } from './db.ts';
-import { openDatabasePool } from './database-connection.ts';
+import { openDatabasePool, PrivateDatabaseStartupError } from './database-connection.ts';
 
 export const loopback = '127.0.0.1';
 
@@ -133,8 +133,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log(`API listening at http://${address.address}:${address.port}`);
       }
     });
-  } catch {
-    console.error('API database initialization failed.');
-    process.exitCode = 1;
+  } catch (error) {
+    const reason = error instanceof PrivateDatabaseStartupError ? ` (${error.message})` : '';
+    // A timed-out SDK request can keep the event loop alive. Flush only the
+    // sanitized message, then exit before Cloud Run's startup probe kills us.
+    process.stderr.write(`API database initialization failed${reason}.\n`, () => process.exit(1));
   }
 }

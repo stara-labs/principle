@@ -180,7 +180,7 @@ resource "google_cloud_run_v2_service" "app" {
       startup_probe {
         timeout_seconds   = 2
         period_seconds    = 5
-        failure_threshold = 8
+        failure_threshold = 24
         http_get {
           path = "/health"
           port = 8080

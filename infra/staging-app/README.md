@@ -124,6 +124,11 @@ smoke identities.
    Do not route the protected hostname yet. The release workflow owns only
    subsequent image changes; OpenTofu owns networking, secrets, identity
    bindings and workload configuration.
+   On cold start, the API and migration job allow up to 100 seconds for connector
+   setup and an authenticated PostgreSQL login. The app's 120-second startup
+   probe leaves time to log a sanitized startup error. The login preflight
+   does not query application tables, which are created by step 4. Retries are
+   only for transient connection failures before any migration or seed writes.
 4. Dispatch **verify-candidate** for the approved current main SHA. A failed
    migration prevents deploying the candidate. The workflow then verifies
    the tagged revision, resolved digest and unchanged regular traffic, and
