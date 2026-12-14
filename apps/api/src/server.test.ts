@@ -17,7 +17,7 @@ test('database discards a client acquired after the request deadline', async (t)
   const connect = t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
-  const database = createDatabase('postgresql://127.0.0.1/late_acquisition_test');
+  const database = createDatabase(new pg.Pool());
   t.after(() => database.close());
 
   const read = database.readSample();
@@ -47,7 +47,7 @@ test('database discards a client whose record query stalls at the shared deadlin
   t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
-  const database = createDatabase('postgresql://127.0.0.1/stalled_query_test');
+  const database = createDatabase(new pg.Pool());
   t.after(() => database.close());
 
   const read = database.readSample();
