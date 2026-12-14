@@ -1,0 +1,149 @@
+name: Publish a staging app image
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact current main commit to publish
+        type: string
+        required: true
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: principle-staging-image-publish
+  cancel-in-progress: false
+env:
+  PROJECT: principle-staging-202611
+  REGISTRY: us-central1-docker.pkg.dev
+  IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app
+  CHECKED_IMAGE: principle-staging-checked:local
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify release source and environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: bash scripts/ci/staging-app-gate.sh staging-image-publish
+  build:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      archive_sha256: ${{ steps.archive.outputs.sha256 }}
+      image_id: ${{ steps.archive.outputs.image_id }}
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      COMPOSE_PROJECT_NAME: principle-app-release-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify the build checkout
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" && "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]]
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run checks on the exact main commit
+        run: |
+          npm ci --ignore-scripts
+          npm test --workspace apps/api
+          npm test --workspace apps/web
+          npm run build --workspace apps/web
+          npm run test:integration
+      - name: Build and check the same packaged image that will be pushed
+        env:
+          PRI20_APP_IMAGE: ${{ env.CHECKED_IMAGE }}
+        run: bash scripts/ci/check-staging-app-image.sh
+      - name: Archive the checked image
+        id: archive
+        run: |
+          image_id="$(docker image inspect --format '{{.Id}}' "$CHECKED_IMAGE")"
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker save "$CHECKED_IMAGE" | gzip -1 > "$RUNNER_TEMP/checked-image.tar.gz"
+          archive_hash="$(sha256sum "$RUNNER_TEMP/checked-image.tar.gz")"
+          printf 'sha256=%s\nimage_id=%s\n' "${archive_hash%% *}" "$image_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: upload
+        with:
+          name: checked-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checked-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'stara-labs/principle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: staging-image-publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      PROVIDER: ${{ vars.STAGING_IMAGE_PUBLISH_WIF_PROVIDER }}
+      SERVICE_ACCOUNT: stage-app-publish@principle-staging-202611.iam.gserviceaccount.com
+    steps:
+      - name: Require a single same-run artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/checked-image
+      - name: Verify archive and load it without running it
+        env:
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha256 }}
+          CHECKED_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$CHECKED_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/checked-image/checked-image.tar.gz"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum -c -
+          docker load --input "$archive"
+          [[ "$(docker image inspect --format '{{.Id}}' "$CHECKED_IMAGE")" == "$CHECKED_ID" ]]
+      - name: Verify target federation before cloud authentication
+        run: |
+          [[ "$PROVIDER" == projects/819610010044/locations/global/workloadIdentityPools/github-staging-publish/providers/principle-image ]]
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Publish the checked image by digest
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          config="$(mktemp -d)"
+          trap 'rm -rf -- "$config"' EXIT
+          export DOCKER_CONFIG="$config"
+          gcloud auth print-access-token | docker login --username oauth2accesstoken --password-stdin "$REGISTRY"
+          tagged="$IMAGE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag "$CHECKED_IMAGE" "$tagged"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$EXPECTED_SHA" ]]
+          docker push "$tagged"
+          mapfile -t matches < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tagged" | grep -F "$IMAGE@sha256:")
+          [[ ${#matches[@]} == 1 && "${matches[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "${matches[0]}" >> "$GITHUB_OUTPUT"
+          printf 'Source commit: %s\nPublished app image: %s\n' "$GITHUB_SHA" "${matches[0]}" >> "$GITHUB_STEP_SUMMARY"

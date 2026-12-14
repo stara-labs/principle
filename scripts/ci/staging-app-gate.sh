@@ -6,16 +6,31 @@ set -euo pipefail
   echo 'The approved main commit moved. Start a new reviewed run.' >&2
   exit 1
 }
-# An unconfigured environment can be created automatically by GitHub, without
-# reviewers. The separate preflight must reject it before the OIDC-enabled job.
-gh api "repos/$GITHUB_REPOSITORY/environments/staging-app" | jq -e '
-  .can_admins_bypass == false and
-  .deployment_branch_policy.custom_branch_policies == true and
-  .deployment_branch_policy.protected_branches == false and
-  any(.protection_rules[]; .type == "required_reviewers"
-    and .prevent_self_review == true and (.reviewers | length) > 0)
-' >/dev/null
-gh api "repos/$GITHUB_REPOSITORY/environments/staging-app/deployment-branch-policies" | jq -e '
+# A job referencing an unknown environment may create it automatically.
+# Preflight requires the exact branch policy before any job can obtain OIDC.
+case "${1:-staging-app}" in
+  staging-app)
+    gh api "repos/$GITHUB_REPOSITORY/environments/staging-app" | jq -e '
+      .can_admins_bypass == false and
+      .deployment_branch_policy.custom_branch_policies == true and
+      .deployment_branch_policy.protected_branches == false and
+      any(.protection_rules[]; .type == "required_reviewers"
+        and .prevent_self_review == true and (.reviewers | length) > 0)
+    ' >/dev/null
+    environment=staging-app
+    ;;
+  staging-image-publish)
+    gh api "repos/$GITHUB_REPOSITORY/environments/staging-image-publish" | jq -e '
+      .can_admins_bypass == false and
+      .deployment_branch_policy.custom_branch_policies == true and
+      .deployment_branch_policy.protected_branches == false and
+      ([.protection_rules[].type] == ["branch_policy"])
+    ' >/dev/null
+    environment=staging-image-publish
+    ;;
+  *) exit 1 ;;
+esac
+gh api "repos/$GITHUB_REPOSITORY/environments/$environment/deployment-branch-policies" | jq -e '
   .total_count == 1 and (.branch_policies | length) == 1 and
   .branch_policies[0].name == "main" and .branch_policies[0].type == "branch"
 ' >/dev/null
