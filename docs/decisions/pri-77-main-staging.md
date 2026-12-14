@@ -7,25 +7,29 @@ set to `true`. Manual publish remains available.
 Before enabling cloud jobs, independently review staging federation. Preserve
 the publisher's existing manual dispatch route. Allow push only for the
 exact publisher workflow, numeric repository ID, main ref and publisher
-environment. The automatic `staging-app` job uses its own push-only pool and
+environment. The automatic `staging-app-auto` job uses its own push-only pool and
 `stage-main-release` identity, with the provider configured through
 `STAGING_MAIN_RELEASE_WIF_PROVIDER`. This leaves the manual deployment
 identity, branch policy, required reviewers, self-review and admin bypass
-rules unchanged. The automatic identity reads the app registry repository
+rules unchanged. Configure `staging-app-auto` with only the exact `main`
+branch policy and no required deployment reviewers. Its cloud federation
+accepts only that environment on the named workflow's main push.
+The reviewed merge and automated checks replace the per-run approval.
+The automatic identity reads the app registry repository
 but cannot publish. Verify the separate identity and permissions before
 activation, including denial outside the approved staging scope.
 
 After publication succeeds, the same run hands the manifest digest directly
 to the protected candidate job. The job does not rebuild, republish, or
 download the temporary build archive. It verifies the immutable registry tag
-for that run attempt, rechecks main after approval, and uses only that digest
+for that run attempt, rechecks current main before mutation, and uses only that digest
 for migration and private smoke. A rerun of a subset of jobs can leave a
 different attempt tag; it fails closed rather than selecting an older image.
 
 Candidate verification does not move serving traffic, but migration/seed
 already targets the shared staging database. For database changes, verify
 compatibility with the serving revision in a disposable database. Review the
-live migration implications before approval.
+staging migration implications before merging.
 
 The same protected, serialized job checks the fixed edge/backend/NEG route
 and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run

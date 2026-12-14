@@ -15,8 +15,8 @@ esac
 }
 # A job referencing an unknown environment may create it automatically.
 # Preflight requires the exact branch policy before any job can obtain OIDC.
-case "${1:-staging-app}" in
-  staging-app)
+case "$GITHUB_EVENT_NAME:${1:-staging-app}" in
+  workflow_dispatch:staging-app)
     gh api "repos/$GITHUB_REPOSITORY/environments/staging-app" | jq -e '
       .can_admins_bypass == false and
       .deployment_branch_policy.custom_branch_policies == true and
@@ -26,14 +26,14 @@ case "${1:-staging-app}" in
     ' >/dev/null
     environment=staging-app
     ;;
-  staging-image-publish)
-    gh api "repos/$GITHUB_REPOSITORY/environments/staging-image-publish" | jq -e '
+  workflow_dispatch:staging-image-publish|push:staging-image-publish|push:staging-app-auto)
+    environment="$1"
+    gh api "repos/$GITHUB_REPOSITORY/environments/$environment" | jq -e '
       .can_admins_bypass == false and
       .deployment_branch_policy.custom_branch_policies == true and
       .deployment_branch_policy.protected_branches == false and
       ([.protection_rules[].type] == ["branch_policy"])
     ' >/dev/null
-    environment=staging-image-publish
     ;;
   *) exit 1 ;;
 esac

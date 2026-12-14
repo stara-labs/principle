@@ -35,7 +35,7 @@ audience="$(jq -er --arg rev "$revision" '
 
 # This flag must not trigger an edge or IAM mutation. Recheck main at the
 # write boundary. The protected job serializes with candidate preparation.
-bash "$(dirname "$0")/staging-app-gate.sh" || exit 1
+bash "$(dirname "$0")/staging-app-gate.sh" staging-app-auto || exit 1
 promotion_status='Traffic update attempted; exact serving revision not confirmed. Check staging before retrying.'
 gcloud run services update-traffic "$service" "${flags[@]}" --to-revisions="$revision=100" >/dev/null
 after="$(gcloud run services describe "$service" "${flags[@]}" --format=json)"

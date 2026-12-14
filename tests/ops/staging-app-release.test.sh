@@ -18,6 +18,11 @@ case "$2" in
     jq -nc --argjson review "${FIXTURE_REVIEW:-true}" --argjson bypass "${FIXTURE_BYPASS:-false}" '
       {can_admins_bypass:$bypass,deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
        protection_rules:[{type:"required_reviewers",prevent_self_review:$review,reviewers:[{type:"User"}]}]}';;
+  */environments/staging-app-auto)
+    default_rules='[{"type":"branch_policy"}]'
+    jq -nc --argjson rules "${FIXTURE_AUTO_RULES:-$default_rules}" '
+      {can_admins_bypass:false,deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
+       protection_rules:$rules}';;
   */environments/staging-image-publish)
     default_rules='[{"type":"branch_policy"}]'
     jq -nc --argjson rules "${FIXTURE_PUBLISH_RULES:-$default_rules}" '
@@ -33,6 +38,8 @@ cd "$root"
 # registry write access), or its federation provider.
 workflow=.github/workflows/staging-image-publish.yml
 candidate="$(sed -n '/^  candidate:$/,$p' "$workflow")"
+grep -Fxq '    environment: staging-app-auto' <<<"$candidate"
+grep -Fxq '    environment: staging-app' .github/workflows/staging-app.yml
 grep -Fq 'vars.STAGING_MAIN_RELEASE_WIF_PROVIDER' <<<"$candidate"
 grep -Fq 'github-staging-main/providers/principle-main' <<<"$candidate"
 grep -Fq 'stage-main-release@principle-staging-202611.iam.gserviceaccount.com' <<<"$candidate"
@@ -54,12 +61,15 @@ if FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch
 if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
 
 export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main
-GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh
+GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-app-auto
+if GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
+if GITHUB_EVENT_NAME=push FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"tag"}]}' bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
 GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-image-publish
 if GITHUB_EVENT_NAME=pull_request bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if GITHUB_EVENT_NAME=push FIXTURE_REVIEW=false bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+if GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
+if GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
+if GITHUB_EVENT_NAME=push FIXTURE_AUTO_RULES='[{"type":"required_reviewers"},{"type":"branch_policy"}]' bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
 
 # Downstream cloud jobs consume only this canonical output, never the raw
 # feature flag (Actions compares expression strings case-insensitively).
@@ -78,7 +88,7 @@ for flag in '' false TRUE true; do
   fi
 done
 : > "$GITHUB_OUTPUT"
-if GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_REVIEW=false bash scripts/ci/staging-main-preflight.sh; then exit 1; fi
+if GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_AUTO_RULES='[]' bash scripts/ci/staging-main-preflight.sh; then exit 1; fi
 [[ ! -s "$GITHUB_OUTPUT" ]]
 
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
