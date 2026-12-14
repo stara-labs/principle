@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { openDatabasePool } from './database-connection.ts';
+import { openDatabasePool, PrivateDatabaseStartupError } from './database-connection.ts';
 import type { Pool } from 'pg';
 import { sampleRecordKey } from './db.ts';
 
@@ -62,9 +62,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         connectionTimeoutMillis: 2_000,
       });
       await (action === 'migrate' ? migrate(connection.pool) : seed(connection.pool));
-    } catch {
-      console.error(`Database ${action} failed.`);
-      process.exitCode = 1;
+    } catch (error) {
+      if (error instanceof PrivateDatabaseStartupError) {
+        process.stderr.write(`Database ${action} startup failed (${error.message}).\n`, () => process.exit(1));
+      } else {
+        console.error(`Database ${action} failed.`);
+        process.exitCode = 1;
+      }
     } finally {
       await connection?.close();
     }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { createServer } from 'node:net';
+import { createServer, Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -174,6 +174,34 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       assert.match(expectedSystemId, /^\d+$/);
       const { rows: [identity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
       assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
+
+      // Exercise the private-mode login against real PostgreSQL with an empty
+      // schema. Substitute only the connector transport, not the login itself.
+      await pool.query('CREATE DATABASE principle_staging');
+      await pool.query("CREATE ROLE principle_staging_runtime LOGIN PASSWORD 'fixture-only'");
+      const privateFixture = await openDatabasePool(
+        'postgresql://principle_staging_runtime:fixture-only@localhost/principle_staging',
+        'fixture:local:postgres', 'runtime', { connectionTimeoutMillis: 750 }, () => ({
+          async getOptions() {
+            return {
+              stream() {
+                const socket = new Socket();
+                socket.connect = () => Socket.prototype.connect.call(socket, {
+                  host: loopback, port: Number(endpoint.split(':')[1]),
+                });
+                return socket;
+              },
+            };
+          },
+          close() {},
+        }),
+      );
+      try {
+        assert.equal((await privateFixture.pool.query("SELECT to_regclass('public.schema_migrations') AS schema"))
+          .rows[0].schema, null);
+      } finally {
+        await privateFixture.close();
+      }
 
       const unconfigured = await startApi('');
       try {
