@@ -11,6 +11,8 @@ const origin = 'http://127.0.0.1:8080';
 const sample = { key: 'sample-return', label: 'Sample return' };
 const appImage = process.env.PRI20_APP_IMAGE;
 const packagedPort = '4317';
+const expectStara = process.env.PRI9_EXPECT_STARA === 'true';
+assert.ok(!expectStara || appImage, 'Stara verification requires a packaged image');
 
 async function docker(...args) {
   const { stdout } = await exec('docker', args, { timeout: 150_000 });
@@ -101,6 +103,12 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404,
     'unmatched client navigation preserves the original web target status');
   await assertSampleInChromium(appOrigin, t);
+  if (expectStara) {
+    const license = await request(`${appOrigin}/Inter-OFL.txt`);
+    assert.equal(license.status, 200, 'the packaged font license is available');
+    assert.match(await license.text(), /SIL OPEN FONT LICENSE/i);
+  }
+  await assertShellsInChromium(appOrigin);
 });
 
 test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
@@ -113,6 +121,7 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
   t.diagnostic('GET /health/ready returned HTTP 200 and {"status":"ok"}');
 
   await assertSampleInChromium(origin, t);
+  await assertShellsInChromium(origin);
 });
 
 async function assertSampleInChromium(origin, t) {
@@ -137,6 +146,7 @@ async function assertSampleInChromium(origin, t) {
       const main = page.getByRole('main');
       await main.getByRole('heading', { name: 'Sample record', level: 1, exact: true })
         .waitFor({ state: 'visible' });
+      assert.equal(await page.title(), 'Sample record', 'root document title');
       const values = main.locator('dl > dd');
       for (const [position, expected] of [sample.key, sample.label].entries()) {
         const field = values.nth(position);
@@ -158,4 +168,138 @@ async function assertSampleInChromium(origin, t) {
     clearTimeout(timer);
     await browser.close();
   }
+}
+
+async function assertStyledShell(page, theme) {
+  await page.getByText('Synthetic preview', { exact: true }).waitFor();
+  const actual = await page.locator(`[data-theme="${theme}"]`).evaluate(async (shell) => {
+    const style = getComputedStyle(shell);
+    const nav = shell.querySelector('nav');
+    const context = shell.querySelector('aside');
+    // Compare rendered sizes to the pinned frame tokens rather than copying
+    // private design values into the public test.
+    const faces = await document.fonts.load('400 16px Inter');
+    return {
+      nav: Math.round(nav.getBoundingClientRect().width),
+      context: Math.round(context.getBoundingClientRect().width),
+      navToken: parseFloat(style.getPropertyValue('--stara-frame-nav-expanded')),
+      contextToken: parseFloat(style.getPropertyValue('--stara-frame-context')),
+      fontUsed: getComputedStyle(shell.querySelector('main')).fontFamily.includes('Inter'),
+      fontLoaded: faces.some((face) => face.family === 'Inter' && face.status === 'loaded'),
+    };
+  });
+  assert.ok(actual.navToken > 0 && actual.contextToken > 0, `${theme}: pinned frame tokens loaded`);
+  assert.equal(actual.nav, actual.navToken, `${theme}: rendered navigation width`);
+  assert.equal(actual.context, actual.contextToken, `${theme}: rendered context width`);
+  assert.ok(actual.fontUsed && actual.fontLoaded, `${theme}: bundled Inter font is in use`);
+}
+
+async function assertShellsInChromium(appOrigin) {
+  const browser = await chromium.launch({ timeout: 15_000 });
+  try {
+    for (const [path, title] of [['/preview/cpa', 'CPA workspace'], ['/preview/client', 'Client workspace']]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      try {
+        page.setDefaultTimeout(10_000);
+        const url = appOrigin + path;
+        assert.equal((await page.goto(url))?.status(), 200, 'direct preview navigation');
+        await assertPreviewTitle(page, title, 'direct load');
+        assert.equal((await page.reload())?.status(), 200, 'preview reload');
+        await assertPreviewTitle(page, title, 'reload');
+        assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
+        await page.getByText(/^Synthetic preview/).waitFor();
+        if (expectStara) await assertStyledShell(page, 'dark');
+        const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
+        assert.equal(await home.getAttribute('aria-current'), 'page');
+        assert.equal(await home.getAttribute('href'), path);
+        assert.deepEqual(await page.locator('nav, main, aside').evaluateAll((elements) =>
+          elements.map((element) => element.tagName)), ['NAV', 'MAIN', 'ASIDE']);
+        const [nav, workspace, context] = await Promise.all(
+          ['nav', 'main', 'aside'].map((selector) => page.locator(selector).boundingBox()),
+        );
+        assert.ok(nav && workspace && context && nav.x < workspace.x && workspace.x < context.x);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace');
+        assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true);
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'MAIN');
+        const appearance = page.getByRole('group', { name: 'Appearance and context' });
+        const contextButton = appearance.getByRole('button', { name: /context/ });
+        const themeButton = appearance.getByRole('button', { name: /theme/ });
+        await themeButton.click();
+        assert.match(await themeButton.getAttribute('aria-label') ?? '', /Switch to dark theme/);
+        await page.reload();
+        await page.getByRole('button', { name: 'Switch to dark theme' }).waitFor();
+        if (expectStara) await assertStyledShell(page, 'light');
+        const clusterBefore = await appearance.boundingBox();
+        await contextButton.click();
+        assert.equal(await contextButton.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true);
+        assert.deepEqual(await appearance.boundingBox(), clusterBefore);
+        await contextButton.click();
+        await page.getByRole('complementary').waitFor();
+        assert.deepEqual(await appearance.boundingBox(), clusterBefore);
+        const navButton = page.getByRole('button', { name: 'Collapse navigation' });
+        await navButton.click();
+        await page.getByRole('button', { name: 'Expand navigation' }).click();
+        const resize = page.getByRole('separator', { name: 'Resize context' });
+        await resize.focus();
+        const sizeNow = async () => Number(await resize.getAttribute('aria-valuenow'));
+        const min = Number(await resize.getAttribute('aria-valuemin'));
+        const max = Number(await resize.getAttribute('aria-valuemax'));
+        assert.ok(min > 0 && max > min && await sizeNow() > min);
+        await page.keyboard.press('Home');
+        assert.equal(await sizeNow(), min);
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await sizeNow(), min + 8);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await sizeNow(), min);
+        await page.keyboard.press('End');
+        assert.equal(await sizeNow(), max);
+        const hit = await resize.boundingBox();
+        assert.ok(hit);
+        await page.mouse.move(hit.x + hit.width / 2, hit.y + 40);
+        await page.mouse.down();
+        await page.mouse.move(hit.x + hit.width / 2 + 24, hit.y + 40);
+        await page.mouse.up();
+        assert.equal(await sizeNow(), max - 24);
+        await contextButton.click();
+        await contextButton.click();
+        assert.equal(await sizeNow(), max - 24, 'context width survives closing and reopening');
+        if (path === '/preview/cpa') {
+          await page.getByText('Sample return', { exact: true }).waitFor();
+        }
+        await navButton.focus();
+        assert.equal(await navButton.evaluate((button) => button === document.activeElement), true);
+        await page.setViewportSize({ width: 640, height: 900 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('nav a[aria-current="page"]'));
+        assert.equal(await home.evaluate((link) => link === document.activeElement), true);
+        assert.equal(await navButton.count(), 0);
+        // Model enlarged root text separately from the narrow viewport.
+        await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.getByRole('button', { name: 'Show context' }).waitFor();
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        await contextButton.click();
+        await page.getByRole('complementary').waitFor();
+        assert.equal(await page.getByRole('main').count(), 0);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true);
+        assert.equal(await page.getByRole('main').count(), 1);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+async function assertPreviewTitle(page, heading, navigation) {
+  const expected = `${heading} | Principle synthetic preview`;
+  await page.waitForFunction((title) => document.title === title, expected);
+  assert.equal(await page.title(), expected, `preview document title after ${navigation}`);
 }
