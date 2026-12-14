@@ -176,7 +176,7 @@ async function assertShellsInChromium(appOrigin) {
         assert.equal((await page.reload())?.status(), 200, 'preview reload');
         await assertPreviewTitle(page, title, 'reload');
         assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
-        await page.getByText('Synthetic preview', { exact: true }).waitFor();
+        await page.getByText(/^Synthetic preview/).waitFor();
         const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
         assert.equal(await home.getAttribute('aria-current'), 'page');
         assert.equal(await home.getAttribute('href'), path);
@@ -190,7 +190,26 @@ async function assertShellsInChromium(appOrigin) {
         assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace');
         assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true);
         await page.keyboard.press('Enter');
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'workspace');
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'MAIN');
+        const appearance = page.getByRole('group', { name: 'Appearance and context' });
+        const contextButton = appearance.getByRole('button', { name: /context/ });
+        const themeButton = appearance.getByRole('button', { name: /theme/ });
+        await themeButton.click();
+        assert.match(await themeButton.getAttribute('aria-label') ?? '', /Switch to dark theme/);
+        await page.reload();
+        await page.getByRole('button', { name: 'Switch to dark theme' }).waitFor();
+        const clusterBefore = await appearance.boundingBox();
+        await contextButton.click();
+        assert.equal(await contextButton.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true);
+        assert.deepEqual(await appearance.boundingBox(), clusterBefore);
+        await contextButton.click();
+        await page.getByRole('complementary').waitFor();
+        assert.deepEqual(await appearance.boundingBox(), clusterBefore);
+        const navButton = page.getByRole('button', { name: 'Collapse navigation' });
+        await navButton.click();
+        await page.getByRole('button', { name: 'Expand navigation' }).click();
         if (path === '/preview/cpa') {
           await page.getByText('Sample return', { exact: true }).waitFor();
         }
@@ -198,9 +217,16 @@ async function assertShellsInChromium(appOrigin) {
         // Model enlarged root text separately from the narrow viewport.
         await page.addStyleTag({ content: 'html { font-size: 200%; }' });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        const narrowMain = await page.locator('main').boundingBox();
-        const narrowContext = await page.locator('aside').boundingBox();
-        assert.ok(narrowMain && narrowContext && narrowContext.y >= narrowMain.y + narrowMain.height);
+        await page.getByRole('button', { name: 'Show context' }).waitFor();
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        await contextButton.click();
+        await page.getByRole('complementary').waitFor();
+        assert.equal(await page.getByRole('main').count(), 0);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.getByRole('complementary').count(), 0);
+        assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true);
+        assert.equal(await page.getByRole('main').count(), 1);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       } finally {
         await page.close();
       }
