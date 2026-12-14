@@ -21,11 +21,11 @@ neg=principle-staging-app-neg
 verify_edge() {
   # Select only non-secret topology fields; never fetch OAuth credentials or policies.
   gcloud compute url-maps describe "$edge" "${global[@]}" --format='json(hostRules,pathMatchers)' |
-    jq -e --arg host "$host" --arg backend "/global/backendServices/$edge" '
+    jq -e --arg host "$host" --arg backend "https://www.googleapis.com/compute/v1/projects/$PROJECT/global/backendServices/$edge" '
       [.hostRules[] | select(.hosts == [$host]) | .pathMatcher] as $matches |
       ($matches|length) == 1 and
       ([.pathMatchers[] | select(.name == $matches[0] and
-        ((.defaultService // "") | endswith($backend)) and
+        (.defaultService == $backend) and
         ((.pathRules // [])|length) == 0 and ((.routeRules // [])|length) == 0)]|length) == 1
     ' >/dev/null || return 1
   gcloud compute backend-services describe "$edge" "${global[@]}" --format='json(iap.enabled,backends.group)' |
@@ -33,9 +33,10 @@ verify_edge() {
       .iap.enabled == true and (.backends|length) == 1 and
       ((.backends[0].group // "") | endswith($expected))
     ' >/dev/null || return 1
-  local target
-  target="$(gcloud compute network-endpoint-groups describe "$neg" "${flags[@]}" --format='value(cloudRun.service)')"
-  [[ "$target" == "$service" ]] || return 1
+  gcloud compute network-endpoint-groups describe "$neg" "${flags[@]}" --format='json(cloudRun.service,cloudRun.tag,cloudRun.urlMask)' |
+    jq -e --arg service "$service" '
+      .cloudRun.service == $service and (.cloudRun.tag // "") == "" and (.cloudRun.urlMask // "") == ""
+    ' >/dev/null || return 1
   local path observed status location
   for path in / /api/records/sample-return; do
     observed="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "https://$host$path")"

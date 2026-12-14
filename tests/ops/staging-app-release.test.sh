@@ -78,10 +78,10 @@ cat > "$tmp/gcloud" <<'MOCK'
 set -eu
 printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
 case "$2 $3 $4" in
-  "url-maps describe principle-staging-edge") echo '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/global/backendServices/principle-staging-edge"}]}' ;;
+  "url-maps describe principle-staging-edge") printf '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/%s/global/backendServices/principle-staging-edge"}]}\n' "${FIXTURE_EDGE_PROJECT:-principle-staging-202611}" ;;
   "backend-services describe principle-staging-edge")
     printf '{"iap":{"enabled":%s},"backends":[{"group":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/regions/us-central1/networkEndpointGroups/principle-staging-app-neg"}]}\n' "${FIXTURE_IAP_ENABLED:-true}";;
-  "network-endpoint-groups describe principle-staging-app-neg") echo "${FIXTURE_NEG_TARGET:-principle-staging-app}";;
+  "network-endpoint-groups describe principle-staging-app-neg") printf '{"cloudRun":{"service":"%s","tag":"%s","urlMask":"%s"}}\n' "${FIXTURE_NEG_TARGET:-principle-staging-app}" "${FIXTURE_NEG_TAG:-}" "${FIXTURE_NEG_MASK:-}";;
   "services update-traffic principle-staging-app")
     [[ " $* " == *" --to-revisions=principle-staging-app-42-1=100 "* ]] || exit 99
     touch "$FIXTURE/promoted";;
@@ -149,6 +149,9 @@ tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update n
 if FIXTURE_IAP_ENABLED=false bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_EDGE_HTTP='200 ' bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_NEG_TARGET=marker bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_NEG_TAG=old bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_NEG_MASK=mask bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+if FIXTURE_EDGE_PROJECT=other-project bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_SMOKE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 [[ ! -e "$tmp/promoted" ]]
