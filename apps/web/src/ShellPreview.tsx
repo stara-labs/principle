@@ -54,8 +54,11 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   const contextId = useId();
   const headingId = useId();
   const shellRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const homeLink = useRef<HTMLAnchorElement>(null);
   const detailsToggle = useRef<HTMLButtonElement>(null);
-  const focusedRegion = useRef<'context' | 'workspace' | undefined>(undefined);
+  const focusedRegion = useRef<'context' | 'workspace' | 'navigation-toggle' | undefined>(undefined);
   const [theme, setTheme] = useState(savedTheme);
   const railDefault = useMedia('(max-width: 1100px)');
   const overlay = useMedia('(max-width: 900px)');
@@ -71,6 +74,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   });
   const [frameWidth, setFrameWidth] = useState(() => window.innerWidth);
   const [frameTokens, setFrameTokens] = useState<number[]>([]);
+  const [measuredNavWidth, setMeasuredNavWidth] = useState(0);
   const drag = useRef<{ startX: number; width: number } | undefined>(undefined);
   const contextOpen = Boolean(context) &&
     (detailsChoice?.boundary === overlay ? detailsChoice.open : !overlay);
@@ -78,13 +82,16 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   const workspaceHidden = singleRegion && contextOpen;
 
   useEffect(() => {
-    if ((!contextOpen || overlay) && focusedRegion.current === 'context' &&
+    if (singleRegion && focusedRegion.current === 'navigation-toggle' &&
+        document.activeElement === document.body) {
+      homeLink.current?.focus();
+    } else if ((!contextOpen || overlay) && focusedRegion.current === 'context' &&
         (document.activeElement === document.body || !contextOpen)) {
       detailsToggle.current?.focus();
     } else if (workspaceHidden && focusedRegion.current === 'workspace') {
       detailsToggle.current?.focus();
     }
-  }, [contextOpen, overlay, workspaceHidden]);
+  }, [contextOpen, overlay, singleRegion, workspaceHidden]);
 
   useEffect(() => {
     if (!shellRef.current) return;
@@ -94,23 +101,34 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       setFrameTokens(['context', 'nav-expanded', 'nav-collapsed', 'center-min', 'context-min', 'context-max']
         .map((name) => parseFloat(style.getPropertyValue('--stara-frame-' + name))));
       setFrameWidth(shell.clientWidth);
+      // A compact rail cannot tell us the space its expanded labels need.
+      if (shell.dataset.navigation === 'expanded' && !shell.dataset.singleRegion) {
+        setMeasuredNavWidth(navRef.current?.offsetWidth ?? 0);
+      }
     };
     update();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(update);
     observer.observe(shell);
+    if (navRef.current) observer.observe(navRef.current);
     return () => observer.disconnect();
   }, []);
 
-  const [initialWidth, navWidth, railWidth, centerWidth, minWidth, maxWidth] = frameTokens;
-  const hasFrameTokens = frameTokens.length === 6 && frameTokens.every(Number.isFinite);
+  const hasFrameTokens = frameTokens.length === 6 &&
+    frameTokens.every((value) => Number.isFinite(value) && value > 0);
+  // Without the design input, size by viewport proportions and reserve at
+  // least half the viewport for the workspace instead of mimicking its tokens.
+  const [initialWidth, navWidth, railWidth, centerWidth, minWidth, maxWidth] = hasFrameTokens
+    ? frameTokens
+    : [Math.round(frameWidth * .25), measuredNavWidth, measuredNavWidth,
+      Math.ceil(frameWidth * .5), Math.ceil(frameWidth * .15), Math.floor(frameWidth * .4)];
   const preferredWidth = Math.max(minWidth, Math.min(maxWidth, contextWidth ?? initialWidth));
   const mustRail = hasFrameTokens && contextOpen && !overlay
     && frameWidth - preferredWidth - navWidth < centerWidth;
   const collapsed = requestedRail || mustRail;
   const allowedWidth = Math.min(maxWidth, frameWidth - railWidth - centerWidth);
   const actualWidth = Math.min(preferredWidth, allowedWidth);
-  const canResize = hasFrameTokens && contextOpen && !overlay && allowedWidth >= minWidth;
+  const canResize = contextOpen && !overlay && allowedWidth >= minWidth;
 
   function resize(width: number) {
     if (!canResize) return;
@@ -136,9 +154,10 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       data-context={contextOpen ? 'present' : 'absent'}
       data-overlay={overlay || undefined}
       data-single-region={singleRegion || undefined}
-      style={hasFrameTokens && !overlay ? { '--context-width': `${actualWidth}px` } as CSSProperties : undefined}
+      style={canResize ? { '--context-width': `${actualWidth}px` } as CSSProperties : undefined}
       onFocusCapture={(event) => {
-        focusedRegion.current = event.target.closest('aside') ? 'context'
+        focusedRegion.current = event.target === navToggle.current ? 'navigation-toggle'
+          : event.target.closest('aside') ? 'context'
           : event.target.closest('main') ? 'workspace' : undefined;
       }}
       onKeyDown={(event) => {
@@ -148,11 +167,11 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
         }
       }}>
       {!workspaceHidden && <a className={styles.skip} href={`#${workspaceId}`}>Skip to workspace</a>}
-      <nav aria-label="Workspace navigation" className={styles.navigation}>
+      <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation}>
         <header className={styles.bar}>
           <span className={styles.brand}>Principle</span>
           {!singleRegion && (
-            <button type="button" className={styles.navToggle}
+            <button type="button" ref={navToggle} className={styles.navToggle}
               aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
               aria-controls={navId} aria-expanded={!collapsed}
               title={mustRail ? 'More space is needed to expand navigation' : undefined}
@@ -163,7 +182,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
           )}
         </header>
         <div id={navId} className={styles.destinations}>
-          <a className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home">
+          <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4zM9 20v-6h6v6" /></svg>
             <span>Home</span>
           </a>

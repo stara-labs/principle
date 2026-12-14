@@ -210,10 +210,39 @@ async function assertShellsInChromium(appOrigin) {
         const navButton = page.getByRole('button', { name: 'Collapse navigation' });
         await navButton.click();
         await page.getByRole('button', { name: 'Expand navigation' }).click();
+        const resize = page.getByRole('separator', { name: 'Resize context' });
+        await resize.focus();
+        const sizeNow = async () => Number(await resize.getAttribute('aria-valuenow'));
+        const min = Number(await resize.getAttribute('aria-valuemin'));
+        const max = Number(await resize.getAttribute('aria-valuemax'));
+        assert.ok(min > 0 && max > min && await sizeNow() > min);
+        await page.keyboard.press('Home');
+        assert.equal(await sizeNow(), min);
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await sizeNow(), min + 8);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await sizeNow(), min);
+        await page.keyboard.press('End');
+        assert.equal(await sizeNow(), max);
+        const hit = await resize.boundingBox();
+        assert.ok(hit);
+        await page.mouse.move(hit.x + hit.width / 2, hit.y + 40);
+        await page.mouse.down();
+        await page.mouse.move(hit.x + hit.width / 2 + 24, hit.y + 40);
+        await page.mouse.up();
+        assert.equal(await sizeNow(), max - 24);
+        await contextButton.click();
+        await contextButton.click();
+        assert.equal(await sizeNow(), max - 24, 'context width survives closing and reopening');
         if (path === '/preview/cpa') {
           await page.getByText('Sample return', { exact: true }).waitFor();
         }
+        await navButton.focus();
+        assert.equal(await navButton.evaluate((button) => button === document.activeElement), true);
         await page.setViewportSize({ width: 640, height: 900 });
+        await page.waitForFunction(() => document.activeElement === document.querySelector('nav a[aria-current="page"]'));
+        assert.equal(await home.evaluate((link) => link === document.activeElement), true);
+        assert.equal(await navButton.count(), 0);
         // Model enlarged root text separately from the narrow viewport.
         await page.addStyleTag({ content: 'html { font-size: 200%; }' });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

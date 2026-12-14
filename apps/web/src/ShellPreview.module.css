@@ -189,7 +189,7 @@
 .resize {
   position: absolute;
   z-index: 2;
-  inset-block: var(--stara-frame-tab, auto) 0;
+  inset-block: var(--stara-frame-tab, 0px) 0;
   inset-inline-start: -5px;
   inline-size: 10px;
   cursor: ew-resize;
