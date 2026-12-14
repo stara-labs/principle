@@ -145,6 +145,7 @@ MOCK
 chmod 700 "$tmp/curl"
 export GITHUB_EVENT_NAME=push
 if FIXTURE_HEAD=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'
 if FIXTURE_IAP_ENABLED=false bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_EDGE_HTTP='200 ' bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_NEG_TARGET=marker bash scripts/ci/promote-staging-app.sh; then exit 1; fi
@@ -152,11 +153,14 @@ if FIXTURE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 if FIXTURE_SMOKE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 [[ ! -e "$tmp/promoted" ]]
 if FIXTURE_ROUTED_REVISION=old bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'Traffic update attempted; exact serving revision not confirmed.'
 [[ -e "$tmp/promoted" && ! -e "$tmp/serving-smoked" ]]
 rm "$tmp/promoted"
 if FIXTURE_SERVING_SMOKE=fail bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'Exact revision and digest observed at 100%; postchecks did not complete.'
 [[ -e "$tmp/promoted" && -e "$tmp/serving-smoked" ]]
 rm "$tmp/promoted" "$tmp/serving-smoked"
 bash scripts/ci/promote-staging-app.sh
 [[ -e "$tmp/serving-smoked" ]]
+tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'private serving smoke and anonymous IAP redirects passed.'
 echo 'Promotion guards passed: immutable revision, fixed IAP route, stale head, 100% traffic and private serving smoke.'
