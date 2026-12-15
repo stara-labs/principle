@@ -135,8 +135,8 @@ a disposable database was modified manually and its state is uncertain, recreate
 fixture and run migration and seed again. If an interrupted integration run leaves a
 container behind, remove only the `principle-api-test-*` container belonging to that run.
 
-`GET /health` reports API liveness. `GET /health/ready` checks the database schema and
-migration version. Both readiness and sample retrieval share a 750 ms per-request
+`GET /health` reports API liveness. `GET /health/ready` checks the required migration version without reading the sample table. Both readiness
+and sample retrieval share a 750 ms per-request
 budget for acquiring a database connection and querying it. The PRI-17 `bootstrap-required`
 run `48464638228` for revision `8c1f1a9aab475589892ef5155089e061bb400a7e`
 measured 751.2 ms for the queued and blocked HTTP request and 3.5 ms for the outage

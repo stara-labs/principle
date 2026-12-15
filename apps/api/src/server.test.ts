@@ -41,7 +41,7 @@ test('database discards a client whose record query stalls at the shared deadlin
   const stalledQuery = Promise.withResolvers<never>();
   const query = t.mock.fn(async (sql: string) => {
     if (sql === 'BEGIN READ ONLY' || sql.startsWith("SELECT set_config('statement_timeout'")) return;
-    assert.match(sql, /FROM \(VALUES \(1\)\)/);
+    assert.match(sql, /FROM \(VALUES \(\$1::integer\)\)/);
     queryStarted.resolve();
     return stalledQuery.promise;
   });

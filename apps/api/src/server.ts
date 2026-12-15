@@ -94,20 +94,20 @@ export function createApiServer(
       return;
     }
 
-    let record;
     try {
-      record = await database.readSample();
+      if (readiness) {
+        await database.checkReadiness();
+        sendJson(response, 200, { status: 'ok' });
+        return;
+      }
+      const record = await database.readSample();
+      if (record) {
+        sendJson(response, 200, record);
+      } else {
+        sendJson(response, 404, { error: 'not found' });
+      }
     } catch {
       sendJson(response, 503, { error: 'service unavailable' });
-      return;
-    }
-
-    if (readiness) {
-      sendJson(response, 200, { status: 'ok' });
-    } else if (record) {
-      sendJson(response, 200, record);
-    } else {
-      sendJson(response, 404, { error: 'not found' });
     }
   });
   server.once('close', () => { void database?.close(); });
