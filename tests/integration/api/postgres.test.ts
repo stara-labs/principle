@@ -243,7 +243,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         try {
           await disconnectLocker.query('BEGIN');
           const { rows: [blocker] } = await disconnectLocker.query('SELECT pg_backend_pid() AS pid');
-          await disconnectLocker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          await disconnectLocker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
           const started = performance.now();
           await Promise.all([
             expectJson(api.origin, '/health/ready', 503, unavailable),
@@ -256,7 +256,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
                   FROM pg_stat_activity
                   WHERE datname = current_database()
                     AND $1::integer = ANY(pg_blocking_pids(pid))
-                    AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+                    AND query LIKE '%public.schema_migrations%'
                 `, [blocker.pid]);
                 for (const row of rows) {
                   if (row.stopped) terminated.add(row.pid);
@@ -282,7 +282,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         let discardLocker = true;
         try {
           await locker.query('BEGIN');
-          await locker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          await locker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
           const { rows: [blocker] } = await locker.query('SELECT pg_backend_pid() AS pid');
           const blockedQueries = async () => {
             const { rows } = await pool.query<{ pid: number; query: string }>(`
@@ -290,7 +290,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
               FROM pg_stat_activity
               WHERE datname = current_database()
                 AND $1::integer = ANY(pg_blocking_pids(pid))
-                AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+                AND query LIKE '%public.schema_migrations%'
             `, [blocker.pid]);
             return rows;
           };
@@ -360,7 +360,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         try {
           await recoveryLocker.query('BEGIN');
           const { rows: [blocker] } = await recoveryLocker.query('SELECT pg_backend_pid() AS pid');
-          await recoveryLocker.query('LOCK TABLE public.synthetic_records IN ACCESS EXCLUSIVE MODE');
+          await recoveryLocker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
           const started = performance.now();
           const observeRecovery = async () => {
             try {
@@ -370,7 +370,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
                   FROM pg_stat_activity
                   WHERE datname = current_database()
                     AND $1::integer = ANY(pg_blocking_pids(pid))
-                    AND query LIKE '%SELECT migration.version IS NOT NULL AS migrated%'
+                    AND query LIKE '%public.schema_migrations%'
                 `, [blocker.pid]);
                 if (rowCount === 4) return;
                 await delay(10);

@@ -14,9 +14,13 @@ fi
 
 docker build --platform linux/amd64 -t "$PRI20_APP_IMAGE" .
 checked_image="$(docker image inspect --format '{{.Id}}' "$PRI20_APP_IMAGE")"
+restricted_container=""
 cleanup() {
   local status=$? remaining
   trap - EXIT
+  if [[ -n "$restricted_container" ]]; then
+    docker rm -f "$restricted_container" >/dev/null || status=1
+  fi
   docker compose --profile packaged-smoke down --volumes || status=1
   if ! remaining="$(project_resources)" || [[ -n "$remaining" ]]; then
     echo 'Could not verify packaged check Compose cleanup.' >&2
@@ -49,6 +53,50 @@ fi
 echo 'Checking the same image after the explicit disposable demo seed.'
 docker compose run --rm --no-deps packaged node src/migrate.ts seed
 curl -fsS --max-time 6 "$sample_url" | jq -e '.key == "sample-return" and .label == "Sample return"' >/dev/null
+echo 'Checking readiness with a disposable ledger-only database login.'
+database_admin() {
+  docker compose exec -T db psql -X -U principle -d principle -v ON_ERROR_STOP=1 "$@"
+}
+database_admin <<'SQL'
+CREATE ROLE principle_readiness_test LOGIN;
+GRANT USAGE ON SCHEMA public TO principle_readiness_test;
+GRANT SELECT ON public.schema_migrations TO principle_readiness_test;
+DO $$
+BEGIN
+  IF has_table_privilege('principle_readiness_test', 'public.synthetic_records', 'SELECT') THEN
+    RAISE EXCEPTION 'Readiness test login unexpectedly has demo read access';
+  END IF;
+END
+$$;
+SQL
+restricted_container="$(docker compose run -d --no-deps --publish 127.0.0.1::4317 \
+  -e DATABASE_URL=postgresql://principle_readiness_test@db:5432/principle packaged)"
+[[ "$(docker inspect --format '{{.Image}}' "$restricted_container")" == "$checked_image" ]]
+restricted_address="$(docker port "$restricted_container" 4317/tcp)"
+restricted_origin="http://$restricted_address"
+restricted_ready() {
+  curl -fsS --max-time 6 --retry 10 --retry-all-errors --retry-delay 1 "$restricted_origin/health/ready" |
+    jq -e '.status == "ok"' >/dev/null
+}
+expect_status() {
+  local expected="$1" path="$2" actual
+  actual="$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' "$restricted_origin$path")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'Expected HTTP %s for %s; got %s.\n' "$expected" "$path" "$actual" >&2
+    return 1
+  fi
+}
+restricted_ready
+expect_status 503 /api/records/sample-return
+database_admin -c 'DELETE FROM public.schema_migrations WHERE version = 1'
+expect_status 503 /health/ready
+expect_status 200 /health
+database_admin -c 'INSERT INTO public.schema_migrations (version) VALUES (1)'
+restricted_ready
+docker compose stop db
+expect_status 503 /health/ready
+expect_status 200 /health
+
 running="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q packaged)")"
 [[ "$running" == "$checked_image" ]]
 # The publisher saves this tag after this check. Require it to still name the checked image.
