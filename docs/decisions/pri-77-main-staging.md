@@ -4,6 +4,29 @@ A push to `main` starts the exact-commit build and checks. The protected
 candidate path is dormant unless `STAGING_MAIN_RELEASE_ENABLED` is explicitly
 set to `true`. Manual publish remains available.
 
+## Enable or pause automatic staging deploys
+
+1. Complete the staging federation checks below. Confirm the first
+   `main` run passes preflight and build while deployment is off.
+2. In the Principle repository, open **Settings → Secrets and variables →
+   Actions → Variables**. Create or edit the **repository variable**
+   `STAGING_MAIN_RELEASE_ENABLED` and set its value to exactly `true`
+   (lowercase). Use a variable, not a secret or an environment variable.
+3. The next push to `main` (including a PR merge) starts the automatic path.
+   Saving the variable does not deploy the commit already on `main`.
+   In **Actions → Publish a staging app image**, open the push run for the
+   exact commit and check that `preflight`, `build`, `publish`, and
+   `candidate` passed. Confirm the expected revision is serving staging
+   and verify Google sign-in through the staging hostname.
+
+To pause future automatic deploys, set the same repository variable to
+`false`. Future pushes still run preflight and build but skip automatic
+publish and deploy. Pausing does not cancel a run already in progress or
+roll back staging traffic. Manual publish and the separate manual deployment
+approval stay unchanged. This switch does not control production.
+
+## Deployment safeguards
+
 Before enabling cloud jobs, independently review staging federation. Preserve
 the publisher's existing manual dispatch route. Allow push only for the
 exact publisher workflow, numeric repository ID, main ref and publisher
