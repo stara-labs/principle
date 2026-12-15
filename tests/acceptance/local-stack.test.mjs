@@ -284,13 +284,21 @@ async function assertShellsInChromium(appOrigin) {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         await page.getByRole('button', { name: 'Show context' }).waitFor();
         assert.equal(await page.getByRole('complementary').count(), 0);
+        await page.setViewportSize({ width: 320, height: 700 });
         await contextButton.click();
         await page.getByRole('complementary').waitFor();
         assert.equal(await page.getByRole('main').count(), 0);
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('nav') == null), true,
+          'reverse tabbing never focuses navigation behind the narrow context panel');
+        assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), true);
+        await contextButton.focus();
         await page.keyboard.press('Escape');
         assert.equal(await page.getByRole('complementary').count(), 0);
         assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true);
         assert.equal(await page.getByRole('main').count(), 1);
+        assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), false);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       } finally {
         await page.close();
