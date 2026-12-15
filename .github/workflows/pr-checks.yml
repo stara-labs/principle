@@ -105,7 +105,9 @@ jobs:
           npm install --ignore-scripts --no-save --no-package-lock playwright@1.58.2
           export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
           ./node_modules/.bin/playwright install --with-deps chromium
-          node --test local-stack.test.mjs
+          cd "$GITHUB_WORKSPACE"
+          PRI20_APP_IMAGE="principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}" node --test "$smoke_dir/local-stack.test.mjs"
+          node --test "$smoke_dir/local-stack.test.mjs"
       - name: Capture local stack diagnostics
         if: ${{ always() && (steps.local-stack.outcome == 'failure' || steps.chromium-smoke.outcome == 'failure' || steps.local-stack.outcome == 'cancelled' || steps.chromium-smoke.outcome == 'cancelled') }}
         timeout-minutes: 1

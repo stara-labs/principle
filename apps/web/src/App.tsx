@@ -20,6 +20,7 @@ function isSampleRecord(value: unknown): value is SampleRecord {
 type ViewState =
   | { status: 'loading' }
   | { status: 'success'; record: SampleRecord }
+  | { status: 'empty' }
   | { status: 'error' };
 
 export default function App() {
@@ -51,7 +52,15 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
           method: 'GET',
           signal: controller.signal,
         });
-        if (!response.ok) {
+        if (response.status === 404 && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
+          const body: unknown = await response.json();
+          if (typeof body === 'object' && body !== null && Object.keys(body).length === 1
+            && 'error' in body && body.error === 'not found') {
+            if (!controller.signal.aborted) setState({ status: 'empty' });
+            return;
+          }
+        }
+        if (response.status !== 200) {
           throw new Error('Sample record request failed');
         }
 
@@ -76,7 +85,10 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
   return (
     <>
       {nested ? <h2>Sample record</h2> : <h1>Sample record</h1>}
-      {state.status === 'loading' && <p role="status">Loading sample record…</p>}
+      <div role="status">
+        {state.status === 'loading' && <p>Loading sample record…</p>}
+        {state.status === 'empty' && <p>No sample record yet.</p>}
+      </div>
       <div role="alert">
         {state.status === 'error' && <p>Unable to load the sample record.</p>}
       </div>

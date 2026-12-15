@@ -51,6 +51,29 @@ it('shows a loading status while the request is pending', async () => {
   expect(container.querySelector('dl')).toBeNull();
 });
 
+it.each([
+  [404, 'No sample record yet.', ''],
+  [503, '', 'Unable to load the sample record.'],
+] as const)('updates the mounted live regions after HTTP %s', async (code, statusText, alertText) => {
+  const pending = Promise.withResolvers<Response>();
+  await renderWithResponse(pending.promise);
+  const status = container.querySelector('[role="status"]');
+  const alert = container.querySelector('[role="alert"]');
+  expect(status?.textContent).toBe('Loading sample record…');
+  expect(alert?.textContent).toBe('');
+
+  await act(async () => {
+    pending.resolve(code === 404
+      ? Response.json({ error: 'not found' }, { status: code })
+      : new Response(null, { status: code }));
+  });
+
+  expect(container.querySelector('[role="status"]')).toBe(status);
+  expect(container.querySelector('[role="alert"]')).toBe(alert);
+  expect(status?.textContent).toBe(statusText);
+  expect(alert?.textContent).toBe(alertText);
+});
+
 it('shows the two labeled fields without changing the root title', async () => {
   document.title = 'Sample record';
   await renderWithResponse(Promise.resolve(Response.json(sampleRecord)));
@@ -66,7 +89,24 @@ it('shows the two labeled fields without changing the root title', async () => {
     ['DT', 'Label'],
     ['DD', sampleRecord.label],
   ]);
-  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
+});
+
+it.each(['/', '/preview/cpa'])('shows a neutral missing sample status at %s', async (path) => {
+  window.history.replaceState(null, '', path);
+  await renderWithResponse(Promise.resolve(Response.json({ error: 'not found' }, { status: 404 })));
+  expect(container.querySelector('main [role="status"]')?.textContent).toBe('No sample record yet.');
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('');
+});
+
+it.each([
+  ['network failure', () => Promise.reject(new TypeError('Network error'))],
+  ['unexpected 404 body', () => Promise.resolve(Response.json({}, { status: 404 }))],
+  ['HTML 404', () => Promise.resolve(new Response('<html></html>', { status: 404 }))],
+  ['invalid JSON', () => Promise.resolve(new Response('{'))],
+])('shows a load failure for %s', async (_, response) => {
+  await renderWithResponse(response());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('Unable to load the sample record.');
 });
 
 it('announces a failed request as an alert', async () => {
@@ -75,7 +115,7 @@ it('announces a failed request as an alert', async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     'Unable to load the sample record.',
   );
-  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
   expect(container.querySelector('dl')).toBeNull();
 });
 
@@ -90,7 +130,7 @@ it.each([
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     'Unable to load the sample record.',
   );
-  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
   expect(container.querySelector('dl')).toBeNull();
 });
 
