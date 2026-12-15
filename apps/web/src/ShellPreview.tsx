@@ -59,7 +59,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   const navToggle = useRef<HTMLButtonElement>(null);
   const homeLink = useRef<HTMLAnchorElement>(null);
   const detailsToggle = useRef<HTMLButtonElement>(null);
-  const focusedRegion = useRef<'context' | 'workspace' | 'navigation-toggle' | undefined>(undefined);
+  const focusedRegion = useRef<'context' | 'workspace' | 'navigation' | 'navigation-toggle' | undefined>(undefined);
   const [theme, setTheme] = useState(savedTheme);
   const railDefault = useMedia('(max-width: 1100px)');
   const overlay = useMedia('(max-width: 900px)');
@@ -83,13 +83,14 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   const workspaceHidden = singleRegion && contextOpen;
 
   useEffect(() => {
-    if (singleRegion && focusedRegion.current === 'navigation-toggle' &&
+    if (workspaceHidden && (focusedRegion.current === 'workspace' ||
+        focusedRegion.current === 'navigation' || focusedRegion.current === 'navigation-toggle')) {
+      detailsToggle.current?.focus();
+    } else if (singleRegion && focusedRegion.current === 'navigation-toggle' &&
         document.activeElement === document.body) {
       homeLink.current?.focus();
     } else if ((!contextOpen || overlay) && focusedRegion.current === 'context' &&
         (document.activeElement === document.body || !contextOpen)) {
-      detailsToggle.current?.focus();
-    } else if (workspaceHidden && focusedRegion.current === 'workspace') {
       detailsToggle.current?.focus();
     }
   }, [contextOpen, overlay, singleRegion, workspaceHidden]);
@@ -158,7 +159,8 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       onFocusCapture={(event) => {
         focusedRegion.current = event.target === navToggle.current ? 'navigation-toggle'
           : event.target.closest('aside') ? 'context'
-          : event.target.closest('main') ? 'workspace' : undefined;
+          : event.target.closest('main') ? 'workspace'
+          : event.target.closest('nav') ? 'navigation' : undefined;
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && contextOpen && overlay) {
@@ -167,7 +169,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
         }
       }}>
       {!workspaceHidden && <a className={styles.skip} href={`#${workspaceId}`}>Skip to workspace</a>}
-      <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation}>
+      <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation} inert={workspaceHidden}>
         <header className={styles.bar}>
           <span className={styles.brand}>Principle</span>
           {!singleRegion && (
