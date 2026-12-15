@@ -1,4 +1,5 @@
 import React, { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import '@fontsource-variable/inter';
 import styles from './ShellPreview.module.css';
 
 const views = {
@@ -99,7 +100,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
     const update = () => {
       const style = getComputedStyle(shell);
       setFrameTokens(['context', 'nav-expanded', 'nav-collapsed', 'center-min', 'context-min', 'context-max']
-        .map((name) => parseFloat(style.getPropertyValue('--stara-frame-' + name))));
+        .map((name) => parseFloat(style.getPropertyValue('--principle-frame-' + name))));
       setFrameWidth(shell.clientWidth);
       // A compact rail cannot tell us the space its expanded labels need.
       if (shell.dataset.navigation === 'expanded' && !shell.dataset.singleRegion) {
@@ -116,8 +117,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
 
   const hasFrameTokens = frameTokens.length === 6 &&
     frameTokens.every((value) => Number.isFinite(value) && value > 0);
-  // Without the design input, size by viewport proportions and reserve at
-  // least half the viewport for the workspace instead of mimicking its tokens.
+  // Before the first style measurement, size by viewport proportions.
   const [initialWidth, navWidth, railWidth, centerWidth, minWidth, maxWidth] = hasFrameTokens
     ? frameTokens
     : [Math.round(frameWidth * .25), measuredNavWidth, measuredNavWidth,
@@ -191,7 +191,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       <main id={workspaceId} tabIndex={-1} className={styles.workspace} inert={workspaceHidden}>
         <header className={styles.bar}>
           <span className={styles.bandTitle}>Home</span>
-          <span className={styles.previewLabel}>Synthetic preview{!hasFrameTokens && " · no design assets"}</span>
+          <span className={styles.previewLabel}>Synthetic preview</span>
         </header>
         <div className={styles.content} tabIndex={0} aria-label="Workspace content">
           <div className={styles.intro}><h1>{workspace.title}</h1></div>
