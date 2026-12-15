@@ -85,9 +85,13 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
   return (
     <>
       {nested ? <h2>Sample record</h2> : <h1>Sample record</h1>}
-      {state.status === 'loading' && <p role="status">Loading sample record…</p>}
-      {state.status === 'empty' && <p role="status">No sample record yet.</p>}
-      {state.status === 'error' && <p role="alert">Unable to load the sample record.</p>}
+      <div role="status">
+        {state.status === 'loading' && <p>Loading sample record…</p>}
+        {state.status === 'empty' && <p>No sample record yet.</p>}
+      </div>
+      <div role="alert">
+        {state.status === 'error' && <p>Unable to load the sample record.</p>}
+      </div>
       {state.status === 'success' && (
         <dl>
           <dt>Key</dt>

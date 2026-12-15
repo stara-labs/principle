@@ -78,7 +78,8 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
       assert.equal(sampleResponse.status(), 404);
       assert.deepEqual(await sampleResponse.json(), { error: 'not found' });
       await page.getByRole('main').getByText('No sample record yet.', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('alert').count(), 0);
+      assert.match(await page.getByRole('status').ariaSnapshot(), /No sample record yet\./);
+      assert.equal(await page.getByRole('alert').textContent(), '');
     }
   } finally {
     await browser.close();
