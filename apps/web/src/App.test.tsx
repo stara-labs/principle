@@ -69,6 +69,23 @@ it('shows the two labeled fields without changing the root title', async () => {
   expect(container.querySelector('[role="status"]')).toBeNull();
 });
 
+it.each(['/', '/preview/cpa'])('shows a neutral missing sample status at %s', async (path) => {
+  window.history.replaceState(null, '', path);
+  await renderWithResponse(Promise.resolve(Response.json({ error: 'not found' }, { status: 404 })));
+  expect(container.querySelector('main [role="status"]')?.textContent).toBe('No sample record yet.');
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it.each([
+  ['network failure', () => Promise.reject(new TypeError('Network error'))],
+  ['unexpected 404 body', () => Promise.resolve(Response.json({}, { status: 404 }))],
+  ['HTML 404', () => Promise.resolve(new Response('<html></html>', { status: 404 }))],
+  ['invalid JSON', () => Promise.resolve(new Response('{'))],
+])('shows a load failure for %s', async (_, response) => {
+  await renderWithResponse(response());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('Unable to load the sample record.');
+});
+
 it('announces a failed request as an alert', async () => {
   await renderWithResponse(Promise.resolve(new Response(null, { status: 503 })));
 

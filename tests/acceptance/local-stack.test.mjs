@@ -51,21 +51,41 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   });
 
   await compose('up', '--wait', '--wait-timeout', '120', 'db');
-  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'sh', '-c',
-    'node src/migrate.ts migrate && node src/migrate.ts seed');
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'migrate');
   await compose('up', '--detach', '--no-deps', '--no-build', 'packaged');
 
   const container = await compose('ps', '--quiet', 'packaged');
   assert.match(container, /^[0-9a-f]{64}$/, 'one running packaged container');
   const runningImageId = await docker('container', 'inspect', '--format', '{{.Image}}', container);
   assert.equal(runningImageId, imageId, 'running container image ID');
-  t.diagnostic(`Running packaged image ${runningImageId} after migration and seed`);
+  t.diagnostic(`Running packaged image ${runningImageId} after migration`);
 
   const address = await compose('port', 'packaged', packagedPort);
   assert.match(address, /^127\.0\.0\.1:\d+$/, 'loopback HTTP binding');
   const appOrigin = `http://${address}`;
 
-  const sampleResponse = await waitForHttp(`${appOrigin}/api/records/sample-return`);
+  assert.equal((await waitForHttp(`${appOrigin}/health/ready`)).status, 200);
+  const browser = await chromium.launch({ timeout: 15_000 });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    for (const path of ['/', '/preview/cpa']) {
+      const [sampleResponse, document] = await Promise.all([
+        page.waitForResponse(response => response.url() === `${appOrigin}/api/records/sample-return`),
+        page.goto(`${appOrigin}${path}`),
+      ]);
+      assert.equal(document?.status(), 200);
+      assert.equal(sampleResponse.status(), 404);
+      assert.deepEqual(await sampleResponse.json(), { error: 'not found' });
+      await page.getByRole('main').getByText('No sample record yet.', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('alert').count(), 0);
+    }
+  } finally {
+    await browser.close();
+  }
+
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'seed');
+  const sampleResponse = await request(`${appOrigin}/api/records/sample-return`);
   assert.equal(sampleResponse.status, 200, 'packaged synthetic record status');
   assert.match(sampleResponse.headers.get('content-type') ?? '', /^application\/json\b/i, 'synthetic record content type');
   assert.deepEqual(await sampleResponse.json(), sample, 'packaged synthetic record');
