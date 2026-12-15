@@ -36,7 +36,11 @@ async function serveWebFile(
     return false;
   }
 
-  if (pathname === '/') pathname = '/index.html';
+  // These two review URLs render fixtures, not authenticated product roles.
+  const rawPath = requestUrl.split('?', 1)[0];
+  if (rawPath === '/' || rawPath === '/preview/cpa' || rawPath === '/preview/client') {
+    pathname = '/index.html';
+  }
   if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
     return false;
   }

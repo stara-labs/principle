@@ -20,6 +20,7 @@ FROM workspace AS web-build
 RUN npm ci --ignore-scripts
 COPY apps/web/index.html apps/web/index.html
 COPY apps/web/src/ apps/web/src/
+COPY apps/web/public/Inter-OFL.txt apps/web/public/Inter-OFL.txt
 RUN npm run build --workspace apps/web
 
 FROM nginx:alpine AS web
