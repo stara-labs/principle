@@ -81,6 +81,12 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null' EXIT
           address="$(docker port "$container" 8080/tcp)"
           curl --silent --show-error --fail --retry 5 --retry-delay 1 --retry-all-errors --retry-max-time 12 --max-time 5 "http://$address/commit.txt" | bash deploy/staging-marker/verify-marker.sh "$GITHUB_SHA"
+      - name: Verify packaged app on an unseeded database
+        timeout-minutes: 10
+        env:
+          COMPOSE_PROJECT_NAME: principle-packaged-pr-${{ github.run_id }}-${{ github.run_attempt }}
+          PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash scripts/ci/check-staging-app-image.sh
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10
