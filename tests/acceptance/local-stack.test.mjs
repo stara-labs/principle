@@ -11,8 +11,6 @@ const origin = 'http://127.0.0.1:8080';
 const sample = { key: 'sample-return', label: 'Sample return' };
 const appImage = process.env.PRI20_APP_IMAGE;
 const packagedPort = '4317';
-const expectStara = process.env.PRI9_EXPECT_STARA === 'true';
-assert.ok(!expectStara || appImage, 'Stara verification requires a packaged image');
 
 async function docker(...args) {
   const { stdout } = await exec('docker', args, { timeout: 150_000 });
@@ -103,11 +101,9 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404,
     'unmatched client navigation preserves the original web target status');
   await assertSampleInChromium(appOrigin, t);
-  if (expectStara) {
-    const license = await request(`${appOrigin}/Inter-OFL.txt`);
-    assert.equal(license.status, 200, 'the packaged font license is available');
-    assert.match(await license.text(), /SIL OPEN FONT LICENSE/i);
-  }
+  const license = await request(`${appOrigin}/Inter-OFL.txt`);
+  assert.equal(license.status, 200, 'the packaged font license is available');
+  assert.match(await license.text(), /SIL OPEN FONT LICENSE/i);
   await assertShellsInChromium(appOrigin);
 });
 
@@ -176,22 +172,29 @@ async function assertStyledShell(page, theme) {
     const style = getComputedStyle(shell);
     const nav = shell.querySelector('nav');
     const context = shell.querySelector('aside');
-    // Compare rendered sizes to the pinned frame tokens rather than copying
-    // private design values into the public test.
-    const faces = await document.fonts.load('400 16px Inter');
+    // The font, CSS variables, and theme must come from the standard build.
+    const faces = await document.fonts.load('400 16px "Inter Variable"');
     return {
       nav: Math.round(nav.getBoundingClientRect().width),
       context: Math.round(context.getBoundingClientRect().width),
-      navToken: parseFloat(style.getPropertyValue('--stara-frame-nav-expanded')),
-      contextToken: parseFloat(style.getPropertyValue('--stara-frame-context')),
+      navToken: parseFloat(style.getPropertyValue('--principle-frame-nav-expanded')),
+      contextToken: parseFloat(style.getPropertyValue('--principle-frame-context')),
+      scheme: style.colorScheme,
+      workspace: getComputedStyle(shell.querySelector('main')).backgroundColor,
+      panel: getComputedStyle(nav).backgroundColor,
+      inset: parseFloat(getComputedStyle(shell.querySelector('[aria-label="Workspace content"]')).paddingLeft),
       fontUsed: getComputedStyle(shell.querySelector('main')).fontFamily.includes('Inter'),
-      fontLoaded: faces.some((face) => face.family === 'Inter' && face.status === 'loaded'),
+      fontLoaded: faces.some((face) => face.family.replaceAll('"', '') === 'Inter Variable' && face.status === 'loaded'),
     };
   });
-  assert.ok(actual.navToken > 0 && actual.contextToken > 0, `${theme}: pinned frame tokens loaded`);
+  assert.ok(actual.navToken > 0 && actual.contextToken > 0, `${theme}: Principle frame tokens loaded`);
   assert.equal(actual.nav, actual.navToken, `${theme}: rendered navigation width`);
   assert.equal(actual.context, actual.contextToken, `${theme}: rendered context width`);
+  assert.ok(actual.nav > 180 && actual.inset >= 12, `${theme}: shell has navigation width and content spacing`);
+  assert.equal(actual.scheme, theme);
+  assert.notEqual(actual.workspace, actual.panel, `${theme}: workspace and panel use distinct surfaces`);
   assert.ok(actual.fontUsed && actual.fontLoaded, `${theme}: bundled Inter font is in use`);
+  return actual.workspace;
 }
 
 async function assertShellsInChromium(appOrigin) {
@@ -208,7 +211,7 @@ async function assertShellsInChromium(appOrigin) {
         await assertPreviewTitle(page, title, 'reload');
         assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title);
         await page.getByText(/^Synthetic preview/).waitFor();
-        if (expectStara) await assertStyledShell(page, 'dark');
+        const darkSurface = await assertStyledShell(page, 'dark');
         const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
         assert.equal(await home.getAttribute('aria-current'), 'page');
         assert.equal(await home.getAttribute('href'), path);
@@ -230,7 +233,7 @@ async function assertShellsInChromium(appOrigin) {
         assert.match(await themeButton.getAttribute('aria-label') ?? '', /Switch to dark theme/);
         await page.reload();
         await page.getByRole('button', { name: 'Switch to dark theme' }).waitFor();
-        if (expectStara) await assertStyledShell(page, 'light');
+        assert.notEqual(await assertStyledShell(page, 'light'), darkSurface, 'theme switches the workspace surface');
         const clusterBefore = await appearance.boundingBox();
         await contextButton.click();
         assert.equal(await contextButton.getAttribute('aria-expanded'), 'false');
