@@ -1,6 +1,6 @@
 # PRI-27 managed identity discovery
 
-Keep Google Cloud Identity Platform first in evaluation. Provider acceptance remains open. The only executed proof was a disposable single-process authorization server. It exercises a possible Principle rule and makes no claims about the deployed app.
+Keep Google Cloud Identity Platform first in evaluation. Provider acceptance remains open. The Google run used an isolated, disposable cloud project. A separate loopback server exercised Principle-side membership checks. Integration between the two remains untested.
 
 ## Evidence
 
@@ -9,10 +9,10 @@ On December 15, 2026 at 21:59 UTC the implementation operator ran the fixture at
 | Criterion | Status | Expected and observed |
 | --- | --- | --- |
 | Exact invited non-Google mailbox, provider password and TOTP for staff and admins | Untested | Requires receipt at a controlled mailbox, separate password and TOTP challenges, and denial before enrollment. No approved mailbox identified or message sent. |
-| Same address in two Google tenants | Untested | Requires separate Google tenant-scoped subjects and internal identity/membership mappings. Local fixture starts with separate records that share contact data. |
+| Internal identity and membership mapping | Untested end to end | The local fixture starts with separate records that share contact data. The Google run below checks tenant and subject separation. |
 | Next protected request after suspension | Pass, prototype | Both A sessions and B initially returned 200. Presenting an A session to B returned 403. Immediately after suspension the first A request returned 403, the second A session returned 403 and B returned 200. |
 | Reactivation | Pass, prototype | Both old A sessions still returned 403. The server checks membership generation on each request. |
-| Cleanup | Pass, local | The harness closed its listener and asserted it was no longer listening. All fixture state was in process memory. No cloud resources or provider identities were created. |
+| Cleanup | Pass, local | The harness closed its listener and asserted it was no longer listening. All fixture state was in process memory. The Google run has a separate cleanup record below. |
 
 ## Provider and application responsibilities
 
@@ -26,14 +26,33 @@ Still untested: session creation/rotation/logout, distributed revocation and con
 
 ## Tradeoffs and decision owners
 
-Google fits the selected cloud and documents tenant and TOTP support. Estimate pilot expense from active users, provider mix and logging usage. No sandbox bill was incurred by this proof. Confirm the project parent, billing account, quotas and logging retention before a live run. [Google pricing](https://cloud.google.com/identity-platform/pricing)
+Google fits the selected cloud and documents tenant and TOTP support. Estimate pilot expense from active users, provider mix and logging usage. The proof used synthetic email/password accounts and authenticator codes. The final invoiced amount was not measured. Confirm quotas and logging retention before pilot rollout. [Google pricing](https://cloud.google.com/identity-platform/pricing)
 
 If Google fails a mandatory check, compare Cognito with a user pool per firm against the same invitation, factor, recovery and suspension cases. Separate pools introduce per-firm configuration and a second cloud to operate. This alternative received documentation review only. Reconsider on tenant limits, reliability, customer requirements or cost. [Cognito pool isolation](https://docs.aws.amazon.com/cognito/latest/developerguide/multi-tenancy-user-pool-silo.html)
 
 John owns the technical recommendation. Confirm an operational owner for tenant configuration, recovery and monitoring. Principal Architecture, Security and Data Integrity challenge, separate QA verification, and Technical and Security approval remain outstanding. No deployment or migration is proposed.
 
-## No-outreach provider check
+## Google provider run
 
-Google documents a tenant-aware Admin SDK operation, `generateEmailVerificationLink`, that returns a verification link to the caller before any application-managed email delivery. A fresh-project runner can therefore attempt provider-side verification with a reserved synthetic address, keeping the link in process memory. In each tenant, check the initial unverified state, apply the code under that tenant, reload the account and check the verified state. Use the same synthetic address in the two tenants and verify each subject with its own tenant-aware verifier. Exercise TOTP enrollment and a new password sign-in requiring a second factor. This would measure provider behavior only. Control of an invited person's mailbox and receipt of its invitation require a separate test. [Tenant-aware email action links](https://docs.cloud.google.com/identity-platform/docs/multi-tenancy-managing-tenants)
+On December 16, 2026 during the 16:00–17:59 UTC test window, the implementation operator used a new test project under the authorized organization and billing account. The runner held passwords, action codes, TOTP secrets and tokens in memory. Only redacted results are recorded.
 
-Preflight result: blocked before provisioning. The installed Google Cloud CLI required interactive reauthentication for both organization discovery and open billing-account discovery. Neither query returned an inventory, so an approved parent and billing configuration could not be established. No project creation or Identity Platform mutation was attempted. The action-link flow, tenant isolation and TOTP remain untested against Google.
+| Check | Status | Observation |
+| --- | --- | --- |
+| Uninvited signup | Pass in both Google tenants | Both tenant configurations returned mandatory MFA and disabled client signup. Each tenant rejected an anonymous client password signup with the admin-only operation error. |
+| Exact address verification | Pass for Google account state | For each admin-created user, lookup returned unverified. The runner requested a verification link with returnOobLink, applied the code in the matching tenant and reloaded the user. Both the exact reserved address and verified flag matched. |
+| Same address in two tenants | Pass for Google user records | Separate tenant IDs and user IDs. Neither tenant resolved the other tenant’s subject in a scoped lookup. |
+| Fresh TOTP sign-in | Pass in both Google tenants | After enrollment, password sign-in returned a pending MFA credential and no ID token. A fresh TOTP completed the challenge. For each ID token received directly from Google over TLS, the runner checked the project audience, expected subject, tenant and TOTP second-factor claim. A separate server-side signature verification was not exercised. |
+| Invitation and mailbox ownership | Untested | No email sent. Invitation consumption, wrong-address rejection and receipt at a controlled non-Google mailbox still need an end-to-end test. |
+
+### Reproducing the provider observations
+
+1. In a newly authorized disposable Identity Platform project, enable tenants. Use an Identity Toolkit-restricted client API key. Create two tenants with password sign-in, disabled client signup, mandatory MFA and TOTP enabled. Read back each configuration.
+2. In each tenant attempt an uninvited client signup and expect denial. Admin-create the same reserved synthetic address in each tenant. Read the initial verification state, request an in-memory verification action link, apply its code in the tenant context and check the final address and state. Look up each subject in the opposite tenant and expect no matching user.
+3. Sign in with the tenant password. Call the Identity Toolkit v2 mfaEnrollment:start and mfaEnrollment:finalize operations with a display name and an authenticator code. Start a new password sign-in. Require a pending MFA credential and absence of an ID token. Finalize with a fresh TOTP and inspect the Google response for the expected subject, project audience, tenant and second-factor claim. Keep codes and tokens out of logs.
+4. Before granting any Principle session, the future server must verify the ID token signature and claims, including the required second factor. Google issued a password-stage token for first enrollment even with mandatory MFA configured. Treating that token as sufficient for application access would violate the pilot requirement. Application enforcement for staff and administrators remains untested.
+
+[Tenant-aware email action links](https://docs.cloud.google.com/identity-platform/docs/multi-tenancy-managing-tenants)
+
+### Cleanup readback
+
+The operator removed the synthetic users, confirmed empty user lists, removed the two tenants and confirmed an empty tenant list. The disposable client key disappeared from the active key list. Billing read back disabled after unlinking. The project then returned DELETE_REQUESTED. Google controls final purge. An earlier run used replacement test tenants within the same project after an enrollment retry; the final empty project tenant list covered those as well.
