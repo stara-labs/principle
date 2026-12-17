@@ -26,12 +26,13 @@ CREATE TRIGGER invalidate_firm AFTER UPDATE OF active ON firm_access.organizatio
 CREATE TRIGGER invalidate_member AFTER UPDATE OF active ON firm_access.memberships
   FOR EACH ROW WHEN (OLD.active AND NOT NEW.active) EXECUTE FUNCTION firm_access.invalidate_sessions();
 
-CREATE FUNCTION firm_access.request_context(digest bytea)
+CREATE FUNCTION firm_access.request_context(digest bytea, capability text, target uuid)
 RETURNS TABLE (organization_id uuid, membership_id uuid)
 LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   candidate firm_access.sessions%ROWTYPE;
   checked_at timestamptz;
+  current_role_name text;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RETURN; END IF;
 
@@ -41,9 +42,23 @@ BEGIN
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM FROM firm_access.organizations o WHERE o.id = candidate.organization_id AND o.active FOR SHARE;
   IF NOT FOUND THEN RETURN; END IF;
-  PERFORM FROM firm_access.memberships m
-    WHERE m.organization_id = candidate.organization_id AND m.id = candidate.membership_id AND m.active FOR SHARE;
+  SELECT m.role INTO current_role_name
+    FROM firm_access.memberships m
+    JOIN firm_access.identities i ON i.organization_id = m.organization_id AND i.id = m.identity_id
+    JOIN firm_access.identity_tenants t ON t.organization_id = i.organization_id
+      AND t.tenant = i.tenant AND i.issuer = 'https://securetoken.google.com/' || t.project
+    WHERE m.organization_id = candidate.organization_id AND m.id = candidate.membership_id AND m.active
+    FOR SHARE OF m, i, t;
   IF NOT FOUND THEN RETURN; END IF;
+
+  -- No implicit admin override. Sensitive operations require a separate freshness check.
+  IF capability = 'read-own-profile' THEN
+    IF current_role_name NOT IN ('administrator', 'member') OR target <> candidate.membership_id THEN RETURN; END IF;
+  ELSIF capability = 'read-staff-directory' THEN
+    IF current_role_name <> 'administrator' OR target <> candidate.organization_id THEN RETURN; END IF;
+  ELSE
+    RETURN;
+  END IF;
 
   SELECT s.* INTO candidate FROM firm_access.sessions s
     WHERE s.token_hash = digest AND s.revoked_at IS NULL
@@ -57,5 +72,5 @@ BEGIN
   END IF;
 END
 $$;
-REVOKE ALL ON FUNCTION firm_access.request_context(bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION firm_access.request_context(bytea, text, uuid) FROM PUBLIC;
 COMMIT;
