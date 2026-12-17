@@ -24,6 +24,26 @@ This exercise verifies only the recovery screen. It cannot prove server
 denial, session invalidation, provider integration or assistive technology
 behavior in the eventual sign-in flow.
 
+## PRI-60 unusable invitations
+
+Use one fixed `invitation` state after a known invitation rejection. Expired,
+canceled, used, forwarded, mismatched and unknown invitations all get the
+same guidance. The screen takes no invitation details. It tells intended
+recipients to request a new invitation from their firm administrator and
+directs first administrators to their existing Principle onboarding contact.
+Only a fresh sign-in can be requested here. The screen cannot resend, accept
+or retry a link.
+
+Keep the cause, link, query string, recipient, tokens and provider details
+out of the component and diagnostics. A null activation alone still takes
+the neutral fallback above. The host must handle URL cleanup and log
+redaction before exposing a real invitation flow.
+
+The web tests exercise the fixed message and a synthetic URL. The disposable
+PostgreSQL tests exercise denial separately through first-admin activation,
+including a different verified recipient in the right tenant. No staff
+acceptance endpoint or live recovery flow exists in this slice.
+
 ## PRI-59 design comparison
 
 Compared the provider failure in Chromium at 1280 × 720 in light and dark

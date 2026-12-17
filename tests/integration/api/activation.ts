@@ -7,7 +7,7 @@ import { activateFirstAdmin } from '../../../apps/api/private/identity.ts';
 
 export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: pg.Pool,
   a: { id: string; organization_id: string; work_email: string },
-  b: { invitation_id: string; organization_id: string }, valid: string, other: string, passwordOnly: string) {
+  b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
   const migration = await readFile(new URL('../../../apps/api/private/activation.sql', import.meta.url), 'utf8');
   const firm = b.organization_id;
   const invite = b.invitation_id;
@@ -43,6 +43,9 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   `);
   await assert.rejects(service.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   await assert.rejects(service.query('DELETE FROM protected_audit.events'), { code: '42501' });
+  // A forwarded invitation with valid MFA in the correct tenant still requires the exact recipient.
+  await denied(forwarded, a.organization_id, a.id);
+  await denied(valid, a.organization_id, randomUUID());
   await denied(valid);
   await denied(passwordOnly, a.organization_id, a.id);
   await denied(other, a.organization_id);

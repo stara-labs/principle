@@ -10,7 +10,7 @@ try {
   browser = await chromium.launch();
   for (const [width, colorScheme] of [[320, 'dark'], [320, 'light'], [1280, 'dark'], [1280, 'light']]) {
     const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
-    for (const reason of ['enrollment', 'provider', 'session', 'wrong-firm']) {
+    for (const reason of ['enrollment', 'provider', 'session', 'wrong-firm', 'invitation']) {
       await page.goto(server.resolvedUrls.local[0] + 'tests/acceptance/entry/entry-smoke.html?case=' + reason);
       await page.waitForSelector('h1:focus', { timeout: 10000 });
       await page.evaluate(() => document.fonts.ready);
@@ -33,6 +33,10 @@ try {
         action: ['12px', '16px', '500'], gap: 3, muted: true, height: 28, padding: '10px',
       });
       const instruction = await page.locator('p').first().innerText();
+      if (reason === 'invitation') {
+        assert.match(instruction, /ask your firm administrator for a new invitation/);
+        assert.equal(await page.locator('a, form, input').count(), 0);
+      }
       const cdp = await page.context().newCDPSession(page);
       const { nodes } = await cdp.send('Accessibility.getFullAXTree');
       assert.equal(nodes.find(node => node.role.value === 'heading')?.description?.value, instruction);
