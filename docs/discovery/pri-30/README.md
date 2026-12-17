@@ -38,15 +38,26 @@ grants no access and records no implementation, release or control approval.
 
 ## Before firm access
 
+Under [PRI-23](https://linear.app/principle-tax/issue/PRI-23) and
+[PRI-41](https://linear.app/principle-tax/issue/PRI-41), each firm-scoped
+identity has at most one membership. Create a new identity for a new firm
+or reuse a verified identity only within its own firm. Check membership
+state atomically at acceptance, even if the invitation was valid at issue.
+Race two valid acceptance attempts for the same identity. Only one may activate a membership
+and start a session. Test a new invitation against each existing state.
+An active member gets no duplicate activation, a suspended member must use
+reactivation, and removal is terminal even with a fresh invitation. No denied
+attempt may change the existing membership or issue a session.
+
 | Actor and operation | Allow and recovery | Denial to test | Evidence |
 | --- | --- | --- | --- |
 | Operator provisions firm | Approved allowlist entry and reason. Retry returns the same firm ID. | Concurrent retry creates no duplicate. Reject customer or unapproved firm. | Provisioning outcome and replay |
 | Operator issues first admin invitation | Approved named work email for that firm before initial activation. Retry idempotently. | No second initial admin, membership on issue or operator entry. | Issuance and delivery outcome |
-| Operator reissues expired first invitation | Existing onboarding contact verifies intended recipient before replacement. | Old link stays invalid. No reissue for an unverified requester or after activation. | Verification and replacement |
+| Operator reissues expired first invitation | Use the existing Principle onboarding contact. An authorized Principle operator verifies the intended recipient before reissue. Email verification and MFA still apply. | Contact alone cannot authorize reissue. Reject unverified requests. Never reissue after activation. The old link stays invalid and replacement grants no access. | Operator ID, recipient verification outcome and reissue result |
 | Unauthenticated person opens invitation | Offer verification only. Direct unusable links to the firm admin or existing first-admin onboarding contact. | No public signup, account lookup or firm session from a link. | Invalid attempt and expiry |
 | Invitee verifies identity and enrolls MFA | Managed authentication, exact verified work email and required second factor. Retry incomplete enrollment. | Reject forwarded links, domain-only matches, mismatched identities and provider failure. | Verification, enrollment and failures |
 | Verified invitee accepts first admin offer | Recheck current firm, approval, pending unexpired invitation and exact scoped identity together. Activate one initial admin before creating a session. | Race two accepts. Only one succeeds. Failed activation leaves no consumption or session. | Acceptance, activation and session outcome |
-| Verified invitee accepts staff offer | Same atomic checks for the intended Firm Member. Use only a matching same-firm identity. Ask admin for a new offer if invalid. | Deny canceled, expired or replayed offers, foreign identity reuse and role substitution. | Acceptance, membership, replay and failure |
+| Verified invitee accepts staff offer | Apply the atomic checks above for the intended Firm Member. For an unusable link, contact the firm admin. | Deny duplicate activation, suspension bypass, rehire by new invitation, canceled, expired or replayed offers, foreign identity reuse and role substitution. | Acceptance, membership, replay and failure |
 
 ## Signed-in access
 
@@ -98,12 +109,27 @@ no second approval. A sole admin may grant a backup admin before stepping down.
 
 ## Audit, support and incident response
 
-Follow [PRI-28](https://linear.app/principle-tax/issue/PRI-28). For **exceptional
-recovery**, independently verify an authorized representative through a
-pre-established channel. Require recorded approval by a different authorized
-Principle operator who did not initiate the action. Bind authority to one case,
-operator, firm, action and short validity. Hold if either prerequisite is absent,
-including after hours. Require new sign-in and MFA, notification and post-action review.
+Follow [PRI-28](https://linear.app/principle-tax/issue/PRI-28). One authorized
+operator can freeze a firm immediately. **Unfreeze and exceptional admin
+recovery** require both of the following before restoring access, even after hours.
+
+1. Verify an authorized firm representative through a pre-established independent
+   channel and record their authorization for this firm and specific action.
+   Verifying the representative's identity alone is insufficient.
+2. Record independent approval from a different authorized Principle operator
+   who did not initiate the action. Without both approvals, keep the freeze
+   or recovery hold in place. Require fresh sign-in and MFA after restoration.
+
+Bind each emergency grant to one case, operator, firm and action. Authority ends
+on first use, cancellation or short expiry, whichever comes first. Reject replay,
+canceled or expired grants and scope changes. Require new authorization for
+any retry after termination or change of scope. Grant expiry never lifts a freeze or revives sessions.
+
+After each freeze, unfreeze or exceptional recovery, promptly notify a verified
+firm representative of the case reference, firm, change, time and next step.
+Use the independent channel if compromise is suspected. Record notification
+time, channel and delivery outcome, including failure. Review every case
+against its authorization, action, result and audit trail.
 
 | Actor and operation | Allow and recovery | Denial to test | Evidence |
 | --- | --- | --- | --- |
@@ -111,9 +137,9 @@ including after hours. Require new sign-in and MFA, notification and post-action
 | Independent approver grants investigation | Approver is neither requester nor investigator. Specify case, purpose, firm, evidence, reader, start and expiry. | Reject self-approval or missing bounds. | Case and approval |
 | Named investigator reads restricted history | Only approved evidence within that grant. Request fresh approval after expiry. | Wrong reader, purpose, scope or time fails. No customer browsing. | Every read and denial |
 | Operator provides support | Guidance, service health and redacted diagnostics by error reference. Escalate locked-out admins. | No impersonation, credential collection, firm browsing or ordinary admin MFA reset. | Support action and outcome |
-| Operator freezes one firm | One authorized operator, incident reason, immediate session invalidation including admins. Preserve memberships and records. | Next request fails. No other firm affected, no automatic thaw. | Freeze, reason and cutoff |
-| Operator unfreezes | Exceptional recovery only. Keep frozen pending verification and approval. | Deny same-operator approval, expired grant and old sessions. | Case, approvals, action, notification and review |
-| Operator restores admin access exceptionally | Exceptional recovery for the specific locked-out admin. Keep pending if unavailable. | A support message alone or approval for a different case fails. | Case, approvals, action, notification and review |
+| Operator freezes one firm | One authorized operator, incident reason, immediate session invalidation including admins. Preserve memberships and records. | Next request fails. No other firm affected, no automatic thaw even if notification fails. | Freeze, reason, cutoff, notification delivery outcome and case review |
+| Operator unfreezes | Exceptional recovery only. Keep frozen pending verification and approval. | Deny same-operator approval, reused or expired grants and old sessions. | Case, approvals, action, notification and review |
+| Operator restores admin access exceptionally | Exceptional recovery for the specific locked-out admin. Keep pending if unavailable. | Reject contact alone, a canceled grant or approval for a different case or action. | Case, approvals, action, notification and review |
 
 ## Verification and sign-off
 
