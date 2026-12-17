@@ -8,15 +8,15 @@ CREATE TABLE firm_access.identity_tenants (
 );
 
 CREATE FUNCTION firm_access.initial_context(firm uuid, invitation uuid)
-RETURNS TABLE (organization_id uuid, invitation_id uuid, project text, tenant text, work_email text)
+RETURNS TABLE (organization_id uuid, invitation_id uuid, approval_id uuid, project text, tenant text, work_email text)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-  SELECT o.id, i.id, t.project, t.tenant, i.work_email
+  SELECT o.id, i.id, a.id, t.project, t.tenant, i.work_email
   FROM firm_access.organizations o
   JOIN firm_access.identity_tenants t ON t.organization_id = o.id
   JOIN firm_access.invitations i ON i.organization_id = o.id
   JOIN firm_access.approvals a ON a.id = i.approval_id AND a.partner_id = o.partner_id
-  WHERE o.id = firm AND i.id = invitation AND i.cancelled_at IS NULL
+  WHERE o.id = firm AND o.active AND i.id = invitation AND i.consumed_at IS NULL AND i.cancelled_at IS NULL
     AND i.issued_at <= statement_timestamp() AND i.expires_at > statement_timestamp()
     AND NOT a.retired AND a.work_email = i.work_email AND a.administrator_name = i.administrator_name
 $$;

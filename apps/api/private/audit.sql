@@ -16,13 +16,16 @@ CREATE TABLE protected_audit.events (
     length(verified_email) <= 254 AND
     verified_email ~ '^[A-Za-z0-9_+%-]+([.][A-Za-z0-9_+%-]+)*@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$'
   ),
-  actor_role text NOT NULL DEFAULT 'provisioning_operator' CHECK (actor_role = 'provisioning_operator'),
-  source text NOT NULL DEFAULT 'firm_access.provision' CHECK (source = 'firm_access.provision'),
-  action text NOT NULL DEFAULT 'organization.provision_and_invite'
-    CHECK (action = 'organization.provision_and_invite'),
+  actor_role text NOT NULL DEFAULT 'provisioning_operator',
+  source text NOT NULL DEFAULT 'firm_access.provision',
+  action text NOT NULL DEFAULT 'organization.provision_and_invite',
   reason text NOT NULL DEFAULT 'initial_administrator_onboarding'
     CHECK (reason = 'initial_administrator_onboarding'),
-  outcome text NOT NULL CHECK (outcome IN ('created', 'replaced', 'replayed')),
+  outcome text NOT NULL,
+  CHECK ((source = 'firm_access.provision' AND actor_role = 'provisioning_operator'
+          AND action = 'organization.provision_and_invite' AND outcome IN ('created', 'replaced', 'replayed'))
+      OR (source = 'firm_access.activate' AND actor_role = 'administrator'
+          AND action = 'invitation.accept_activate_and_start_session' AND outcome = 'activated')),
   CHECK ((outcome = 'replaced') = (cancelled_invitation_id IS NOT NULL))
 );
 REVOKE ALL ON protected_audit.events FROM PUBLIC;

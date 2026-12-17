@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { SignJWT } from 'jose';
 import pg from 'pg';
+import { checkActivation } from './activation.ts';
 import { verifyFirstAdmin } from '../../../apps/api/private/identity.ts';
 
 type Invitation = { id: string; organization_id: string; work_email: string };
@@ -103,6 +104,11 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query(`UPDATE firm_access.invitations SET cancelled_at = NULL,
       issued_at = now() - interval '10 minutes', expires_at = now() - interval '5 minutes' WHERE id = $1`, [a.id]);
     assert.equal(await verify(valid), null);
+    await db.query('UPDATE firm_access.approvals SET retired = false WHERE id = $1', [approval]);
+    await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
+      WHERE id = $1`, [a.id]);
+    await checkActivation(db, operator, reader, a, b, valid, other,
+      await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();
     await reader.end();
