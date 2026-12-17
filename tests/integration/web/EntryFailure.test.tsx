@@ -54,3 +54,15 @@ it('keeps unknown and sensitive failures indistinguishable and never reflects th
   expect(start).not.toHaveBeenCalled();
   close();
 });
+
+it('focuses the new failure with its current instruction even when the heading already has focus', () => {
+  const { mount, show, close } = renderFailure('enrollment');
+  const original = document.activeElement;
+  show('session');
+  const heading = mount.querySelector('h1')!;
+  expect(heading).not.toBe(original);
+  expect(document.activeElement).toBe(heading);
+  expect(document.getElementById(heading.getAttribute('aria-describedby')!)?.textContent)
+    .toBe('Sign in again to continue.');
+  close();
+});

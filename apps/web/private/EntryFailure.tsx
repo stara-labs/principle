@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import '@fontsource-variable/inter';
 import styles from './EntryFailure.module.css';
 
@@ -17,14 +17,15 @@ function message(reason: string) {
 
 // Only render after access has been denied. The host owns session disposal and fresh sign-in.
 export default function EntryFailure({ reason, startSignIn }: { reason: string; startSignIn: () => void }) {
+  const instructionId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [title, instruction] = message(reason);
   useEffect(() => { heading.current?.focus(); }, [reason]);
 
   return (
     <main className={styles.entry}>
-      <h1 tabIndex={-1} ref={heading}>{title}</h1>
-      <p>{instruction}</p>
+      <h1 key={title} tabIndex={-1} ref={heading} aria-describedby={instructionId}>{title}</h1>
+      <p id={instructionId}>{instruction}</p>
       <button type="button" onClick={() => startSignIn()}>Back to sign-in</button>
       <p>If you still need help, ask your onboarding contact or firm support. Never share a sign-in code.</p>
     </main>

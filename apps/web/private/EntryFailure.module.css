@@ -1,39 +1,39 @@
 .entry {
-  --entry-text: #1f232a;
-  --entry-surface: #fff;
-  --entry-action: #254eaa;
-  --entry-space: 1rem;
-  color: var(--entry-text);
-  background: var(--entry-surface);
-  font: 400 .875rem/1.5 'Inter Variable', system-ui, sans-serif;
+  composes: theme from './Theme.module.css';
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-muted);
+  font: var(--principle-type-supporting);
   max-inline-size: 26rem;
   margin: 10vh auto 0;
-  padding: var(--entry-space);
-  display: grid;
-  justify-items: start;
-  gap: var(--entry-space);
+  padding: var(--principle-space-4);
   overflow-wrap: anywhere;
 }
 
-.entry h1, .entry p { margin: 0; }
-.entry h1 { font-size: 1.25rem; line-height: 1.35; font-weight: 600; }
+.entry h1 {
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-section-title);
+  margin: 0 0 var(--principle-space-related-text);
+}
+.entry p { margin: 0; }
+
 .entry button {
-  font: inherit;
-  font-weight: 550;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: .625rem var(--entry-space);
-  color: var(--entry-surface);
-  background: var(--entry-action);
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: var(--principle-control-compact);
+  margin-block: var(--principle-space-3);
+  padding: 0 var(--principle-button-padding-inline);
+  border: 0;
+  border-radius: var(--principle-radius-control);
+  font: var(--principle-type-control-label);
+  color: var(--principle-color-text-inverse);
+  background: var(--principle-color-interaction);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-.entry button:hover { text-decoration: underline; }
-.entry :focus-visible { outline: 2px solid var(--entry-action); outline-offset: 3px; }
+.entry button:hover { background: var(--principle-color-interaction-hover); }
+.entry :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 
-@media (prefers-color-scheme: dark) {
-  .entry {
-    --entry-text: #f1f2f4;
-    --entry-surface: #1a1b1e;
-    --entry-action: #adc6ff;
-  }
+@media (forced-colors: active) {
+  .entry button { border: 1px solid ButtonText; }
+  .entry :focus-visible { outline-color: Highlight; }
 }
