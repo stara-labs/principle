@@ -32,9 +32,13 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
   const service = new pg.Pool({ connectionString: url.href });
   let calls = 0;
   const server = createServer(async (req, res) => {
-    const id = new URL(req.url!, 'http://localhost').searchParams.get('record');
-    const record = await withFirmAccess(service, req.headers['x-session'], async (client, scope) => {
+    const request = new URL(req.url!, 'http://localhost');
+    const id = request.searchParams.get('record');
+    const target = request.searchParams.get('target');
+    const capability = request.pathname === '/profile' ? 'read-own-profile' : 'read-staff-directory';
+    const record = await withFirmAccess(service, req.headers['x-session'], capability, target, async (client, scope) => {
       calls++;
+      if (capability === 'read-own-profile') return 'self';
       const { rows } = await client.query(
         'SELECT label FROM public.fixture_records WHERE organization_id = $1 AND id = $2',
         [scope.organizationId, id]);
@@ -48,11 +52,12 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
   try {
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
-    const get = async (token?: string, record = first) => {
-      const url = new URL('http://127.0.0.1:' + address.port);
-      url.search = new URLSearchParams({ record, organization: b.organizationId, membership: b.membershipId }).toString();
+    const get = async (token?: string, record = first,
+      target = record === second ? b.organizationId : a.organizationId, path = '/directory') => {
+      const url = new URL('http://127.0.0.1:' + address.port + path);
+      url.search = new URLSearchParams({ record, target, organization: b.organizationId, membership: b.membershipId }).toString();
       const response = await fetch(url, {
-        headers: { 'x-organization': b.organizationId, ...(token ? { 'x-session': token } : {}) },
+        headers: { 'x-role': 'administrator', 'x-organization': b.organizationId, ...(token ? { 'x-session': token } : {}) },
         signal: AbortSignal.timeout(5000),
       });
       return [response.status, response.headers.get('cache-control'), await response.text()];
@@ -62,7 +67,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     const other = [200, 'no-store', 'second'];
     const token = a.sessionToken;
     assert.deepEqual(await get(token), denied); // No default execution grant.
-    await db.query('GRANT EXECUTE ON FUNCTION firm_access.request_context(bytea) TO request_reader');
+    await db.query('GRANT EXECUTE ON FUNCTION firm_access.request_context(bytea,text,uuid) TO request_reader');
     await assert.rejects(service.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
     for (const missing of [undefined, 'invalid', a.membershipId, randomBytes(32).toString('base64url')]) {
       assert.deepEqual(await get(missing), denied);
@@ -70,18 +75,18 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.equal(calls, 0);
     assert.deepEqual(await get(token), own);
     assert.deepEqual(await get(b.sessionToken, second), other);
-    for (const id of [second, randomUUID(), 'not-a-uuid']) assert.deepEqual(await get(token, id), denied);
-    assert.deepEqual(await get(b.sessionToken, first), denied);
+    for (const id of [second, randomUUID(), 'not-a-uuid']) assert.deepEqual(await get(token, id, a.organizationId), denied);
+    assert.deepEqual(await get(b.sessionToken, first, b.organizationId), denied);
 
     // The callback gets the persisted membership. A denied mutation does not commit.
-    const result = await withFirmAccess(service, token, async (client, scope) => {
+    const result = await withFirmAccess(service, token, 'read-staff-directory', a.organizationId, async (client, scope) => {
       await client.query("UPDATE public.fixture_records SET label = 'changed' WHERE organization_id = $1",
         [scope.organizationId]);
       return scope.membershipId === a.membershipId ? null : 'wrong membership';
     });
     assert.equal(result, null);
     assert.deepEqual(await get(token), own);
-    const context = await withFirmAccess(service, token, async (_client, scope) => scope);
+    const context = await withFirmAccess(service, token, 'read-staff-directory', a.organizationId, async (_client, scope) => scope);
     assert.deepEqual(context, { organizationId: a.organizationId, membershipId: a.membershipId });
 
     // Simulate independent stale sessions. Never move an expired deadline forward.
@@ -109,24 +114,66 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
       assert.deepEqual(await get(stale.value), denied);
     }
 
-    // A freeze committed during authorization must win over the earlier session lookup.
-    const blocker = await db.connect();
-    try {
-      await blocker.query('BEGIN');
-      await blocker.query('UPDATE firm_access.organizations SET active = false WHERE id = $1', [a.organizationId]);
-      const pending = get(token);
-      for (let i = 0; ; i++) {
-        const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'request_reader'
-          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.request_context(%'`);
-        if (wait.rowCount) break;
-        assert.ok(i < 100, 'expected the request to wait on authorization state');
-        await delay(20);
+    // Hold the update until the competing request reaches its authorization check.
+    const changeDuringRequest = async (sql: string, target: string) => {
+      const blocker = await db.connect();
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query(sql, [target]);
+        const pending = get(token);
+        for (let i = 0; ; i++) {
+          const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'request_reader'
+            AND wait_event_type = 'Lock' AND query LIKE '%firm_access.request_context(%'`);
+          if (wait.rowCount) break;
+          assert.ok(i < 100, 'expected the request to wait on authorization state');
+          await delay(20);
+        }
+        await blocker.query('COMMIT');
+        assert.deepEqual(await pending, denied);
+      } finally {
+        blocker.release(true);
       }
-      await blocker.query('COMMIT');
-      assert.deepEqual(await pending, denied);
-    } finally {
-      blocker.release(true);
+    };
+    const profile = (id: string) => get(token, first, id, '/profile');
+    const self = [200, 'no-store', 'self'];
+    assert.deepEqual(await profile(a.membershipId), self);
+    assert.deepEqual(await profile(b.membershipId), denied);
+    assert.deepEqual(await get(token, first, b.organizationId), denied);
+    assert.deepEqual(await get(token, first, 'not-a-uuid'), denied);
+    const digest = createHash('sha256').update(token).digest();
+    for (const operation of ['unknown', 'change-role', 'reset-mfa', 'read-own-profile ']) {
+      const response = await service.query('SELECT * FROM firm_access.request_context($1,$2,$3)',
+        [digest, operation, a.membershipId]);
+      assert.equal(response.rowCount, 0);
     }
+
+    // Only this disposable fixture can represent non-initial roles before staff onboarding ships.
+    await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
+    await changeDuringRequest("UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", a.membershipId);
+    const before = calls;
+    assert.deepEqual(await get(token), denied);
+    assert.deepEqual(await profile(b.membershipId), denied);
+    assert.deepEqual(await profile(randomUUID()), denied);
+    assert.equal(calls, before);
+    assert.deepEqual(await profile(a.membershipId), self);
+    assert.deepEqual(await get(b.sessionToken, second), other);
+    await db.query("UPDATE firm_access.memberships SET role = 'unknown' WHERE id = $1", [a.membershipId]);
+    assert.deepEqual(await profile(a.membershipId), denied);
+    assert.deepEqual(await get(token), denied);
+    await db.query("UPDATE firm_access.memberships SET role = 'administrator' WHERE id = $1", [a.membershipId]);
+    await db.query("ALTER TABLE firm_access.memberships ADD CONSTRAINT memberships_role_check CHECK (role = 'administrator')");
+    const { rows: [mapping] } = await db.query('SELECT tenant FROM firm_access.identity_tenants WHERE organization_id = $1',
+      [a.organizationId]);
+    const setTenant = (tenant: string) => db.query('UPDATE firm_access.identity_tenants SET tenant = $1 WHERE organization_id = $2',
+      [tenant, a.organizationId]);
+    await setTenant('different-tenant');
+    assert.deepEqual(await get(token), denied);
+    assert.deepEqual(await profile(a.membershipId), denied);
+    await setTenant(mapping.tenant);
+    assert.deepEqual(await get(token), own);
+
+    // A freeze committed during authorization must win over the earlier session lookup.
+    await changeDuringRequest('UPDATE firm_access.organizations SET active = false WHERE id = $1', a.organizationId);
     assert.deepEqual(await get(token), denied);
     assert.deepEqual(await get(b.sessionToken, second), other);
     await db.query('UPDATE firm_access.organizations SET active = true WHERE id = $1', [a.organizationId]);

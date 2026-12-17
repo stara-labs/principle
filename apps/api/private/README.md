@@ -240,13 +240,15 @@ owner. No route, login, grant or startup migration is registered. The test
 header is a fixture detail. The existing public sample is unrelated to firms.
 
 Use [withFirmAccess](request-guard.ts) for each protected operation. Supply a
-dedicated request pool, the opaque session token and a trusted server callback.
-The request role needs schema usage and execution of request_context only
+dedicated request pool, the opaque session token, a server-selected capability,
+the requested target ID and a trusted server callback.
+The request role needs schema usage and execution of `request_context(bytea, text, uuid)` only
 for this check. Keep session digests and raw credentials out of logs and
 responses. Never accept a digest, role, Membership or Organization as proof
 from the browser.
 
 - The guard hashes the token and checks current firm, Membership and session
+  together with the current role, scoped Identity and tenant mapping
   under shared row locks in a READ COMMITTED transaction. It checks expiration
   after lock waits. It never refreshes a deadline. Deactivating a firm or
   Membership invalidates the corresponding sessions in the same transaction.
@@ -263,8 +265,33 @@ from the browser.
   Do not automatically replay writes. Give missing and foreign resources the
   same response and prevent caching.
 
+### Read capabilities (PRI-62)
+
+The trusted feature selects one fixed operation per handler. Never dispatch
+a callback based on a capability supplied by the browser. A target selects
+a resource and cannot establish authority. The guard checks the following
+[PRI-30](../../../docs/discovery/pri-30/README.md) rows before calling feature code.
+
+| Capability | Required target | Current roles | Maximum fields for a future response |
+| --- | --- | --- | --- |
+| `read-own-profile` | Session's own membership ID | member or administrator | Own name, verified work email, role and firm |
+| `read-staff-directory` | Session's own firm ID | administrator | Name, current work email, role and membership status |
+
+All other capabilities fail closed. Neither read authorizes a write. Use a
+read-only feature grant and explicit field projection. The callback remains
+trusted code, so the guard cannot enforce its SQL or response shape. Sensitive
+operations must stay disabled until the server verifies recent reauthentication
+for the acting admin under the current firm policy. Session age is insufficient.
+
+This changes a pending function signature for fresh disposable databases only.
+Never leave the old one-argument function callable in an upgrade. The initial
+membership schema still creates administrators only. The disposable test
+temporarily relaxes the role constraint to exercise staff and unknown roles.
+It uses synthetic response markers and grants a fixture update to test rollback.
+It provides no staff lifecycle, profile or directory endpoint.
+
 Before enablement review transport, database timeouts, lifecycle writers,
-role checks (PRI-62), expiry and continuation (PRI-51), protected audit
+remaining role checks, expiry and continuation (PRI-51), protected audit
 evidence and each actual endpoint. The triggers protect existing sessions
 when active flags change. They grant no lifecycle permissions. To roll back,
 disable invocation and retain revocation state.

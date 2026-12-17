@@ -8,9 +8,12 @@ type FirmScope = Readonly<{ organizationId: string; membershipId: string }>;
 export async function withFirmAccess<T>(
   pool: pg.Pool,
   token: unknown,
+  capability: 'read-own-profile' | 'read-staff-directory',
+  target: unknown,
   operation: (client: Pick<pg.PoolClient, 'query'>, scope: FirmScope) => Promise<T | null>,
 ): Promise<T | null> {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  if (typeof target !== 'string' || typeof capability !== 'string') return null;
   const digest = createHash('sha256').update(token).digest();
   let client: pg.PoolClient | undefined;
   let discard = true;
@@ -20,7 +23,7 @@ export async function withFirmAccess<T>(
     client = await pool.connect();
     client.on('error', onError);
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    const { rows } = await client.query('SELECT * FROM firm_access.request_context($1)', [digest]);
+    const { rows } = await client.query('SELECT * FROM firm_access.request_context($1, $2, $3)', [digest, capability, target]);
     const row = rows[0];
     if (rows.length !== 1 || !row.organization_id || !row.membership_id) {
       await client.query('ROLLBACK');
