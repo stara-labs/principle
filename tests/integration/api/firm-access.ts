@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
+import { checkIdentity } from './identity.ts';
 const command = 'SELECT * FROM firm_access.provision($1)';
 const denied = { outcome: 'denied', organization_id: null, invitation_id: null };
 
@@ -121,6 +122,7 @@ export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
       SELECT tablename FROM pg_tables WHERE schemaname = 'firm_access' ORDER BY tablename
     `)).rows.map(row => row.tablename), ['approvals', 'events', 'invitations', 'operators', 'organizations']);
     assert.deepEqual(await issue(next), { ...replacement, outcome: 'replayed' });
+    await checkIdentity(db, operator, connectionString, active);
     await db.query('DELETE FROM firm_access.operators');
     assert.deepEqual(await issue(next), denied);
   } finally {

@@ -139,3 +139,36 @@ release controls, receipt copies, backup expiry, restore behavior, durable
 failure evidence, purge scheduling and scale. This unit covers protected
 audit evidence only. It does not delete PRI-36 receipts or extend holds to
 other stores. Full producer and independent qualification gates remain open.
+
+## First administrator identity (PRI-57)
+
+[verifyFirstAdmin](identity.ts) is a private server call. It takes a database
+pool, Organization and invitation IDs, and a Google Cloud Identity Platform ID
+token. It returns null on failure or a transient firm and invitation reference
+with issuer, tenant and subject. Never log the input or expose the result as
+a credential. Never resolve a person by email or subject alone.
+
+The verifier follows [Google's ID token checks](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+against the fixed Secure Token certificate endpoint. Require password sign-in
+and the TOTP sign-in claim even when an authenticator is already enrolled.
+After signature verification, compare the verified email exactly, without
+alias, case or domain rewriting, against the current invitation and approval.
+Each Organization has one trusted project and tenant pair. Never reassign a
+pair or accept mappings from a caller.
+
+Install [identity.sql](identity.sql) only after firm-access.sql in the disposable
+suite. It grants nothing by default. The verifier needs schema usage and execute
+on initial_context only. That function can reveal the invited address, so
+restrict it to the trusted service. The integration test requires OpenSSL,
+creates a temporary signing key in memory and substitutes the certificate
+response. Run `npm run test:integration` with Node 24 and local Docker.
+
+No HTTP route, login, tenant setup, startup migration or image change enables
+this path. The private verifier's jose dependency is development-only.
+Before enablement, qualify live tenant configuration, mailbox verification,
+revocation and disabled-account checks, certificate caching and rotation,
+service permissions and protected failure evidence. Disable invocation and
+retain mappings on rollback. [PRI-58](https://linear.app/principle-tax/issue/PRI-58)
+must independently recheck current state under lock before consumption,
+membership activation and session creation. This read cannot reserve an
+invitation or establish continuing authorization.
