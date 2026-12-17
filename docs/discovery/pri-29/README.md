@@ -22,14 +22,14 @@ the work item responsible for missing evidence.
 
 | Category | Producer and example | Current evidence | Missing proof |
 | --- | --- | --- | --- |
-| Organization | Provisioning operator creates firm A and its first invitation | [Protected provisioning](../../apps/api/private/audit.sql) and [operator attribution after removal](../../tests/integration/api/audit.ts) | Configuration change with actor and effective setting. Denied and failed provisioning currently have [local receipts](../../apps/api/private/firm-access.sql) only. |
-| Invitation | Operator replaces an offer. The intended recipient accepts it. A second attempt fails. | [Replacement and operator replay](../../tests/integration/api/audit.ts), [activation and recipient replay denial](../../tests/integration/api/activation.ts) | Distinguish issuance replay from attempted reuse. Cover send, resend, standalone cancellation, expiry, delivery failure and rejected acceptance. [Synthetic delivery](../../tests/integration/api/invitations.ts) is fixture-only. |
-| Identity and MFA | Verifier rejects a password-only attempt before Membership exists | [Signature and second-factor checks](../../tests/integration/api/identity.ts) | Authentication success and failure, enrollment, change, recovery and failure before identity resolution. No invented actor or firm. |
-| Session | Activation starts a session. The guard later rejects its use after revocation. | [Combined success](../../apps/api/private/activation-audit.sql) and [revocation behavior](../../tests/integration/api/request-guard.ts) | Prove session-specific correlation without a bearer token or digest. Cover refresh, reauthentication, logout, revocation and invalid use. |
-| Membership | Initial Administrator activates. An authorized administrator later suspends a member. | [Activation snapshot](../../tests/integration/api/activation.ts) binds Membership, firm, role and invitation | Role change, suspension, reactivation and deactivation with acting and affected Membership IDs, outcome and access context. See [PRI-39](https://linear.app/principle-tax/issue/PRI-39). |
-| Authorization | Member A requests a record in firm B | [HTTP guard exercise](../../tests/integration/api/request-guard.ts) returns identical missing and foreign responses | Restricted evidence of denial, including administrator and privilege escalation attempts. Verify no foreign resource information reaches firm A. See [PRI-67](https://linear.app/principle-tax/issue/PRI-67). |
-| Support and emergency access | Named operator freezes firm A. A different operator attempts recovery without approval. | [Guard tests](../../tests/integration/api/request-guard.ts) simulate a freeze by changing a flag | [PRI-68](https://linear.app/principle-tax/issue/PRI-68) must trace actor, target, case, approval, time bounds, action and denied or successful outcome. Also record investigation access. |
-| Access configuration and deployment | Release operator changes an access setting or rolls it back | [Release checks](../../tests/ops/staging-app-release.test.sh) test deployment safeguards | Link operator or workload identity, approved change, environment, revision, configuration version, outcome and verification to protected evidence. A workflow run alone cannot supply that record. |
+| Organization | Provisioning operator creates firm A and its first invitation | [Protected provisioning](../../../apps/api/private/audit.sql) and [operator attribution after removal](../../../tests/integration/api/audit.ts) | Configuration change with actor and effective setting. Denied and failed provisioning currently have [local receipts](../../../apps/api/private/firm-access.sql) only. |
+| Invitation | Operator replaces an offer. The intended recipient accepts it. A second attempt fails. | [Replacement and operator replay](../../../tests/integration/api/audit.ts), [activation and recipient replay denial](../../../tests/integration/api/activation.ts) | Distinguish issuance replay from attempted reuse. Cover send, resend, standalone cancellation, expiry, delivery failure and rejected acceptance. [Synthetic delivery](../../../tests/integration/api/invitations.ts) is fixture-only. |
+| Identity and MFA | Verifier rejects a password-only attempt before Membership exists | [Signature and second-factor checks](../../../tests/integration/api/identity.ts) | Authentication success and failure, enrollment, change, recovery and failure before identity resolution. No invented actor or firm. |
+| Session | Activation starts a session. The guard later rejects its use after revocation. | [Combined success](../../../apps/api/private/activation-audit.sql) and [revocation behavior](../../../tests/integration/api/request-guard.ts) | Prove session-specific correlation without a bearer token or digest. Cover refresh, reauthentication, logout, revocation and invalid use. |
+| Membership | Initial Administrator activates. An authorized administrator later suspends a member. | [Activation snapshot](../../../tests/integration/api/activation.ts) binds Membership, firm, role and invitation | Role change, suspension, reactivation and deactivation with acting and affected Membership IDs, outcome and access context. See [PRI-39](https://linear.app/principle-tax/issue/PRI-39). |
+| Authorization | Member A requests a record in firm B | [HTTP guard exercise](../../../tests/integration/api/request-guard.ts) returns identical missing and foreign responses | Restricted evidence of denial, including administrator and privilege escalation attempts. Verify no foreign resource information reaches firm A. See [PRI-67](https://linear.app/principle-tax/issue/PRI-67). |
+| Support and emergency access | Named operator freezes firm A. A different operator attempts recovery without approval. | [Guard tests](../../../tests/integration/api/request-guard.ts) simulate a freeze by changing a flag | [PRI-68](https://linear.app/principle-tax/issue/PRI-68) must trace actor, target, case, approval, time bounds, action and denied or successful outcome. Also record investigation access. |
+| Access configuration and deployment | Release operator changes an access setting or rolls it back | [Release checks](../../../tests/ops/staging-app-release.test.sh) test deployment safeguards | Link operator or workload identity, approved change, environment, revision, configuration version, outcome and verification to protected evidence. A workflow run alone cannot supply that record. |
 
 ## Evidence rules
 
@@ -51,7 +51,7 @@ the work item responsible for missing evidence.
   for leakage. Record only the check result outside the restricted environment.
 - Keep the minimum core for two years, including restricted historical email
   for attribution across changes. Keep supplementary diagnostics for 90 days.
-  [Retention tests](../../tests/integration/api/retention.ts) exercise UTC
+  [Retention tests](../../../tests/integration/api/retention.ts) exercise UTC
   cutoffs, independent tiers, concurrent purge and hold, multiple holds, release
   and rollback. Preserve only the relevant firm, case, receipt and tier under
   an incident or legal hold. After the last authorized release, apply the
@@ -96,7 +96,7 @@ Keep actual routes, individual contact details and restricted records out of CI.
 ## Review handoff
 
 Run `npm ci --ignore-scripts` and `npm run test:integration` from the repository
-root with Node 24 and local Docker. The [PostgreSQL 17 suite](../../tests/integration/api/postgres.test.ts)
+root with Node 24 and local Docker. The [PostgreSQL 17 suite](../../../tests/integration/api/postgres.test.ts)
 checks disposable behavior. It cannot establish operating effectiveness.
 
 For each row, retain the candidate commit and artifact digest, environment and
