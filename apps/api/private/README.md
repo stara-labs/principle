@@ -93,3 +93,49 @@ Before closing PRI-52 or enabling this path:
   recorded, time-limited case scope and independent approval by John or Sundip,
   neither requester nor investigator, with access itself audited. No reader
   is granted here. See [PRI-29](https://linear.app/principle-tax/issue/PRI-29).
+
+## Audit expiry and case holds (PRI-52, second review)
+
+[retention.sql](retention.sql) is disabled. Only the [disposable PostgreSQL 17
+suite](../../../tests/integration/api/retention.ts) installs it as the audit
+owner after audit.sql. No jobs, grants, application routes or live migration.
+
+- `protected_audit.purge(firm)` uses the calling statement's start time
+  (`statement_timestamp()`), fixed even across a lock wait. In UTC, delete
+  when event time plus two calendar years is **at or before** that instant
+  (February 29 becomes February 28 in a non-leap year). This includes the
+  stable IDs, role and restricted verified email. Optional elapsed milliseconds
+  expire after 90 UTC days from the same event time. The diagnostic inherits
+  Organization and time at insertion and can survive independently. No producer
+  collects it yet. Expiry takes effect on a committed run, never on a timer here.
+- An external trusted authority must document an incident or legal case,
+  verify the minimum evidence needed, and register one immutable target per
+  Organization, case UUID, receipt UUID and tier with a named hold actor and
+  finite placement deadline. Keep case narratives outside this store.
+  `change_hold(firm, case_ref, receipt, evidence, operation)` accepts
+  `hold` before that deadline on existing evidence. Pending assignments
+  do not preserve evidence. Commit and confirm placement before relying on it.
+  An active hold never times out. Only the designated release actor can
+  `release` after documented authorization. Leave release_actor null until
+  authorized. Preserve actor assignments once exercised. A hold confers no
+  evidence access. Independent investigation approval still applies.
+- Multiple cases can protect the same item. After the last release the
+  next purge applies the original deadline without a grace period. A released
+  assignment cannot reopen. Unused expired assignments are removed at purge.
+  This draft treats release records (including hold attribution) and purge
+  counts with actor and cutoff as restricted control history for two years
+  from release and cutoff respectively. Confirm that treatment before use.
+- Individual custodian mappings bind session login OID and name to a stable
+  actor per firm. Purge also requires can_purge. Never recycle identities or
+  grant table access. Only grant the required command. READ COMMITTED and
+  a common per-firm transaction lock serialize hold changes and purges.
+  If purge commits first, placement on removed evidence fails. A failed purge
+  rolls back both tiers and its summary. Investigate before retrying. Stop
+  invocation on rollback. Committed deletion requires separately verified
+  recovery and reconciliation.
+
+Before any use review authority provisioning, default privileges, case and
+release controls, receipt copies, backup expiry, restore behavior, durable
+failure evidence, purge scheduling and scale. This unit covers protected
+audit evidence only. It does not delete PRI-36 receipts or extend holds to
+other stores. Full producer and independent qualification gates remain open.

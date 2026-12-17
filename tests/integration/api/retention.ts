@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+
+export async function checkRetention(db: pg.Pool) {
+  const migration = await readFile(new URL('../../../apps/api/private/retention.sql', import.meta.url), 'utf8');
+  const [firm, other, actor, releaseActor, first, second, core, detail, old, young, exact, foreign] =
+    Array.from({ length: 12 }, () => randomUUID());
+  const client = await db.connect();
+  const query = (sql: string) => client.query(sql);
+  const as = async (role: string, sql: string) => {
+    await query('SET SESSION AUTHORIZATION ' + role);
+    try {
+      await query(sql);
+    } finally {
+      await query('RESET SESSION AUTHORIZATION');
+    }
+  };
+  const purge = (org = firm) => `SELECT protected_audit.purge('${org}')`;
+  const hold = (id: string, tier: string, action = 'hold', ref = first) =>
+    `SELECT protected_audit.change_hold('${firm}', '${ref}', '${id}', '${tier}', '${action}')`;
+  const denied = (role: string, sql: string) => assert.rejects(as(role, sql), { code: '42501' });
+  const remaining = async (events: string[], diagnostics: string[]) => {
+    for (const [table, expected] of [['events', events], ['diagnostics', diagnostics]] as const) {
+      const result = await query(`SELECT receipt_id FROM protected_audit.${table}
+        WHERE organization_id IN ('${firm}', '${other}')`);
+      assert.deepEqual(result.rows.map(row => row.receipt_id).sort(), [...expected].sort());
+    }
+  };
+  try {
+    await query(`
+      SET ROLE audit_owner;
+      ${migration}
+      RESET ROLE;
+      CREATE ROLE keeper LOGIN;
+      CREATE ROLE releaser LOGIN;
+      GRANT USAGE ON SCHEMA protected_audit TO keeper, releaser;
+      GRANT EXECUTE ON FUNCTION protected_audit.change_hold(uuid,uuid,uuid,text,text),
+        protected_audit.purge(uuid) TO keeper, releaser;
+      INSERT INTO firm_access.organizations (id, partner_id)
+        VALUES ('${firm}', gen_random_uuid()), ('${other}', gen_random_uuid());
+      INSERT INTO protected_audit.custodians VALUES
+        ('${firm}', 'keeper'::regrole, 'keeper', '${actor}', true),
+        ('${firm}', 'releaser'::regrole, 'releaser', '${releaseActor}', false);
+      INSERT INTO protected_audit.case_targets
+        (organization_id, case_id, basis, receipt_id, tier, hold_actor, release_actor, hold_before) VALUES
+        ('${firm}', '${first}', 'incident', '${core}', 'core', '${actor}', '${releaseActor}', now() + interval '1 hour'),
+        ('${firm}', '${second}', 'legal', '${core}', 'core', '${actor}', '${releaseActor}', now() + interval '1 hour'),
+        ('${firm}', '${first}', 'incident', '${detail}', 'supplementary', '${actor}', '${releaseActor}', now() + interval '1 hour'),
+        ('${firm}', '${first}', 'incident', '${foreign}', 'core', '${actor}', '${releaseActor}', now() + interval '1 hour'),
+        ('${firm}', '${first}', 'incident', '${old}', 'core', '${actor}', '${releaseActor}', now());
+      INSERT INTO protected_audit.events
+        (receipt_id, occurred_at, organization_id, invitation_id, actor_id, verified_email, outcome)
+        SELECT id::uuid, now() - interval '3 years', org::uuid, gen_random_uuid(),
+          gen_random_uuid(), 'historic@work.example', 'created'
+        FROM (VALUES ('${core}','${firm}'), ('${detail}','${firm}'), ('${old}','${firm}'),
+          ('${foreign}','${other}')) AS seed(id, org);
+      INSERT INTO protected_audit.diagnostics (receipt_id, elapsed_ms)
+        SELECT receipt_id, 10 FROM protected_audit.events WHERE organization_id IN ('${firm}', '${other}');
+    `);
+    for (const role of ['keeper', 'firm_admin']) {
+      for (const table of ['events', 'diagnostics', 'custodians', 'case_targets', 'purges']) {
+        await denied(role, 'SELECT * FROM protected_audit.' + table);
+        await denied(role, 'DELETE FROM protected_audit.' + table);
+        await denied(role, 'INSERT INTO protected_audit.' + table + ' DEFAULT VALUES');
+        await denied(role, 'TRUNCATE protected_audit.' + table);
+      }
+      await denied(role, 'UPDATE protected_audit.case_targets SET released_at = now()');
+    }
+    await denied('firm_admin', purge());
+    await denied('firm_admin', hold(core, 'core'));
+    await denied('releaser', purge());
+    await denied('keeper', purge(other));
+    await denied('keeper', hold(foreign, 'core'));
+    await denied('keeper', hold(core, 'supplementary'));
+    await denied('keeper', hold(old, 'core'));
+    await query('BEGIN');
+    await as('keeper', hold(core, 'core'));
+    const contender = await db.connect();
+    try {
+      await contender.query("SET SESSION AUTHORIZATION keeper; SET lock_timeout = '200ms'");
+      await assert.rejects(contender.query(purge()), { code: '55P03' });
+    } finally {
+      contender.release(true);
+      await query('COMMIT');
+    }
+    await as('keeper', hold(core, 'core', 'hold', second));
+    await as('keeper', hold(detail, 'supplementary'));
+    await denied('keeper', hold(core, 'core', 'release'));
+    await as('releaser', hold(core, 'core', 'release'));
+    await denied('releaser', hold(core, 'core', 'release'));
+
+    await query('ALTER TABLE protected_audit.purges ADD CONSTRAINT fault CHECK (false)');
+    await assert.rejects(as('keeper', purge()), { message: 'audit purge failed' });
+    await remaining([core, detail, old, foreign], [core, detail, old, foreign]);
+    await query('ALTER TABLE protected_audit.purges DROP CONSTRAINT fault');
+
+    // One simple-query message shares statement_timestamp across the fixture
+    // and invocation. Place rows exactly at and 1 microsecond inside each limit.
+    const recent = randomUUID();
+    await query(`
+      SET TIME ZONE 'UTC';
+      INSERT INTO protected_audit.events
+        (receipt_id, occurred_at, organization_id, invitation_id, actor_id, verified_email, outcome)
+        SELECT id::uuid, statement_timestamp() - age, '${firm}', gen_random_uuid(),
+          gen_random_uuid(), 'historic@work.example', 'created'
+        FROM (VALUES ('${old}', interval '2 years'),
+          ('${young}', interval '2 years -1 microsecond'),
+          ('${exact}', interval '90 days'), ('${recent}', interval '90 days -1 microsecond')) seed(id, age)
+        ON CONFLICT (receipt_id) DO UPDATE SET occurred_at = excluded.occurred_at;
+      INSERT INTO protected_audit.diagnostics (receipt_id, elapsed_ms) VALUES ('${exact}', 1), ('${recent}', 2);
+      SET TIME ZONE 'America/Chicago';
+      SET SESSION AUTHORIZATION keeper;
+      ${purge()};
+      RESET SESSION AUTHORIZATION;
+    `);
+    await remaining([foreign, core, young, exact, recent], [foreign, detail, recent]);
+    assert.deepEqual((await query('SELECT actor_id, core_deleted, supplementary_deleted FROM protected_audit.purges')).rows,
+      [{ actor_id: actor, core_deleted: '2', supplementary_deleted: '3' }]);
+    await as('releaser', hold(core, 'core', 'release', second));
+    await as('releaser', hold(detail, 'supplementary', 'release'));
+    await as('keeper', purge());
+    await remaining([foreign, exact, recent], [foreign]);
+    await denied('keeper', hold(core, 'core'));
+    assert.equal((await query('SELECT FROM protected_audit.case_targets WHERE released_at IS NOT NULL')).rowCount, 3);
+  } finally {
+    client.release(true);
+  }
+}
