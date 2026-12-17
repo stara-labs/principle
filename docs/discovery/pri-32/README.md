@@ -11,9 +11,11 @@ Keep external access closed.
 
 ## What a recipient should see
 
-Use two synthetic firms, North and South. Give the tester control of a fresh
-non-Google work mailbox. Start with North. Use the same address for South in
-a separate invitation. Never use real client records.
+Use two synthetic firms, North and South. Start with a fresh invitation to a
+non-Google work mailbox for North's first administrator. Have that administrator
+invite a colleague at a **different** non-Google work mailbox. Reuse the
+colleague's address only across firms, with a separate South invitation.
+Never use real client records.
 
 | Moment | Recipient experience | What the tester must verify |
 | --- | --- | --- |
@@ -28,16 +30,30 @@ Ask without coaching, “Which firm are you in? What is your role? What can you
 do next? What information can you use here?” A missing or unauthorized destination
 fails the walkthrough. A successful sign-in alone cannot pass it.
 
+**Future firm change, design check only.** If a person leaves North for South,
+their new staff membership transfers no North rights. A future client would
+need an explicit grant to an engagement or document without becoming staff.
+Neither changing firms nor sharing a Vault original transfers ownership to a
+firm. Leave portability and retention to [PRI-50](https://linear.app/principle-tax/issue/PRI-50).
+The pilot adds no client accounts or tables.
+
 ## Interrupt the journey
 
 | Exercise | Safe result and next action |
 | --- | --- |
 | Expired, canceled, used, forwarded, unknown or wrong-email link | Give the same neutral response without confirming the firm, account or cause. Offer both routes below. A new invitation requires the appropriate authorized issuer. |
-| Mail missing or provider unavailable | Use an established contact to check delivery. For a known provider outage, wait and start fresh. Never offer an alternate path around verification. |
-| Authenticator enrollment fails | Explain that setup did not finish. Restart sign-in and complete enrollment before acceptance. A staff factor reset requires administrator authorization and a replacement factor. |
-| Membership suspended or removed, firm frozen or unavailable, conflicting firm context, or ambiguous activation result | Remove protected content and credentials. Deny entry without identifying another firm. Offer fresh sign-in and support. Reissue cannot bypass suspension or restore removed access. Under the [membership rules](../pri-30/README.md), removal is terminal even with a fresh invitation. |
-| Session ends during use | With a controlled clock, check a non-blocking, announced warning. Offer keyboard-operable continuation only before idle expiry while still valid. Polling cannot reset one hour idle. Nothing extends eight hours total. On expiry or revocation require fresh sign-in. Test concurrent revocation during continuation. |
+| Mail missing or provider unavailable | Use an established contact to check delivery. For a known provider outage, wait and start fresh. Existing sessions continue only within normal limits while the server can verify current authorization. Never offer an alternate path around verification. |
+| Authenticator enrollment fails | Explain that setup did not finish. Restart sign-in and complete enrollment before acceptance. Staff must ask an authorized firm administrator to reset a lost factor and enroll a replacement before access. No self-service reset. |
+| Known membership loss in the current authorized context | Suspend or remove the member. Deny the next protected request, clear protected state and return to sign-in with “You no longer have access to this firm. Contact your firm administrator if you think this is a mistake.” A fresh invitation cannot bypass suspension. Removal is terminal. |
+| Firm frozen or unavailable, conflicting firm context, unknown account or ambiguous activation result | Remove protected content and credentials. Deny entry without identifying another firm or confirming membership. Offer fresh sign-in and support. Never use the known-loss message to explain an unverified denial. |
+| After one hour idle | Use a controlled clock. Check a non-blocking, accessible countdown showing time remaining. Verify the warning is announced without moving focus. Polling cannot reset idle. Use **Continue session** by keyboard while valid to reset idle only. Repeat without continuing and confirm server denial at expiry. |
+| At eight hours from sign-in | Stay active. The accessible countdown must warn that fresh sign-in is required. No continuation can extend the deadline. Check server denial at eight hours even after an earlier idle continuation. Race revocation against continuation and verify that a revoked or expired session never revives. |
 | Assistance needed | Find a keyboard-accessible support route before entry and after session loss. Ask for help without disclosing a link, code or client information. Support cannot grant access by conversation alone. |
+
+Simulate mail, identity-provider and authorization-store failures separately.
+Check that retries create no duplicate offer and outages never extend sessions.
+Deny requests when current authorization cannot be verified. Restoring the
+service must not revive revoked access.
 
 If the connection drops after acceptance commits, start fresh sign-in.
 Never replay acceptance or create a second membership.
