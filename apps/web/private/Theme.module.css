@@ -1,0 +1,33 @@
+/* Principle-owned semantic roles for private views. */
+.theme {
+  --principle-font: 'Inter Variable', system-ui, sans-serif;
+  --principle-type-section-title: 500 .8125rem/1rem var(--principle-font);
+  --principle-type-supporting: 450 .75rem/.9375rem var(--principle-font);
+  --principle-type-control-label: 500 .75rem/1rem var(--principle-font);
+  --principle-space-related-text: 3px;
+  --principle-space-3: 12px;
+  --principle-space-4: 16px;
+  --principle-control-compact: 28px;
+  --principle-button-padding-inline: 10px;
+  --principle-radius-control: 6px;
+  --principle-color-surface-primary: #fff;
+  --principle-color-text-primary: #17171b;
+  --principle-color-text-muted: #6d6d77;
+  --principle-color-text-inverse: #fff;
+  --principle-color-interaction: #5a55d6;
+  --principle-color-interaction-hover: #4e49c5;
+  --principle-color-focus: #4b63d2;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .theme {
+    --principle-color-surface-primary: #17171b;
+    --principle-color-text-primary: #f4f4f6;
+    --principle-color-text-muted: #9a9aa4;
+    --principle-color-text-inverse: #17171b;
+    --principle-color-interaction: #9692f5;
+    --principle-color-interaction-hover: #aba8fa;
+    --principle-color-focus: #91a4ff;
+  }
+}

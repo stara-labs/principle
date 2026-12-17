@@ -1,0 +1,39 @@
+.entry {
+  composes: theme from './Theme.module.css';
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-muted);
+  font: var(--principle-type-supporting);
+  max-inline-size: 26rem;
+  margin: 10vh auto 0;
+  padding: var(--principle-space-4);
+  overflow-wrap: anywhere;
+}
+
+.entry h1 {
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-section-title);
+  margin: 0 0 var(--principle-space-related-text);
+}
+.entry p { margin: 0; }
+
+.entry button {
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: var(--principle-control-compact);
+  margin-block: var(--principle-space-3);
+  padding: 0 var(--principle-button-padding-inline);
+  border: 0;
+  border-radius: var(--principle-radius-control);
+  font: var(--principle-type-control-label);
+  color: var(--principle-color-text-inverse);
+  background: var(--principle-color-interaction);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.entry button:hover { background: var(--principle-color-interaction-hover); }
+.entry :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  .entry button { border: 1px solid ButtonText; }
+  .entry :focus-visible { outline-color: Highlight; }
+}
