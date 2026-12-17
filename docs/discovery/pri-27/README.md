@@ -4,7 +4,7 @@ Keep Google Cloud Identity Platform first in evaluation. Provider acceptance rem
 
 ## Evidence
 
-On December 15, 2026 at 21:59 UTC the implementation operator ran the fixture at revision f3b34d5f238332e30f036f5c69998d07fefadcde with Node 20.19.4 on loopback. Reproduce from the repository root with `node discovery/pri-27/proof.mjs`. The actor on each protected request is synthetic staff. The harness injects suspension directly into the membership store.
+On December 15, 2026 at 21:59 UTC the implementation operator ran the fixture at revision f3b34d5f238332e30f036f5c69998d07fefadcde with Node 20.19.4 on loopback. Reproduce from the repository root with `node tests/integration/fixtures/pri-27/proof.mjs`. The actor on each protected request is synthetic staff. The harness injects suspension directly into the membership store.
 
 | Criterion | Status | Expected and observed |
 | --- | --- | --- |
