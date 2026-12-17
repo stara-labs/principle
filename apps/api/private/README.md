@@ -55,3 +55,41 @@ Membership, session, firm data access or emergency powers are created.
    Independently retain attempts and restrict historical verified email for
    two years per [PRI-22](https://linear.app/principle-tax/issue/PRI-22#comment-d9f8a90b-659f-4df4-ae7d-93d3ec155615).
    Qualify the full private path and obtain independent review before use.
+
+## Protected provisioning audit (PRI-52, first review)
+
+[Pending audit migration](audit.sql) runs only in the [disposable test](../../../tests/integration/api/audit.ts)
+after firm-access.sql. Its separate non-login owner needs column-level reads
+for attribution, an Organization reference and installation-only database
+CREATE and receipt TRIGGER privileges. See the test for exact grants and
+revocations. Review default privileges and role inheritance before any use.
+Neither application logins nor the provisioning owner get audit table access.
+
+The trigger treats a success receipt as a signal. It verifies the session
+operator and the invitation, approval and Organization relationship while
+the command holds its locks. Each invocation has its own receipt UUID for
+correlation, including replay. The protected snapshot survives operator
+removal and receipt deletion. For replay, the receipt's lifetime reflects
+current configuration. Original effective lifetime is the invitation's
+expires_at minus issued_at.
+
+A failed append aborts the command including its receipt. Stop issuance,
+investigate and repair the writer, then retry the same approval. For rollback
+disable provisioning and preserve both stores. Never bypass a failed writer.
+The trigger trusts the provisioning code and its owner for emission. It cannot
+prevent a privileged owner disabling it or independently attest to a rollback.
+
+Before closing PRI-52 or enabling this path:
+
+- Prove protected failure and denial evidence, including aborted and pre-entry
+  attempts where applicable, without retaining arbitrary request values.
+  Reconcile the actual PRI-55 and PRI-58 producers with stored evidence.
+  Member events require immutable firm Membership ID and event-time access context.
+- Implement and verify two-year core expiry including restricted event-time
+  verified email, 90-day supplementary expiry (no diagnostics collected here),
+  scoped incident/legal holds and documented release. Include receipt copies
+  in lifecycle review. Verify recovery and reconciliation separately.
+- Keep historical email out of ordinary views. Restricted access requires
+  recorded, time-limited case scope and independent approval by John or Sundip,
+  neither requester nor investigator, with access itself audited. No reader
+  is granted here. See [PRI-29](https://linear.app/principle-tax/issue/PRI-29).

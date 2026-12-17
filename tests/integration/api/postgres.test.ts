@@ -12,6 +12,7 @@ import { openDatabasePool } from '../../../apps/api/src/database-connection.ts';
 import { createDatabase, databaseDeadlineMs } from '../../../apps/api/src/db.ts';
 import { migrate, seed } from '../../../apps/api/src/migrate.ts';
 import { checkFirmAccess } from './firm-access.ts';
+import { checkAudit } from './audit.ts';
 import { checkProvisioning } from './provisioning.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 
@@ -178,6 +179,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
       await checkProvisioning(pool, connectionString);
       await checkFirmAccess(pool, connectionString);
+      await checkAudit(pool, connectionString);
 
       // Exercise the private-mode login against real PostgreSQL with an empty
       // schema. Substitute only the connector transport, not the login itself.
