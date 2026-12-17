@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { checkInvitations } from './invitations.ts';
 
 const command = 'SELECT * FROM provisioning.provision_synthetic()';
 
 export async function checkProvisioning(cluster: pg.Pool, connectionString: string) {
-  const migration = await readFile(new URL('../../../apps/api/operator/provision.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../fixtures/operator/provision.sql', import.meta.url), 'utf8');
   const database = 'principle_synthetic';
   await cluster.query('CREATE DATABASE principle_synthetic');
   const url = new URL(connectionString);
@@ -107,6 +108,7 @@ export async function checkProvisioning(cluster: pg.Pool, connectionString: stri
       WHERE member = 'fixture_operator'::regrole
     `);
     assert.equal(grants.memberships, 0);
+    await checkInvitations(owner, operator, results[0].organization_id, password);
     await owner.query('DELETE FROM provisioning.operators');
     assert.deepEqual(await invoke(), { outcome: 'denied', organization_id: null });
   } finally {

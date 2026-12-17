@@ -98,8 +98,14 @@ docker volume ls --quiet --filter "$filter"
 
 ## Tests
 
-Put unit and component tests beside their source, API/Postgres tests under
-`tests/integration/api/`, and executable Gherkin acceptance scenarios under
+Keep tests, test-only tools, SQL fixtures, fake delivery sinks and test data under
+`tests/`. Application code must never import or load them. Exclude them from startup,
+production migrations, package artifacts and runtime images. Keep explicitly authorized
+demo and seed tooling separate from test fixtures and scoped to its approved environment.
+See the [test isolation decision](docs/decisions/pri-56-test-isolation.md).
+
+Put API/Postgres tests under `tests/integration/api/`, disposable fixtures under
+`tests/integration/fixtures/` and executable Gherkin scenarios under
 `tests/acceptance/`. Versioned scenarios describe current behavior; Linear records what
 changed and why. Run the same checks locally and in CI. The current synthetic bootstrap
 check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not prove
