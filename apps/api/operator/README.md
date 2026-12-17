@@ -57,3 +57,59 @@ entry, client rollbacks, cancellations and unavailable receipt storage cannot
 be durably recorded by this transaction. A failed receipt prevents creation.
 Independent failure capture, retention, holds and protected access remain
 outside this fixture. No pilot exposure is authorized.
+
+## Initial Administrator invitation (PRI-56)
+
+The same disposable exercise continues with the Organization UUID returned
+by `provision_synthetic()`. Run `npm run test:integration` to exercise both
+steps. This simulates the pre-activation phase only. There is no customer
+identity, Membership, session, acceptance credential, network send or
+operator MFA integration.
+
+In that database only, install `first-admin.sql` once as the same non-login
+owner. Existing operator mappings do not confer either invitation action.
+The fixture administrator grants the approved actions to the individually
+mapped login (omit any action that was not approved):
+
+```sql
+BEGIN;
+GRANT EXECUTE ON FUNCTION provisioning.first_admin(text,uuid,text,uuid) TO :"login";
+INSERT INTO provisioning.invitation_permissions (login_oid, action)
+VALUES (quote_ident(:'login')::regrole, 'issue'),
+       (quote_ident(:'login')::regrole, 'cancel');
+COMMIT;
+```
+
+Delete the corresponding permission rows to revoke individual actions.
+Removing the operator mapping also removes both permissions. Revoke EXECUTE
+when retiring the login.
+
+As that operator, use autocommit at READ COMMITTED. Set the psql variable
+`org` to the returned UUID. Save the returned `invitation_id` as `prior`
+before cancelling. Only these two exact synthetic addresses are eligible.
+
+```sql
+SELECT * FROM provisioning.first_admin('issue', :'org', 'alex.lee@firm.example', NULL);
+-- Only for an explicit replacement:
+SELECT * FROM provisioning.first_admin('cancel', :'org', NULL, :'prior');
+SELECT * FROM provisioning.first_admin('issue', :'org', 'sam.chen@firm.example', :'prior');
+```
+
+- `issued` means one new offer and one capture in the private test table.
+  `replayed` returns the same ID without another capture or lifetime extension.
+  The Organization's fixture setting defaults to 10 minutes, accepts 5–60,
+  and is read only at creation. Operators cannot set it.
+- For `delivery_failed`, repair the test sink and repeat the exact issue call.
+  `delivered` confirms capture of the existing offer. For a lost issue
+  response or statement error, retry unchanged after resolving the cause.
+- `expired` prevents delivery. Explicitly cancel and reissue even for the
+  same recipient. After `cancelled`, name that cancelled ID on the replacement.
+  Each predecessor permits one successor. Old retries cannot reopen offers.
+- On `denied`, stop. Have the fixture administrator check permissions,
+  Organization, exact address and predecessor against committed receipts,
+  including after a lost cancellation response. Never edit a recipient.
+
+The invitation and delivery receipts correlate through the invitation UUID.
+They contain no address, token or exception detail. Receipt failure aborts
+the statement. The PRI-52 limits above also apply here. Discard the disposable
+cluster to undo this exercise.
