@@ -62,7 +62,8 @@ export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, ser
       'SELECT FROM firm_access.' + table + ' WHERE organization_id = $1', [firm])).rowCount;
     for (const table of ['invitations', 'identities', 'memberships', 'sessions']) assert.equal(await count(table), 1);
     const { rows } = await db.query(`
-      SELECT e.receipt_id, m.id, s.started_at
+      SELECT e.receipt_id, m.id AS membership_id, p.id AS identity_id, s.started_at,
+        s.xmin::text AS session_version
       FROM firm_access.invitations i
       JOIN firm_access.memberships m ON m.organization_id = i.organization_id AND m.invitation_id = i.id
       JOIN firm_access.identities p ON p.organization_id = m.organization_id AND p.id = m.identity_id
@@ -81,6 +82,8 @@ export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, ser
       WHERE organization_id = $1 AND outcome = 'activated'`, [firm])).rowCount, 1);
     return rows[0];
   };
+  // Within this disposable run, a replacement or update in a later transaction
+  // changes xmin. Compare that version without selecting session material.
   const receipt = await reconcile();
   // Independent replay probes only. The caller never retries an uncertain write.
   assert.ok(await accept(token) === null);
