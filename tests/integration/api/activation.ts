@@ -3,15 +3,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
-import { activateFirstAdmin } from '../../../apps/api/private/identity.ts';
+import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
 
 export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: pg.Pool,
+  readAccount: AccountReader, issuedAt: number,
   a: { id: string; organization_id: string; work_email: string },
   b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
   const migration = await readFile(new URL('../../../apps/api/private/activation.sql', import.meta.url), 'utf8');
   const firm = b.organization_id;
   const invite = b.invitation_id;
-  const accept = (token = other, org = firm, id = invite) => activateFirstAdmin(service, org, id, token);
+  const accept = (token = other, org = firm, id = invite) => activateFirstAdmin(service, org, id, token, readAccount);
   const denied = async (...args: Parameters<typeof accept>) => assert.ok((await accept(...args)) === null);
   const rows = async (sql: string) => (await db.query(sql)).rows;
   const empty = async () => {
@@ -43,6 +44,22 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   `);
   await assert.rejects(service.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   await assert.rejects(service.query('DELETE FROM protected_audit.events'), { code: '42501' });
+  // An earlier successful observation must never authorize a later activation.
+  const invitations = await rows('SELECT * FROM firm_access.invitations ORDER BY id');
+  for (const change of [{ disabled: true }, { validAfterSeconds: issuedAt }]) {
+    let changed = false;
+    const current: AccountReader = async (key, signal) => {
+      const record = await readAccount(key, signal);
+      return changed && record ? { ...record, ...change } : record;
+    };
+    assert.ok(await verifyFirstAdmin(service, firm, invite, other, current));
+    changed = true;
+    assert.ok(await activateFirstAdmin(service, firm, invite, other, current) === null);
+    await empty();
+    assert.deepEqual(await rows('SELECT * FROM firm_access.invitations ORDER BY id'), invitations);
+  }
+  assert.ok(await activateFirstAdmin(service, firm, invite, other, async () => null) === null);
+  await empty();
   // A forwarded invitation with valid MFA in the correct tenant still requires the exact recipient.
   await denied(forwarded, a.organization_id, a.id);
   await denied(valid, a.organization_id, randomUUID());

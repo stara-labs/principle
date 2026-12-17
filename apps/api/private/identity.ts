@@ -13,8 +13,28 @@ async function signingKey({ alg, kid }: { alg: string; kid?: string }) {
   return importX509(keys[kid], 'RS256');
 }
 
+type AccountKey = { project: string; tenant: string; subject: string };
+
+// Trusted server dependency. Read the current tenant account on every call.
+export type AccountReader = (key: AccountKey, signal: AbortSignal) => Promise<null | (AccountKey & {
+  email: string; emailVerified: boolean; disabled: boolean; validAfterSeconds: number;
+})>;
+
+async function currentAccount(read: AccountReader, key: AccountKey) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const timeout = new Promise<null>(resolve => {
+      controller.signal.addEventListener('abort', () => resolve(null), { once: true });
+    });
+    return await Promise.race([read(key, controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Internal observation only. Never accept this result from a client or use it as a session.
-async function verify(db: pg.Pool, firm: string, invitation: string, token: string) {
+async function verify(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
   try {
     const { payload } = await jwtVerify(token, signingKey, {
       algorithms: ['RS256'], requiredClaims: ['iat', 'exp', 'auth_time', 'sub', 'iss', 'aud'],
@@ -30,12 +50,26 @@ async function verify(db: pg.Pool, firm: string, invitation: string, token: stri
         !('tenant' in firebase)) return null;
 
     // Read current context after the network call. No client-selected issuer or tenant.
-    const { rows } = await db.query('SELECT * FROM firm_access.initial_context($1, $2)', [firm, invitation]);
+    const initialContext = () => db.query('SELECT * FROM firm_access.initial_context($1, $2)', [firm, invitation]);
+    const { rows } = await initialContext();
     if (rows.length !== 1 || exp <= Date.now() / 1000) return null;
     const context = rows[0];
     const issuer = 'https://securetoken.google.com/' + context.project;
     if (payload.iss !== issuer || payload.aud !== context.project ||
         firebase.tenant !== context.tenant || payload.email !== context.work_email) return null;
+    const account = await currentAccount(readAccount, {
+      project: context.project, tenant: context.tenant, subject: sub,
+    });
+    // A refreshed token can have a new iat but an old authentication. Deny same-second ambiguity.
+    if (!account || account.project !== context.project || account.tenant !== context.tenant ||
+        account.subject !== sub || account.email !== context.work_email || account.emailVerified !== true ||
+        account.disabled !== false || !Number.isSafeInteger(account.validAfterSeconds) ||
+        account.validAfterSeconds <= 0 || auth_time <= account.validAfterSeconds) return null;
+
+    const { rows: fresh } = await initialContext();
+    if (fresh.length !== 1 || exp <= Date.now() / 1000 ||
+        fresh[0].approval_id !== context.approval_id || fresh[0].project !== context.project ||
+        fresh[0].tenant !== context.tenant || fresh[0].work_email !== context.work_email) return null;
     return {
       organizationId: context.organization_id, invitationId: context.invitation_id,
       issuer, tenant: context.tenant, subject: sub,
@@ -47,16 +81,16 @@ async function verify(db: pg.Pool, firm: string, invitation: string, token: stri
   }
 }
 
-export async function verifyFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string) {
-  const verified = await verify(db, firm, invitation, token);
+export async function verifyFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
+  const verified = await verify(db, firm, invitation, token, readAccount);
   if (!verified) return null;
   const { organizationId, invitationId, issuer, tenant, subject } = verified;
   return { organizationId, invitationId, issuer, tenant, subject };
 }
 
 // Trusted server only. A fresh pool statement commits before the handle leaves this call.
-export async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string) {
-  const verified = await verify(db, firm, invitation, token);
+export async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
+  const verified = await verify(db, firm, invitation, token, readAccount);
   if (!verified) return null;
   try {
     const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
