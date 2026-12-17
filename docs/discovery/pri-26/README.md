@@ -15,7 +15,9 @@ Limit real information to ordinary business contact details needed for onboardin
 Exclude client accounts and client, engagement, document, evidence, communication
 and tax workflows. Keep live client information and tax records out of every
 channel, including screenshots and support attachments. Even one real client
-case needs separate legal, security and release approval before collection.
+case requires separate legal, security, Product, Technical and release
+authorization before collection or use. See the
+[Product–Engineering Contract, §2](https://linear.app/principle-tax/document/010-product-engineering-contract-5edbf96b0b6d).
 
 | Decision | Accountable human and evidence |
 | --- | --- |
@@ -78,9 +80,12 @@ the boundary. Escalate missed targets through the agreed incident route.
    revision. A deployment marker alone cannot identify a safe rollback target.
 3. Verify the [staging edge](../../decisions/pri-77-staging-edge-closeout.md),
    anonymous redirect, readiness, authenticated smoke on the serving URL and
-   human sign-in. Repeat affected gates and negative probes. Require verified
-   firm authority and a second independent human approver for unfreeze. Require
-   fresh authentication, check old sessions stay denied and verify case history
+   human sign-in. Repeat affected gates and negative probes. Before unfreezing a firm
+   or granting or restoring administrator access through exceptional recovery,
+   verify firm authority and record independent second approval from a different
+   authorized Principle operator who did not initiate the action. If either
+   check is missing, keep the freeze or recovery hold in place. Require fresh
+   authentication, check old sessions stay denied and verify case history
    remains available. Record renewed authorization before resuming exposure.
 
 ## Record once in PRI-42
