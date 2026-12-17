@@ -7,7 +7,7 @@ import { SignJWT } from 'jose';
 import pg from 'pg';
 import { checkRequestGuard } from './request-guard.ts';
 import { checkActivation } from './activation.ts';
-import { verifyFirstAdmin } from '../../../apps/api/private/identity.ts';
+import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
 
 type Invitation = { id: string; organization_id: string; work_email: string };
 
@@ -23,7 +23,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
   const now = Math.floor(Date.now() / 1000);
   const claims = {
     iss: issuer, aud: project, sub: 'same-subject', email: a.work_email, email_verified: true,
-    auth_time: now - 1, iat: now, exp: now + 600, firebase,
+    auth_time: now - 10, iat: now, exp: now + 600, firebase,
   };
   // Generate both in memory. Only the certificate reaches the transport mock.
   const pem = execFileSync('openssl', [
@@ -33,8 +33,14 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
   const cert = pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
   const sign = (changes = {}, kid = 'fixture', key = privateKey) =>
     new SignJWT({ ...claims, ...changes }).setProtectedHeader({ alg: 'RS256', kid }).sign(key);
+  const account = {
+    project, tenant: firebase.tenant, subject: claims.sub, email: a.work_email,
+    emailVerified: true, disabled: false, validAfterSeconds: now - 60,
+  };
+  const readAccount: AccountReader = async ({ tenant }) =>
+    tenant === 'tenant-b' ? { ...account, tenant: 'tenant-b' } : account;
   const verify = (token: string, firm = a.organization_id, invite = a.id) =>
-    verifyFirstAdmin(reader, firm, invite, token);
+    verifyFirstAdmin(reader, firm, invite, token, readAccount);
   const valid = await sign();
   let sessions: Awaited<ReturnType<typeof checkActivation>>;
   const keys = mock.method(globalThis, 'fetch', async (endpoint: string) => {
@@ -70,7 +76,31 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     const expected = { organizationId: a.organization_id, invitationId: a.id,
       issuer, tenant: firebase.tenant, subject: claims.sub };
     assert.deepEqual(await verify(valid), expected);
-    assert.deepEqual(await verify(valid), expected);
+    const observe = (read: AccountReader) => verifyFirstAdmin(reader, a.organization_id, a.id, valid, read);
+    for (const changes of [
+      { disabled: true }, { disabled: undefined }, { validAfterSeconds: now - 5 },
+      { validAfterSeconds: claims.auth_time }, { validAfterSeconds: NaN }, { validAfterSeconds: -1 },
+      { tenant: 'tenant-b' }, { project: 'other-project' }, { subject: 'another-subject' },
+      { email: 'changed@work.example' }, { emailVerified: false },
+    ]) assert.equal(await observe(async () => ({ ...account, ...changes })), null);
+    assert.equal(await observe(async () => null), null);
+    assert.equal(await observe(async () => { throw new Error('unavailable'); }), null);
+    let aborted = false;
+    assert.equal(await observe((_key, signal) => new Promise(() => {
+      signal.addEventListener('abort', () => { aborted = true; });
+    })), null);
+    assert.ok(aborted);
+    let lookup;
+    assert.deepEqual(await observe(async key => {
+      lookup = key;
+      return account;
+    }), expected);
+    assert.deepEqual(lookup, { project, tenant: firebase.tenant, subject: claims.sub });
+    assert.equal(await observe(async () => {
+      await db.query('UPDATE firm_access.invitations SET cancelled_at = now() WHERE id = $1', [a.id]);
+      return account;
+    }), null);
+    await db.query('UPDATE firm_access.invitations SET cancelled_at = NULL WHERE id = $1', [a.id]);
     assert.equal(await verify(valid, b.organization_id, b.invitation_id), null);
     assert.equal(await verify(valid, b.organization_id), null);
     assert.equal(await verify(valid, a.organization_id, randomUUID()), null);
@@ -110,7 +140,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
       WHERE id = $1`, [a.id]);
     const forwarded = await sign({ email: 'different@work.example', sub: 'different-recipient' });
-    sessions = await checkActivation(db, operator, reader, a, b, valid, other, forwarded,
+    sessions = await checkActivation(db, operator, reader, readAccount, now, a, b, valid, other, forwarded,
       await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();

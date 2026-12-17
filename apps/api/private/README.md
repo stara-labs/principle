@@ -144,7 +144,7 @@ other stores. Full producer and independent qualification gates remain open.
 
 [verifyFirstAdmin](identity.ts) is a private server call. It takes a database
 pool, Organization and invitation IDs, and a Google Cloud Identity Platform ID
-token. It returns null on failure or a transient firm and invitation reference
+token, and a trusted server account reader. It returns null on failure or a transient firm and invitation reference
 with issuer, tenant and subject. Never log the input or expose the result as
 a credential. Never resolve a person by email or subject alone.
 
@@ -156,12 +156,30 @@ alias, case or domain rewriting, against the current invitation and approval.
 Each Organization has one trusted project and tenant pair. Never reassign a
 pair or accept mappings from a caller.
 
+Both entry points require an uncached account lookup on each attempt. Only
+the trusted server supplies the reader. After validating the token and the
+invitation, pass the configured project, tenant and signed subject to a
+tenant-scoped provider client. Require the same account key and exact verified
+email in the result, explicit enabled standing and a positive revocation cutoff
+in whole Unix seconds. Use the provider's tokens-valid-after time. Reject
+missing or malformed data during conversion. Compare the original authentication
+time, never the refresh or issuance time. Require a fresh sign-in when both
+times fall in the same second because the order is ambiguous.
+
+Honor the three-second abort signal and stop upstream work on cancellation.
+Timeout, error, missing account and denial all return null. Recheck invitation
+context and token expiry after the lookup. The provider read cannot lock the
+remote account through SQL commit or revoke existing sessions. Before enabling
+this path, qualify provider propagation and the race between lookup and commit
+under PRI-66, including revocation during activation and subsequent access.
+
 Install [identity.sql](identity.sql) only after firm-access.sql in the disposable
 suite. It grants nothing by default. Verification alone needs schema usage and execute
 on initial_context only. That function can reveal the invited address, so
 restrict it to the trusted service. The integration test requires OpenSSL,
 creates a temporary signing key in memory and substitutes the certificate
-response. Run `npm run test:integration` with Node 24 and local Docker.
+response. A synthetic reader supplies account state. No live adapter is installed.
+Run `npm run test:integration` with Node 24 and local Docker.
 
 No HTTP route, login, tenant setup, startup migration or image change enables
 this path. The private verifier's jose dependency is development-only.
@@ -181,7 +199,7 @@ loads [activation.sql](activation.sql) as the access owner after identity.sql an
 and activation.sql. These are pending definitions for a fresh database. There is
 no upgrade or runtime grant. Review installation order and privileges before use.
 
-Call `activateFirstAdmin(pool, organizationId, invitationId, idToken)` on the
+Call `activateFirstAdmin(pool, organizationId, invitationId, idToken, readAccount)` on the
 trusted server with a dedicated autocommit pool. The server verifies the token
 itself. Only this service may assert verified claims to the database. Grant it
 schema usage and execution of initial_context and activate only. Keep SQL
