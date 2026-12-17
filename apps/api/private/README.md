@@ -1,0 +1,57 @@
+# Initial firm provisioning (PRI-36)
+
+**Disabled in every environment.** This pending PostgreSQL migration is outside
+the image's copy paths, startup, seed, release migrations and HTTP server.
+Only the [integration suite](../../../tests/integration/api/firm-access.ts)
+installs it, as a dedicated non-login owner on disposable PostgreSQL 17.
+The separate [test exercises](../../../docs/decisions/pri-56-test-isolation.md)
+are never application dependencies. Run `npm run test:integration` from the root.
+
+## Persistence contract
+
+The only application Organization store is `firm_access.organizations`.
+A trusted onboarding authority must assign a stable partner UUID and independently
+verify the named administrator and exact work address. The address check is
+a conservative format filter, never evidence of identity or firm affiliation.
+Only that authority may register approvals or retire them. Keep their IDs,
+partner, predecessor, name and address immutable. There is no user-supplied
+address, role, operator identity or domain authorization in the command.
+
+Under READ COMMITTED, `firm_access.provision(approval_id)` uses the individual
+session login and an active operator mapping. It locks the approval then the
+Organization and persists the Organization, initial administrator invitation
+and restricted receipt together. The receipt links to the specific approval
+and records the onboarding reason, operator identity, outcome and configured
+lifetime. An invitation is a pending record only. No credentials, delivery,
+Membership, session, firm data access or emergency powers are created.
+
+- After a lost response, retry the same approval. A current invitation returns
+  the same IDs and original expiry. A failure rolls back all mutations. Correct
+  the underlying fault and retry unchanged. Receipt errors abort the statement.
+- Denials disclose no IDs. Check operator authorization and approval state.
+  Never use provisioning to restore access. Before activation is introduced,
+  require a terminal bootstrap guard under the same Organization lock.
+- For expiry or an address change, the onboarding authority must reverify the
+  intended recipient, retire the approval and create a fresh one naming the
+  current invitation ID as predecessor. Retirement alone does not cancel it.
+  Successful replacement cancels the predecessor and inserts a new row
+  atomically. A stale approval cannot revive or replace a newer invitation.
+
+## Gates before enablement
+
+1. Establish MFA-backed individual Principle work identities and lifecycle
+   controls for the named primary and backup under [PRI-28](https://linear.app/principle-tax/issue/PRI-28).
+   Require explicit provisioning permission under [PRI-30](https://linear.app/principle-tax/issue/PRI-30).
+   No shared connection identity, recycled role, generic staging IAP group,
+   direct operator SQL shell or public endpoint. Bind the authenticated subject
+   to the individual database session, grant only schema usage and command
+   execution, and revoke mappings before retiring accounts.
+2. Review a separate approval administration path and release migration,
+   owner privileges, database defaults and recovery. Install no grants by
+   default. For rollback disable invocation and retain evidence and IDs.
+3. Integrate [PRI-52](https://linear.app/principle-tax/issue/PRI-52) protected
+   audit storage. Local receipts share the transaction and owner. They cannot
+   attest to rejected connections, pre-entry errors, aborts or owner tampering.
+   Independently retain attempts and restrict historical verified email for
+   two years per [PRI-22](https://linear.app/principle-tax/issue/PRI-22#comment-d9f8a90b-659f-4df4-ae7d-93d3ec155615).
+   Qualify the full private path and obtain independent review before use.

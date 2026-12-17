@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+
+const command = 'SELECT * FROM firm_access.provision($1)';
+const denied = { outcome: 'denied', organization_id: null, invitation_id: null };
+
+export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
+  const sql = await readFile(new URL('../../../apps/api/private/firm-access.sql', import.meta.url), 'utf8');
+  const url = new URL(connectionString);
+  url.username = 'individual_operator';
+  url.password = randomUUID();
+  const operator = new pg.Pool({ connectionString: url.href });
+  const actor = randomUUID();
+  const partner = randomUUID();
+  const approval = randomUUID();
+  const issue = async (key = approval) => (await operator.query(command, [key])).rows[0];
+  const rows = async (table: string) => (await db.query('SELECT * FROM firm_access.' + table)).rows;
+  const recipient = 'Case+one@work.example';
+  try {
+    await db.query(`
+      CREATE ROLE access_owner NOLOGIN;
+      GRANT CREATE ON DATABASE principle_integration TO access_owner;
+      CREATE ROLE individual_operator LOGIN PASSWORD '${url.password}';
+      SET ROLE access_owner;
+      ${sql}
+      RESET ROLE;
+    `);
+    await assert.rejects(issue(), { code: '42501' });
+    await db.query(`
+      GRANT USAGE ON SCHEMA firm_access TO individual_operator;
+      GRANT EXECUTE ON FUNCTION firm_access.provision(uuid) TO individual_operator;
+    `);
+    const approve = (id: string, email: string, previous: string | null = null) =>
+      db.query(`INSERT INTO firm_access.approvals
+        (id, partner_id, administrator_name, work_email, replaces)
+        VALUES ($1, $2, 'Example Person', $3, $4)`, [id, partner, email, previous]);
+    await assert.rejects(approve(approval, 'first@work.example\nsecond@work.example'), { code: '23514' });
+    await approve(approval, recipient);
+    assert.deepEqual(await issue(), denied);
+    const grants = async () => (await db.query(`
+      SELECT roleid, member FROM pg_auth_members WHERE member = 'individual_operator'::regrole
+    `)).rows;
+    assert.deepEqual(await grants(), []);
+    await db.query(`INSERT INTO firm_access.operators VALUES ('individual_operator'::regrole,
+      'individual_operator', $1, 'Operator One', 'operator@principle.example')`, [actor]);
+    assert.deepEqual(await issue(randomUUID()), denied);
+    for (const table of ['approvals', 'organizations', 'invitations', 'operators', 'events']) {
+      await assert.rejects(operator.query('SELECT * FROM firm_access.' + table), { code: '42501' });
+      await assert.rejects(operator.query('INSERT INTO firm_access.' + table + ' DEFAULT VALUES'), { code: '42501' });
+      await assert.rejects(operator.query('DELETE FROM firm_access.' + table), { code: '42501' });
+    }
+    await db.query('ALTER TABLE firm_access.invitations ADD CONSTRAINT fault CHECK (false)');
+    assert.deepEqual(await issue(), { ...denied, outcome: 'failed' });
+    assert.equal((await rows('organizations')).length, 0);
+    await db.query('ALTER TABLE firm_access.invitations DROP CONSTRAINT fault');
+    await db.query("ALTER TABLE firm_access.events ADD CONSTRAINT fault CHECK (outcome <> 'created')");
+    await assert.rejects(issue(), { code: '23514' });
+    assert.equal((await rows('organizations')).length, 0);
+    assert.equal((await rows('invitations')).length, 0);
+    await db.query('ALTER TABLE firm_access.events DROP CONSTRAINT fault');
+
+    const results = await Promise.all(Array.from({ length: 8 }, () => issue()));
+    const created = results.find(result => result.outcome === 'created');
+    assert.ok(created?.organization_id && created.invitation_id);
+    assert.equal(results.filter(result => result.outcome === 'replayed').length, 7);
+    for (const result of results) {
+      assert.deepEqual(result, { ...created, outcome: result.outcome });
+    }
+    assert.equal((await rows('organizations')).length, 1);
+    const [invite] = await rows('invitations');
+    assert.equal(invite.work_email, recipient);
+    assert.equal(invite.administrator_name, 'Example Person');
+    assert.equal(invite.expires_at - invite.issued_at, 600_000);
+    assert.equal(invite.id, created.invitation_id);
+    assert.equal(invite.organization_id, created.organization_id);
+    assert.equal(invite.cancelled_at, null);
+    const events = await rows('events');
+    assert.equal(events.length, 11);
+    assert.equal(events.filter(event => event.outcome === 'denied').length, 2);
+    assert.equal(events.filter(event => event.outcome === 'failed').length, 1);
+    assert.equal(JSON.stringify(events).includes(recipient), false);
+    const receipt = events.find(event => event.outcome === 'created');
+    assert.equal(receipt.actor_id, actor);
+    assert.equal(receipt.operator_email, 'operator@principle.example');
+    assert.equal(receipt.invitation_id, invite.id);
+    assert.equal(receipt.lifetime_minutes, 10);
+
+    await db.query("UPDATE firm_access.invitations SET issued_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes'");
+    assert.deepEqual(await issue(), denied);
+    const next = randomUUID();
+    await db.query('UPDATE firm_access.approvals SET retired = true');
+    const stale = randomUUID();
+    await approve(stale, 'other@work.example', randomUUID());
+    assert.deepEqual(await issue(stale), denied);
+    await db.query('UPDATE firm_access.approvals SET retired = true');
+    await db.query('UPDATE firm_access.organizations SET invitation_minutes = 5');
+    await approve(next, 'other@work.example', invite.id);
+    assert.deepEqual(await issue(), denied);
+    await db.query("ALTER TABLE firm_access.events ADD CONSTRAINT fault CHECK (outcome <> 'replaced')");
+    await assert.rejects(issue(next), { code: '23514' });
+    assert.equal((await rows('invitations'))[0].cancelled_at, null);
+    await db.query('ALTER TABLE firm_access.events DROP CONSTRAINT fault');
+    const replacement = await issue(next);
+    assert.equal(replacement.outcome, 'replaced');
+    assert.equal(replacement.organization_id, created.organization_id);
+    const invitations = await rows('invitations');
+    assert.equal(invitations.length, 2);
+    const original = invitations.find(row => row.id === invite.id);
+    assert.ok(original.cancelled_at);
+    assert.equal(original.work_email, recipient);
+    const active = invitations.find(row => !row.cancelled_at);
+    assert.equal(active.work_email, 'other@work.example');
+    assert.equal(active.expires_at - active.issued_at, 300_000);
+    const replaced = (await rows('events')).find(event => event.outcome === 'replaced');
+    assert.equal(replaced.cancelled_invitation_id, invite.id);
+    assert.equal(replaced.invitation_id, active.id);
+    assert.deepEqual(await grants(), []);
+    assert.deepEqual((await db.query(`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'firm_access' ORDER BY tablename
+    `)).rows.map(row => row.tablename), ['approvals', 'events', 'invitations', 'operators', 'organizations']);
+    assert.deepEqual(await issue(next), { ...replacement, outcome: 'replayed' });
+    await db.query('DELETE FROM firm_access.operators');
+    assert.deepEqual(await issue(next), denied);
+  } finally {
+    await operator.end();
+  }
+}
