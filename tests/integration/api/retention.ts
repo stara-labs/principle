@@ -96,17 +96,31 @@ export async function checkRetention(db: pg.Pool) {
     await remaining([core, detail, old, foreign], [core, detail, old, foreign]);
     await query('ALTER TABLE protected_audit.purges DROP CONSTRAINT fault');
 
-    // One simple-query message shares statement_timestamp across the fixture
-    // and invocation. Place rows exactly at and 1 microsecond inside each limit.
+    // Calendar subtraction is not the inverse of a forward anniversary.
+    await query("SET TIME ZONE 'UTC'");
+    const anniversary = await query(`
+      SELECT occurred_at + interval '2 years' <= cutoff AS due
+      FROM (VALUES
+        (1, timestamptz '2024-02-29 12:00Z', timestamptz '2026-02-28 11:59:59.999999Z'),
+        (2, timestamptz '2024-02-29 12:00Z', timestamptz '2026-02-28 12:00Z'),
+        (3, timestamptz '2026-02-28 12:00:00.000001Z', timestamptz '2028-02-29 12:00Z'),
+        (4, timestamptz '2026-03-01 00:00Z', timestamptz '2028-02-29 12:00Z')
+      ) cases(n, occurred_at, cutoff) ORDER BY n
+    `);
+    assert.deepEqual(anniversary.rows.map(row => row.due), [false, true, true, false]);
+
+    // Share statement time with the real purge. Check the forward deadline
+    // before using a one-microsecond offset across a leap-day discontinuity.
     const recent = randomUUID();
     await query(`
-      SET TIME ZONE 'UTC';
       INSERT INTO protected_audit.events
         (receipt_id, occurred_at, organization_id, invitation_id, actor_id, verified_email, outcome)
         SELECT id::uuid, statement_timestamp() - age, '${firm}', gen_random_uuid(),
           gen_random_uuid(), 'historic@work.example', 'created'
         FROM (VALUES ('${old}', interval '2 years'),
-          ('${young}', interval '2 years -1 microsecond'),
+          ('${young}', CASE WHEN statement_timestamp() - interval '2 years -1 microsecond'
+              + interval '2 years' > statement_timestamp()
+            THEN interval '2 years -1 microsecond' ELSE interval '2 years -2 days' END),
           ('${exact}', interval '90 days'), ('${recent}', interval '90 days -1 microsecond')) seed(id, age)
         ON CONFLICT (receipt_id) DO UPDATE SET occurred_at = excluded.occurred_at;
       INSERT INTO protected_audit.diagnostics (receipt_id, elapsed_ms) VALUES ('${exact}', 1), ('${recent}', 2);
@@ -120,6 +134,15 @@ export async function checkRetention(db: pg.Pool) {
       [{ actor_id: actor, core_deleted: '2', supplementary_deleted: '3' }]);
     await as('releaser', hold(core, 'core', 'release', second));
     await as('releaser', hold(detail, 'supplementary', 'release'));
+    // Advance the two remaining boundary samples by four UTC days explicitly.
+    // Leave held evidence untouched so release still tests original age.
+    await query(`
+      SET TIME ZONE 'UTC';
+      UPDATE protected_audit.events SET occurred_at = occurred_at - interval '4 days'
+        WHERE receipt_id IN ('${young}', '${recent}');
+      UPDATE protected_audit.diagnostics SET occurred_at = occurred_at - interval '4 days'
+        WHERE receipt_id = '${recent}';
+    `);
     await as('keeper', purge());
     await remaining([foreign, exact, recent], [foreign]);
     await denied('keeper', hold(core, 'core'));
