@@ -1,0 +1,56 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import EntryFailure from '../../../apps/web/private/EntryFailure';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+function renderFailure(reason: string) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const root = createRoot(mount);
+  const start = vi.fn();
+  const show = (value: string) => act(() => {
+    root.render(<EntryFailure reason={value} startSignIn={start} />);
+  });
+  show(reason);
+  return { mount, start, show, close: () => act(() => root.unmount()) };
+}
+
+it.each([
+  ['enrollment', 'authenticator'],
+  ['provider', 'try again'],
+  ['session', 'session ended'],
+  ['unverified', 'verify access'],
+])('offers a fresh sign-in and support after %s failure', (reason, copy) => {
+  const { mount, start, close } = renderFailure(reason);
+  expect(mount.textContent?.toLowerCase()).toContain(copy);
+  expect(mount.textContent).toContain('support');
+  expect(document.activeElement).toBe(mount.querySelector('h1'));
+  expect(start).not.toHaveBeenCalled();
+  const button = mount.querySelector('button')!;
+  expect(button.textContent).toBe('Back to sign-in');
+  expect(button.type).toBe('button');
+  act(() => button.click());
+  expect(start.mock.calls).toEqual([[]]);
+  close();
+});
+
+it('keeps unknown and sensitive failures indistinguishable and never reflects the reason', () => {
+  const { mount, show, start, close } = renderFailure('unverified');
+  const neutral = mount.textContent;
+  for (const reason of ['suspended', 'removed', 'frozen', 'wrong-firm', 'person@example.invalid', 'https://example.invalid']) {
+    mount.querySelector('button')!.focus();
+    show(reason);
+    expect(document.activeElement).toBe(mount.querySelector('h1'));
+    expect(mount.textContent).toBe(neutral);
+    expect(mount.innerHTML).not.toContain(reason);
+    expect(mount.querySelector('a, form, input')).toBeNull();
+  }
+  expect(start).not.toHaveBeenCalled();
+  close();
+});

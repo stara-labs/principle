@@ -1,0 +1,32 @@
+import React, { useEffect, useRef } from 'react';
+import '@fontsource-variable/inter';
+import styles from './EntryFailure.module.css';
+
+function message(reason: string) {
+  switch (reason) {
+    case 'enrollment':
+      return ['Authenticator setup didn’t finish', 'Sign in again to restart setup with your authenticator app.'];
+    case 'provider':
+      return ['Sign-in is temporarily unavailable', 'Wait a moment, then try again.'];
+    case 'session':
+      return ['Your session ended', 'Sign in again to continue.'];
+    default:
+      return ['We couldn’t verify access', 'Sign in again with the work email you were invited to use.'];
+  }
+}
+
+// Only render after access has been denied. The host owns session disposal and fresh sign-in.
+export default function EntryFailure({ reason, startSignIn }: { reason: string; startSignIn: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [title, instruction] = message(reason);
+  useEffect(() => { heading.current?.focus(); }, [reason]);
+
+  return (
+    <main className={styles.entry}>
+      <h1 tabIndex={-1} ref={heading}>{title}</h1>
+      <p>{instruction}</p>
+      <button type="button" onClick={() => startSignIn()}>Back to sign-in</button>
+      <p>If you still need help, ask your onboarding contact or firm support. Never share a sign-in code.</p>
+    </main>
+  );
+}
