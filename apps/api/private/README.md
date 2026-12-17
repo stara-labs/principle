@@ -29,8 +29,8 @@ Membership, session, firm data access or emergency powers are created.
   the same IDs and original expiry. A failure rolls back all mutations. Correct
   the underlying fault and retry unchanged. Receipt errors abort the statement.
 - Denials disclose no IDs. Check operator authorization and approval state.
-  Never use provisioning to restore access. Before activation is introduced,
-  require a terminal bootstrap guard under the same Organization lock.
+  Never use provisioning to restore access. A consumed invitation blocks
+  replay and replacement under the Organization lock.
 - For expiry or an address change, the onboarding authority must reverify the
   intended recipient, retire the approval and create a fresh one naming the
   current invitation ID as predecessor. Retirement alone does not cancel it.
@@ -157,7 +157,7 @@ Each Organization has one trusted project and tenant pair. Never reassign a
 pair or accept mappings from a caller.
 
 Install [identity.sql](identity.sql) only after firm-access.sql in the disposable
-suite. It grants nothing by default. The verifier needs schema usage and execute
+suite. It grants nothing by default. Verification alone needs schema usage and execute
 on initial_context only. That function can reveal the invited address, so
 restrict it to the trusted service. The integration test requires OpenSSL,
 creates a temporary signing key in memory and substitutes the certificate
@@ -172,3 +172,44 @@ retain mappings on rollback. [PRI-58](https://linear.app/principle-tax/issue/PRI
 must independently recheck current state under lock before consumption,
 membership activation and session creation. This read cannot reserve an
 invitation or establish continuing authorization.
+
+## Initial Administrator activation (PRI-58)
+
+Disabled everywhere. Only the [disposable exercise](../../../tests/integration/api/activation.ts)
+loads [activation.sql](activation.sql) as the access owner after identity.sql and
+[activation-audit.sql](activation-audit.sql) as the protected owner after audit.sql
+and activation.sql. These are pending definitions for a fresh database. There is
+no upgrade or runtime grant. Review installation order and privileges before use.
+
+Call `activateFirstAdmin(pool, organizationId, invitationId, idToken)` on the
+trusted server with a dedicated autocommit pool. The server verifies the token
+itself. Only this service may assert verified claims to the database. Grant it
+schema usage and execution of initial_context and activate only. Keep SQL
+parameters, tokens, results and errors out of logs. Never accept an identity
+object from the client.
+
+Under READ COMMITTED one statement locks the approval, active Organization,
+invitation, tenant mapping and any existing scoped Identity. It checks time
+after locking. The exact issuer, tenant, subject and verified work address must
+agree. A conflicting binding fails closed. Provisioned firms start active.
+The Membership table currently allows only the initial Administrator per
+Organization. Preserve that uniqueness for the initial invitation when adding
+staff later. Consumption is terminal even if access changes.
+
+The winner gets Organization and Membership IDs and a fresh opaque session
+token after commit. Only its SHA-256 digest is stored, with initial one-hour
+idle and eight-hour hard deadlines. A restricted event attributes acceptance,
+activation and session creation to the Membership ID and snapshots role and
+verified email. The audit owner only reads the necessary columns. The access
+owner needs schema usage and execution of record_activation. A missing or
+failing writer aborts activation. Existing retention and hold rules apply.
+
+For PRI-59, null means no session to present, including replay, service failure
+or an uncertain commit. Keep the response neutral. Never infer membership,
+reuse a previous session or treat a lost response as permission to reissue.
+Require a separate verified sign-in or support path. PRI-61 must check current
+access on each protected request. PRI-51 owns expiry enforcement and warnings.
+Before enablement qualify those controls, transport, revocation, recovery,
+provider checks and independent failed-attempt evidence. The transaction
+cannot attest to pre-entry failures or its own rollback. Disable invocation
+and preserve consumed invitations and evidence on rollback.

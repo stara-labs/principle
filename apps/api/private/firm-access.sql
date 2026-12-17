@@ -29,6 +29,7 @@ CREATE UNIQUE INDEX current_approval ON firm_access.approvals (partner_id) WHERE
 CREATE TABLE firm_access.organizations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   partner_id uuid NOT NULL UNIQUE,
+  active boolean NOT NULL DEFAULT true,
   invitation_minutes integer NOT NULL DEFAULT 10 CHECK (invitation_minutes BETWEEN 5 AND 60)
 );
 
@@ -40,7 +41,10 @@ CREATE TABLE firm_access.invitations (
   work_email text COLLATE "C" NOT NULL,
   issued_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL CHECK (expires_at > issued_at),
-  cancelled_at timestamptz
+  cancelled_at timestamptz,
+  consumed_at timestamptz,
+  CHECK (consumed_at IS NULL OR (cancelled_at IS NULL AND consumed_at >= issued_at AND consumed_at < expires_at)),
+  UNIQUE (organization_id, id)
 );
 CREATE UNIQUE INDEX current_initial_invitation ON firm_access.invitations (organization_id)
   WHERE cancelled_at IS NULL;
@@ -94,7 +98,10 @@ BEGIN
         SELECT * INTO previous FROM firm_access.invitations i
           WHERE i.organization_id = firm.id AND i.cancelled_at IS NULL FOR UPDATE;
         issued := clock_timestamp();
-        IF previous.approval_id = request_id THEN
+        -- Consumption is terminal, including after suspension or a fresh approval.
+        IF NOT firm.active OR previous.consumed_at IS NOT NULL THEN
+          outcome := 'denied';
+        ELSIF previous.approval_id = request_id THEN
           IF previous.expires_at > issued AND previous.work_email = approved.work_email
              AND previous.administrator_name = approved.administrator_name THEN
             outcome := 'replayed';
