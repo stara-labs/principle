@@ -94,3 +94,19 @@ it('gives invitation recipients a safe next step without using the link or repor
     window.history.replaceState(null, '', previous);
   }
 });
+
+it('describes both invitation paths before sign-in and removes the contact on a new failure', () => {
+  const { mount, show, close } = renderFailure('provider');
+  show('invitation');
+  const heading = mount.querySelector('h1')!;
+  const [staff, contact] = mount.querySelectorAll('p');
+  expect(document.activeElement).toBe(heading);
+  expect(heading.getAttribute('aria-describedby')).toBe(`${staff.id} ${contact.id}`);
+  expect(staff.nextElementSibling).toBe(contact);
+  expect(contact.nextElementSibling).toBe(mount.querySelector('button'));
+  show('session');
+  expect(document.activeElement).toBe(mount.querySelector('h1'));
+  expect(mount.querySelector('h1')!.getAttribute('aria-describedby')).toBe(mount.querySelector('p')!.id);
+  expect(mount.textContent).not.toContain('Principle onboarding contact');
+  close();
+});

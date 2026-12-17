@@ -15,7 +15,8 @@ try {
       await page.waitForSelector('h1:focus', { timeout: 10000 });
       await page.evaluate(() => document.fonts.ready);
       const metrics = await page.evaluate(() => {
-        const [title, instruction, action] = document.querySelectorAll('h1, p, button');
+        const [title, instruction] = document.querySelectorAll('h1, p');
+        const action = document.querySelector('button');
         const type = element => {
           const style = getComputedStyle(element);
           return [style.fontSize, style.lineHeight, style.fontWeight];
@@ -33,13 +34,18 @@ try {
         action: ['12px', '16px', '500'], gap: 3, muted: true, height: 28, padding: '10px',
       });
       const instruction = await page.locator('p').first().innerText();
+      let description = instruction;
       if (reason === 'invitation') {
         assert.match(instruction, /ask your firm administrator for a new invitation/);
+        const contact = await page.locator('p').nth(1).innerText();
+        assert.match(contact, /Principle onboarding contact/);
+        assert.equal(await page.locator('main > h1 + p + p + button').count(), 1);
+        description += ' ' + contact;
         assert.equal(await page.locator('a, form, input').count(), 0);
       }
       const cdp = await page.context().newCDPSession(page);
       const { nodes } = await cdp.send('Accessibility.getFullAXTree');
-      assert.equal(nodes.find(node => node.role.value === 'heading')?.description?.value, instruction);
+      assert.equal(nodes.find(node => node.role.value === 'heading')?.description?.value, description);
       await cdp.detach();
       await page.addScriptTag({ content: axe.source });
       const violations = await page.evaluate(async () => (await window.axe.run()).violations.map(v => v.id));
