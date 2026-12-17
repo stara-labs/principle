@@ -66,3 +66,31 @@ it('focuses the new failure with its current instruction even when the heading a
     .toBe('Sign in again to continue.');
   close();
 });
+
+it('gives invitation recipients a safe next step without using the link or reporting diagnostics', () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  const diagnostic = vi.fn();
+  const spies = (['log', 'warn', 'error', 'info', 'debug'] as const)
+    .map(level => vi.spyOn(console, level).mockImplementation(diagnostic));
+  const previous = window.location.href;
+  try {
+    window.history.replaceState(null, '', '/?invite=private-fixture#person@example.invalid');
+    const { mount, start, close } = renderFailure('invitation');
+    expect(mount.querySelector('h1')?.textContent).toBe('This invitation can’t be used');
+    expect(mount.querySelector('p')?.textContent).toContain('ask your firm administrator for a new invitation');
+    expect(mount.textContent).toContain('Principle onboarding contact');
+    expect(mount.textContent).toContain('Don’t forward');
+    expect(mount.innerHTML).not.toMatch(/private-fixture|person@example|expired|cancelled|canceled|already used|mismatch/i);
+    expect(mount.querySelector('a, form, input')).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+    act(() => mount.querySelector('button')!.click());
+    expect(start.mock.calls).toEqual([[]]);
+    expect(request).not.toHaveBeenCalled();
+    expect(diagnostic).not.toHaveBeenCalled();
+    close();
+  } finally {
+    spies.forEach(spy => spy.mockRestore());
+    window.history.replaceState(null, '', previous);
+  }
+});

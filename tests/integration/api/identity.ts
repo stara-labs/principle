@@ -107,7 +107,8 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query('UPDATE firm_access.approvals SET retired = false WHERE id = $1', [approval]);
     await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
       WHERE id = $1`, [a.id]);
-    await checkActivation(db, operator, reader, a, b, valid, other,
+    const forwarded = await sign({ email: 'different@work.example', sub: 'different-recipient' });
+    await checkActivation(db, operator, reader, a, b, valid, other, forwarded,
       await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();

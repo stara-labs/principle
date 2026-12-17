@@ -4,6 +4,9 @@ import styles from './EntryFailure.module.css';
 
 function message(reason: string) {
   switch (reason) {
+    case 'invitation':
+      return ['This invitation can’t be used',
+        'If this was meant for you, ask your firm administrator for a new invitation.'];
     case 'enrollment':
       return ['Authenticator setup didn’t finish', 'Sign in again to restart setup with your authenticator app.'];
     case 'provider':
@@ -27,7 +30,11 @@ export default function EntryFailure({ reason, startSignIn }: { reason: string; 
       <h1 key={title} tabIndex={-1} ref={heading} aria-describedby={instructionId}>{title}</h1>
       <p id={instructionId}>{instruction}</p>
       <button type="button" onClick={() => startSignIn()}>Back to sign-in</button>
-      <p>If you still need help, ask your onboarding contact or firm support. Never share a sign-in code.</p>
+      {reason === 'invitation' ? (
+        <p>If you’re setting up your firm, ask your Principle onboarding contact for help. Don’t forward the link or share a sign-in code.</p>
+      ) : (
+        <p>If you still need help, ask your onboarding contact or firm support. Never share a sign-in code.</p>
+      )}
     </main>
   );
 }
