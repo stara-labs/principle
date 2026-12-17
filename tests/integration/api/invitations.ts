@@ -10,7 +10,7 @@ const sam = 'sam.chen@firm.example';
 const denied = { outcome: 'denied', invitation_id: null };
 
 export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: string, password: string) {
-  const sql = await readFile(new URL('../../../apps/api/operator/first-admin.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../fixtures/operator/first-admin.sql', import.meta.url), 'utf8');
   await owner.query(`SET ROLE fixture_owner; ${sql} RESET ROLE;`);
   const issue = async (email: string | null = alex, previous: string | null = null, target = org) =>
     (await operator.query(command, ['issue', target, email, previous])).rows[0];

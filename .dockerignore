@@ -19,3 +19,6 @@
 !apps/web/src/main.tsx
 !apps/web/public/
 !apps/web/public/Inter-OFL.txt
+
+# Keep colocated legacy tests out of application build contexts.
+**/*.test.*

@@ -8,7 +8,7 @@ import { checkInvitations } from './invitations.ts';
 const command = 'SELECT * FROM provisioning.provision_synthetic()';
 
 export async function checkProvisioning(cluster: pg.Pool, connectionString: string) {
-  const migration = await readFile(new URL('../../../apps/api/operator/provision.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../fixtures/operator/provision.sql', import.meta.url), 'utf8');
   const database = 'principle_synthetic';
   await cluster.query('CREATE DATABASE principle_synthetic');
   const url = new URL(connectionString);
