@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { SignJWT } from 'jose';
 import pg from 'pg';
+import { checkRequestGuard } from './request-guard.ts';
 import { checkActivation } from './activation.ts';
 import { verifyFirstAdmin } from '../../../apps/api/private/identity.ts';
 
@@ -35,6 +36,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
   const verify = (token: string, firm = a.organization_id, invite = a.id) =>
     verifyFirstAdmin(reader, firm, invite, token);
   const valid = await sign();
+  let sessions: Awaited<ReturnType<typeof checkActivation>>;
   const keys = mock.method(globalThis, 'fetch', async (endpoint: string) => {
     assert.equal(endpoint, 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
     return Response.json({ fixture: cert });
@@ -108,10 +110,11 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
       WHERE id = $1`, [a.id]);
     const forwarded = await sign({ email: 'different@work.example', sub: 'different-recipient' });
-    await checkActivation(db, operator, reader, a, b, valid, other, forwarded,
+    sessions = await checkActivation(db, operator, reader, a, b, valid, other, forwarded,
       await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();
     await reader.end();
   }
+  await checkRequestGuard(db, connection, ...sessions);
 }

@@ -213,3 +213,40 @@ Before enablement qualify those controls, transport, revocation, recovery,
 provider checks and independent failed-attempt evidence. The transaction
 cannot attest to pre-entry failures or its own rollback. Disable invocation
 and preserve consumed invitations and evidence on rollback.
+
+## Protected request guard (PRI-61)
+
+Disabled. Only the [disposable HTTP exercise](../../../tests/integration/api/request-guard.ts)
+loads [request-guard.sql](request-guard.sql) after activation.sql as the access
+owner. No route, login, grant or startup migration is registered. The test
+header is a fixture detail. The existing public sample is unrelated to firms.
+
+Use [withFirmAccess](request-guard.ts) for each protected operation. Supply a
+dedicated request pool, the opaque session token and a trusted server callback.
+The request role needs schema usage and execution of request_context only
+for this check. Keep session digests and raw credentials out of logs and
+responses. Never accept a digest, role, Membership or Organization as proof
+from the browser.
+
+- The guard hashes the token and checks current firm, Membership and session
+  under shared row locks in a READ COMMITTED transaction. It checks expiration
+  after lock waits. It never refreshes a deadline. Deactivating a firm or
+  Membership invalidates the corresponding sessions in the same transaction.
+  Restoring access requires fresh sign-in.
+- Only the callback gets the verified Organization and Membership IDs. Use
+  the supplied client for all protected work, including capability checks.
+  Constrain each resource query by the verified Organization **and** the
+  requested resource key. The guard cannot constrain arbitrary feature SQL.
+  Each feature owns these queries, least-privilege grants and endpoint tests.
+- Keep the callback short. Never end the transaction, retain the scope, make
+  external calls or send a response inside it. Return null for a denial or
+  missing record to roll back. Only release a result after successful commit.
+  Treat null from the guard as unavailable, including an uncertain commit.
+  Do not automatically replay writes. Give missing and foreign resources the
+  same response and prevent caching.
+
+Before enablement review transport, database timeouts, lifecycle writers,
+role checks (PRI-62), expiry and continuation (PRI-51), protected audit
+evidence and each actual endpoint. The triggers protect existing sessions
+when active flags change. They grant no lifecycle permissions. To roll back,
+disable invocation and retain revocation state.

@@ -152,4 +152,5 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   assert.deepEqual((await db.query('SELECT identity_id, organization_id FROM firm_access.memberships WHERE id = $1',
     [second.membershipId])).rows, [{ identity_id: existing, organization_id: a.organization_id }]);
   assert.equal((await rows('SELECT FROM firm_access.identities')).length, 2);
+  return [winner, second] as const;
 }
