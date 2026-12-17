@@ -21,18 +21,22 @@ function message(reason: string) {
 // Only render after access has been denied. The host owns session disposal and fresh sign-in.
 export default function EntryFailure({ reason, startSignIn }: { reason: string; startSignIn: () => void }) {
   const instructionId = useId();
+  const contactId = useId();
+  const invitation = reason === 'invitation';
+  const description = invitation ? `${instructionId} ${contactId}` : instructionId;
   const heading = useRef<HTMLHeadingElement>(null);
   const [title, instruction] = message(reason);
   useEffect(() => { heading.current?.focus(); }, [reason]);
 
   return (
     <main className={styles.entry}>
-      <h1 key={title} tabIndex={-1} ref={heading} aria-describedby={instructionId}>{title}</h1>
+      <h1 key={title} tabIndex={-1} ref={heading} aria-describedby={description}>{title}</h1>
       <p id={instructionId}>{instruction}</p>
+      {invitation && (
+        <p id={contactId}>If you’re setting up your firm, ask your Principle onboarding contact for help. Don’t forward the link or share a sign-in code.</p>
+      )}
       <button type="button" onClick={() => startSignIn()}>Back to sign-in</button>
-      {reason === 'invitation' ? (
-        <p>If you’re setting up your firm, ask your Principle onboarding contact for help. Don’t forward the link or share a sign-in code.</p>
-      ) : (
+      {!invitation && (
         <p>If you still need help, ask your onboarding contact or firm support. Never share a sign-in code.</p>
       )}
     </main>
