@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 import { SignJWT } from 'jose';
 import pg from 'pg';
 import { checkRequestGuard } from './request-guard.ts';
+import { checkActivationHandoff } from './activation-handoff.ts';
 import { checkActivation } from './activation.ts';
 import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
 
@@ -142,6 +143,10 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     const forwarded = await sign({ email: 'different@work.example', sub: 'different-recipient' });
     sessions = await checkActivation(db, operator, reader, readAccount, now, a, b, valid, other, forwarded,
       await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
+    const handoff = { ...firebase, tenant: 'tenant-c' };
+    await checkActivationHandoff(db, operator, reader, { ...account, tenant: handoff.tenant },
+      await sign({ firebase: handoff }),
+      await sign({ firebase: { ...handoff, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();
     await reader.end();
