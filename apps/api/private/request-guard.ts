@@ -3,6 +3,37 @@ import type pg from 'pg';
 
 type FirmScope = Readonly<{ organizationId: string; membershipId: string }>;
 
+function sessionDigest(token: unknown) {
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)
+    ? createHash('sha256').update(token).digest() : null;
+}
+
+type SessionTime = Readonly<{ remainingMs: number; deadline: 'idle' | 'absolute' }>;
+
+async function measure(pool: pg.Pool, token: unknown, membership: unknown, sql: string): Promise<SessionTime | null> {
+  const digest = sessionDigest(token);
+  if (!digest || typeof membership !== 'string') return null;
+  try {
+    // Single autocommit statement. An uncertain continuation is never replayed.
+    const { rows } = await pool.query(sql, [digest, membership]);
+    const row = rows[0];
+    if (rows.length !== 1 || !Number.isInteger(row.remaining_ms) || row.remaining_ms <= 0
+      || row.remaining_ms > 3_600_000 || !['idle', 'absolute'].includes(row.deadline)) return null;
+    return { remainingMs: row.remaining_ms, deadline: row.deadline };
+  } catch {
+    return null;
+  }
+}
+
+export function sessionTime(pool: pg.Pool, token: unknown, membership: unknown) {
+  return measure(pool, token, membership, 'SELECT * FROM firm_access.session_time($1, $2)');
+}
+
+// Only a trusted handler for an explicit user action may select this command.
+export function continueSession(pool: pg.Pool, token: unknown, membership: unknown) {
+  return measure(pool, token, membership, 'SELECT * FROM firm_access.continue_session($1, $2)');
+}
+
 // Only trusted feature code supplies the operation. Scope every resource query
 // by the verified Organization on this client, inside the same transaction.
 export async function withFirmAccess<T>(
@@ -12,9 +43,9 @@ export async function withFirmAccess<T>(
   target: unknown,
   operation: (client: Pick<pg.PoolClient, 'query'>, scope: FirmScope) => Promise<T | null>,
 ): Promise<T | null> {
-  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const digest = sessionDigest(token);
+  if (!digest) return null;
   if (typeof target !== 'string' || typeof capability !== 'string') return null;
-  const digest = createHash('sha256').update(token).digest();
   let client: pg.PoolClient | undefined;
   let discard = true;
   let disconnected = false;

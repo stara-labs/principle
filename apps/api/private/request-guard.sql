@@ -26,8 +26,8 @@ CREATE TRIGGER invalidate_firm AFTER UPDATE OF active ON firm_access.organizatio
 CREATE TRIGGER invalidate_member AFTER UPDATE OF active ON firm_access.memberships
   FOR EACH ROW WHEN (OLD.active AND NOT NEW.active) EXECUTE FUNCTION firm_access.invalidate_sessions();
 
-CREATE FUNCTION firm_access.request_context(digest bytea, capability text, target uuid)
-RETURNS TABLE (organization_id uuid, membership_id uuid)
+CREATE FUNCTION firm_access.checked_session(digest bytea, capability text, target uuid, extend_idle boolean)
+RETURNS TABLE (organization_id uuid, membership_id uuid, remaining_ms integer, deadline text)
 LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   candidate firm_access.sessions%ROWTYPE;
@@ -52,7 +52,7 @@ BEGIN
   IF NOT FOUND THEN RETURN; END IF;
 
   -- No implicit admin override. Sensitive operations require a separate freshness check.
-  IF capability = 'read-own-profile' THEN
+  IF capability IN ('read-own-profile', 'session-time') THEN
     IF current_role_name NOT IN ('administrator', 'member') OR target <> candidate.membership_id THEN RETURN; END IF;
   ELSIF capability = 'read-staff-directory' THEN
     IF current_role_name <> 'administrator' OR target <> candidate.organization_id THEN RETURN; END IF;
@@ -60,6 +60,12 @@ BEGIN
     RETURN;
   END IF;
 
+  -- Acquire the write lock directly so competing continuations never upgrade shared locks.
+  IF extend_idle THEN
+    IF capability <> 'session-time' THEN RETURN; END IF;
+    PERFORM FROM firm_access.sessions s WHERE s.token_hash = digest FOR UPDATE;
+    IF NOT FOUND THEN RETURN; END IF;
+  END IF;
   SELECT s.* INTO candidate FROM firm_access.sessions s
     WHERE s.token_hash = digest AND s.revoked_at IS NULL
       AND s.organization_id = candidate.organization_id AND s.membership_id = candidate.membership_id FOR SHARE;
@@ -68,9 +74,42 @@ BEGIN
   IF isfinite(candidate.started_at) AND isfinite(candidate.idle_until) AND isfinite(candidate.hard_until)
     AND candidate.started_at <= checked_at AND checked_at < candidate.idle_until
     AND checked_at < candidate.hard_until THEN
-    RETURN QUERY SELECT candidate.organization_id, candidate.membership_id;
+    IF candidate.hard_until <> candidate.started_at + interval '8 hours'
+      OR candidate.idle_until > checked_at + interval '1 hour' THEN RETURN; END IF;
+    IF extend_idle THEN
+      IF candidate.idle_until >= candidate.hard_until THEN RETURN; END IF;
+      candidate.idle_until := least(checked_at + interval '1 hour', candidate.hard_until);
+      UPDATE firm_access.sessions s SET idle_until = candidate.idle_until WHERE s.token_hash = digest;
+      IF NOT FOUND THEN RETURN; END IF;
+    END IF;
+    RETURN QUERY SELECT candidate.organization_id, candidate.membership_id,
+      ceil(extract(epoch FROM (least(candidate.idle_until, candidate.hard_until) - checked_at)) * 1000)::integer,
+      CASE WHEN candidate.idle_until < candidate.hard_until THEN 'idle' ELSE 'absolute' END;
   END IF;
 END
 $$;
+REVOKE ALL ON FUNCTION firm_access.checked_session(bytea, text, uuid, boolean) FROM PUBLIC;
+
+CREATE FUNCTION firm_access.request_context(digest bytea, capability text, target uuid)
+RETURNS TABLE (organization_id uuid, membership_id uuid)
+LANGUAGE sql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.organization_id, c.membership_id
+    FROM firm_access.checked_session(digest, capability, target, false) c
+    WHERE capability IN ('read-own-profile', 'read-staff-directory')
+$$;
 REVOKE ALL ON FUNCTION firm_access.request_context(bytea, text, uuid) FROM PUBLIC;
+
+CREATE FUNCTION firm_access.session_time(digest bytea, target uuid)
+RETURNS TABLE (remaining_ms integer, deadline text)
+LANGUAGE sql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.remaining_ms, c.deadline FROM firm_access.checked_session(digest, 'session-time', target, false) c
+$$;
+REVOKE ALL ON FUNCTION firm_access.session_time(bytea, uuid) FROM PUBLIC;
+
+CREATE FUNCTION firm_access.continue_session(digest bytea, target uuid)
+RETURNS TABLE (remaining_ms integer, deadline text)
+LANGUAGE sql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.remaining_ms, c.deadline FROM firm_access.checked_session(digest, 'session-time', target, true) c
+$$;
+REVOKE ALL ON FUNCTION firm_access.continue_session(bytea, uuid) FROM PUBLIC;
 COMMIT;

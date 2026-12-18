@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { checkSessionTime } from './session-time.ts';
 import { withFirmAccess } from '../../../apps/api/private/request-guard.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
@@ -89,6 +90,8 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     const context = await withFirmAccess(service, token, 'read-staff-directory', a.organizationId, async (_client, scope) => scope);
     assert.deepEqual(context, { organizationId: a.organizationId, membershipId: a.membershipId });
 
+    await checkSessionTime(db, service, a, b.membershipId);
+
     // Simulate independent stale sessions. Never move an expired deadline forward.
     const staleSession = async (session: Session, start: string, idle: string, hard: string) => {
       const value = randomBytes(32).toString('base64url');
@@ -141,7 +144,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await get(token, first, b.organizationId), denied);
     assert.deepEqual(await get(token, first, 'not-a-uuid'), denied);
     const digest = createHash('sha256').update(token).digest();
-    for (const operation of ['unknown', 'change-role', 'reset-mfa', 'read-own-profile ']) {
+    for (const operation of ['session-time', 'continue-session', 'unknown', 'change-role', 'reset-mfa', 'read-own-profile ']) {
       const response = await service.query('SELECT * FROM firm_access.request_context($1,$2,$3)',
         [digest, operation, a.membershipId]);
       assert.equal(response.rowCount, 0);
