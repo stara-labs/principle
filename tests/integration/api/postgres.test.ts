@@ -105,7 +105,7 @@ test('migration preserves the original error and discards the client when rollba
       return Object.assign(new EventEmitter(), {
         async query(sql: string) {
           statements.push(sql);
-          if (sql.startsWith('CREATE TABLE IF NOT EXISTS public.schema_migrations')) throw migrationError;
+          if (sql === 'SET LOCAL search_path = pg_catalog') throw migrationError;
           if (sql === 'ROLLBACK') throw rollbackError;
         },
         release(discard: boolean) {
@@ -119,7 +119,7 @@ test('migration preserves the original error and discards the client when rollba
   assert.deepEqual(statements, [
     'BEGIN',
     'SELECT pg_advisory_xact_lock(1409017, 1)',
-    'CREATE TABLE IF NOT EXISTS public.schema_migrations (version integer PRIMARY KEY)',
+    'SET LOCAL search_path = pg_catalog',
     'ROLLBACK',
   ]);
   assert.deepEqual(releases, [true]);
@@ -133,7 +133,7 @@ test('migration discards a client that emits a connection error during rollback'
   const client = Object.assign(new EventEmitter(), {
     async query(sql: string) {
       statements.push(sql);
-      if (sql.startsWith('CREATE TABLE IF NOT EXISTS public.schema_migrations')) throw migrationError;
+      if (sql === 'SET LOCAL search_path = pg_catalog') throw migrationError;
       if (sql === 'ROLLBACK') client.emit('error', connectionError);
     },
     release(discard: boolean) {
@@ -180,6 +180,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       await checkProvisioning(pool, connectionString);
       await checkFirmAccess(pool, connectionString);
       await checkRetention(pool);
+      await pool.query('DROP TABLE public.fixture_records');
 
       // Exercise the private-mode login against real PostgreSQL with an empty
       // schema. Substitute only the connector transport, not the login itself.
@@ -226,12 +227,12 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         await pool.query(`CREATE TABLE public.schema_migrations (
           version integer PRIMARY KEY CONSTRAINT reject_fixture_version CHECK (version <> 1)
         )`);
-        await assert.rejects(migrate(pool), { code: '23514', constraint: 'reject_fixture_version' });
+        await assert.rejects(migrate(pool), /Unexpected migration state/);
         const { rows: [rollback] } = await pool.query(`SELECT
           to_regclass('public.synthetic_records') AS records,
           (SELECT count(*)::integer FROM public.schema_migrations) AS versions`);
         assert.deepEqual(rollback, { records: null, versions: 0 });
-        await pool.query('ALTER TABLE public.schema_migrations DROP CONSTRAINT reject_fixture_version');
+        await pool.query('DROP TABLE public.schema_migrations');
         await migrate(pool);
         await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
         await expectJson(api.origin, '/api/records/sample-return', 404, { error: 'not found' });

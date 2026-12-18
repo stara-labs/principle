@@ -1,11 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { applyMigrations } from './migration-runner.ts';
 import { pathToFileURL } from 'node:url';
 import { openDatabasePool, PrivateDatabaseStartupError } from './database-connection.ts';
 import type { Pool } from 'pg';
 import { sampleRecordKey } from './db.ts';
 
 export async function migrate(pool: Pool) {
-  const sql = await readFile(new URL('../migrations/001-synthetic-records.sql', import.meta.url), 'utf8');
   const client = await pool.connect();
   let discard = true;
   let connectionError: Error | undefined;
@@ -18,12 +17,8 @@ export async function migrate(pool: Pool) {
     try {
       // Serialize migration runners, including before the version table exists.
       await client.query('SELECT pg_advisory_xact_lock(1409017, 1)');
-      await client.query('CREATE TABLE IF NOT EXISTS public.schema_migrations (version integer PRIMARY KEY)');
-      const applied = await client.query('SELECT version FROM public.schema_migrations WHERE version = $1', [1]);
-      if (applied.rowCount === 0) {
-        await client.query(sql);
-        await client.query('INSERT INTO public.schema_migrations (version) VALUES ($1)', [1]);
-      }
+      await client.query('SET LOCAL search_path = pg_catalog');
+      await applyMigrations(client);
       await client.query('COMMIT');
       if (connectionError) throw connectionError;
       discard = false;

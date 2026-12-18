@@ -86,7 +86,9 @@ jobs:
         env:
           COMPOSE_PROJECT_NAME: principle-packaged-pr-${{ github.run_id }}-${{ github.run_attempt }}
           PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
-        run: bash scripts/ci/check-staging-app-image.sh
+        run: |
+          bash scripts/ci/check-staging-app-image.sh
+          bash tests/ops/migration-runner.test.sh
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10

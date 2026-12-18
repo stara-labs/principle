@@ -131,6 +131,11 @@ same PR when the convention changes.
 
 ## Synthetic API database
 
+Follow the [release migration decision](docs/decisions/pri-40-migration-runner.md).
+Append versioned SQL and its SHA-256 manifest entry. Keep applied versions immutable,
+test upgrade and previous-image compatibility, and repair committed schema forward.
+Destructive changes require a successful isolated restore rehearsal.
+
 Set `DATABASE_URL` to the URL of your disposable PostgreSQL 17 database. Run
 `npm run migrate --workspace apps/api` and then `npm run seed --workspace apps/api`.
 Start the API with `npm start --workspace apps/api`. The migration commits the schema
