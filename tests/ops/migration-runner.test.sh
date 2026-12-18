@@ -44,6 +44,19 @@ reject
 sql <<'SQL'
 ALTER TABLE parked.synthetic_records SET SCHEMA public;
 DROP SCHEMA parked;
+REVOKE SELECT ON public.schema_migrations FROM principle_staging_runtime;
+SQL
+echo "Checking missing runtime read"
+reject
+[[ $(sql -c "SELECT to_regclass('public.migration_history') IS NULL") == t ]]
+sql <<'SQL'
+GRANT SELECT ON public.schema_migrations TO principle_staging_runtime;
+GRANT UPDATE(label) ON public.synthetic_records TO principle_staging_runtime;
+SQL
+echo "Checking unexpected column write"
+reject
+sql <<'SQL'
+REVOKE UPDATE(label) ON public.synthetic_records FROM principle_staging_runtime;
 INSERT INTO public.synthetic_records VALUES ('preserved','Before upgrade');
 ALTER TABLE public.synthetic_records ALTER COLUMN label DROP NOT NULL;
 SQL
@@ -118,6 +131,10 @@ if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE
   echo "-- edited" >> /tmp/migrations/001-synthetic-records.sql
   node /tmp/src/migrate.ts migrate' 2>&1); then exit 1; fi
 [[ "$message" == "Database migrate failed." ]]
+sql -c 'GRANT SELECT(name) ON public.migration_history TO principle_staging_runtime'
+echo "Checking unexpected column read"
+reject
+sql -c 'REVOKE SELECT(name) ON public.migration_history FROM principle_staging_runtime'
 sql -c "UPDATE public.migration_history SET name = name || '-changed' WHERE id = 1"
 echo "Checking changed applied history"
 reject

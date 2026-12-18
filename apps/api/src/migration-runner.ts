@@ -37,6 +37,37 @@ async function loadSql() {
   }));
 }
 
+// The dedicated staging database has separate principals. Local Compose
+// intentionally uses one owner and has no staging role contract.
+async function verifyAccess(client: PoolClient, tracked: boolean) {
+  const { rows: [context] } = await client.query(`
+    SELECT current_database() = 'principle_staging' AS staging,
+      current_user = 'principle_staging_migrator' AND current_user = session_user AS migrator`);
+  if (!context.staging) return;
+  requireState(context.migrator);
+  const role = 'principle_staging_runtime';
+  const { rows: [access] } = await client.query(`
+    SELECT has_database_privilege($1::name, current_database(), 'CONNECT')
+      AND has_schema_privilege($1::name, 'public', 'USAGE')
+      AND NOT has_schema_privilege($1::name, 'public', 'CREATE')
+      AND bool_and(has_table_privilege($1::name, t, 'SELECT')
+        AND NOT has_table_privilege($1::name, t,
+          'SELECT WITH GRANT OPTION, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+        AND NOT has_any_column_privilege($1::name, t,
+          'SELECT WITH GRANT OPTION, INSERT, UPDATE, REFERENCES')) AS valid
+    FROM (VALUES ('public.schema_migrations'), ('public.synthetic_records')) tables(t)`, [role]);
+  requireState(access.valid);
+  if (tracked) {
+    const { rows: [history] } = await client.query(`
+      SELECT NOT has_any_column_privilege($1::name, 'public.migration_history',
+          'SELECT, INSERT, UPDATE, REFERENCES')
+        AND NOT has_table_privilege($1::name, 'public.migration_history', 'DELETE, TRUNCATE, TRIGGER, MAINTAIN')
+        AND NOT has_sequence_privilege($1::name, 'public.migration_history_id_seq', 'USAGE, SELECT, UPDATE')
+        AS private`, [role]);
+    requireState(history.private);
+  }
+}
+
 // Check the dedicated public schema before allowing the library to create
 // or repair anything. The legacy runner has no checksums, so an integer
 // version alone cannot authorize adoption.
@@ -74,6 +105,7 @@ async function inspect(client: PoolClient) {
   requireState(rows.length === expected.length && rows.every((row, i) =>
     row.ordinary && row.relnatts === row.columns.length &&
     JSON.stringify([row.relname, row.columns, row.constraints]) === JSON.stringify(expected[i])));
+  await verifyAccess(client, tracked);
   const versions = await client.query('SELECT version FROM public.schema_migrations');
   requireState(versions.rowCount === 1 && versions.rows[0].version === 1);
   return tracked ? 'tracked' : 'legacy';

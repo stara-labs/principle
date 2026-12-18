@@ -17,6 +17,9 @@ include the staging seed in a production job.
   adoption, SQL, history and postconditions inside that single transaction.
 - A clean dedicated public schema runs 001. A legacy database must match
   the original tables, owners, columns, constraints and single version 1.
+  In staging, verify the dedicated migrator and effective runtime read-only
+  access to both tables, including column privileges, before and after adoption.
+  Reject unexpected runtime access to the new ledger or sequence.
   Only then may the library mark precisely 001 applied without executing it.
   This verifies the resulting schema. The old ledger cannot attest to the
   historical bytes. Preserve the original file and its pinned SHA-256.
@@ -63,5 +66,6 @@ PREVIOUS_APP_IMAGE=principle-prior:local bash tests/ops/migration-runner.test.sh
 ```
 
 With no previous image supplied, CI constructs the original 001 schema and
-runs the candidate service for readback. The previous-image check additionally
+runs the candidate service for readback. The lock fixture waits until PostgreSQL
+reports two migration clients blocked on the legacy advisory key. The previous-image check additionally
 uses the earlier job for setup and earlier runtime for HTTP verification.
