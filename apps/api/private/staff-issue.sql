@@ -24,30 +24,43 @@ RETURNS TABLE (reference uuid, expires_at timestamptz, delivery text, dispatch u
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   actor uuid;
+  candidate uuid;
+  scope_id uuid;
   minutes integer;
   offer firm_access.staff_invitations%ROWTYPE;
   issued timestamptz;
 BEGIN
   -- Serialize issuance and policy changes per firm. Use the handle only to
   -- discover the lock target. The actual authority check follows the wait.
-  SELECT o.invitation_minutes INTO minutes FROM firm_access.organizations o
+  SELECT o.invitation_minutes, s.membership_id INTO minutes, candidate FROM firm_access.organizations o
     JOIN firm_access.sessions s ON s.organization_id = o.id
     WHERE o.id = firm AND s.token_hash = digest AND s.revoked_at IS NULL
     FOR NO KEY UPDATE OF o;
-  SELECT a.membership_id INTO actor FROM firm_access.staff_invitation_actor(digest, firm) a;
-  IF actor IS NULL OR minutes IS NULL THEN
-    PERFORM protected_audit.record_staff_issue(NULL, NULL, NULL, 'denied');
+  IF minutes IS NOT NULL THEN
+    -- A delivery observation can still hold the expired offer. Wait before
+    -- sampling session validity or the new offer's issuance time.
+    PERFORM FROM firm_access.staff_invitations i WHERE i.organization_id = firm
+      AND i.work_email = recipient COLLATE "C" AND i.retired_at IS NULL FOR UPDATE;
+    SELECT a.organization_id, a.membership_id INTO scope_id, actor
+      FROM firm_access.staff_invitation_actor(digest, firm) a;
+  END IF;
+  IF actor IS NULL THEN
+    -- Independently verify attribution. A profile check never permits issuance.
+    SELECT a.organization_id, a.membership_id INTO scope_id, actor
+      FROM firm_access.checked_session(digest, 'read-own-profile', candidate, false) a
+      WHERE a.organization_id = firm;
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'authority');
     RETURN;
   END IF;
 
   SELECT i.* INTO offer FROM firm_access.staff_invitations i
-    WHERE i.organization_id = firm AND i.request_id = request_id_arg;
+    WHERE i.organization_id = scope_id AND i.request_id = request_id_arg;
   IF FOUND THEN
     IF offer.issuer_id <> actor OR offer.work_email IS DISTINCT FROM recipient COLLATE "C" THEN
-      PERFORM protected_audit.record_staff_issue(firm, actor, NULL, 'denied');
+      PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'conflict');
       RETURN;
     END IF;
-    PERFORM protected_audit.record_staff_issue(firm, actor, offer.id, 'replayed');
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, offer.id, 'replayed');
     RETURN QUERY SELECT offer.id, offer.expires_at, offer.delivery, NULL::uuid;
     RETURN;
   END IF;
@@ -56,18 +69,18 @@ BEGIN
   IF request_id_arg IS NULL OR recipient IS NULL OR length(recipient) > 254
     OR length(split_part(recipient, '@', 1)) > 64
     OR recipient COLLATE "C" !~ '^[A-Za-z0-9_+%-]+([.][A-Za-z0-9_+%-]+)*@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
-    OR EXISTS (SELECT FROM firm_access.identities p WHERE p.organization_id = firm AND p.verified_email = recipient)
-    OR EXISTS (SELECT FROM firm_access.staff_invitations i WHERE i.organization_id = firm
+    OR EXISTS (SELECT FROM firm_access.identities p WHERE p.organization_id = scope_id AND p.verified_email = recipient)
+    OR EXISTS (SELECT FROM firm_access.staff_invitations i WHERE i.organization_id = scope_id
       AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at > issued) THEN
-    PERFORM protected_audit.record_staff_issue(firm, actor, NULL, 'denied');
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'recipient_or_request');
     RETURN;
   END IF;
   UPDATE firm_access.staff_invitations i SET retired_at = issued
-    WHERE i.organization_id = firm AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at <= issued;
+    WHERE i.organization_id = scope_id AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at <= issued;
   INSERT INTO firm_access.staff_invitations (organization_id, issuer_id, request_id, work_email, issued_at, expires_at)
-    VALUES (firm, actor, request_id_arg, recipient, issued, issued + make_interval(mins => minutes))
+    VALUES (scope_id, actor, request_id_arg, recipient, issued, issued + make_interval(mins => minutes))
     RETURNING * INTO STRICT offer;
-  PERFORM protected_audit.record_staff_issue(firm, actor, offer.id, 'created');
+  PERFORM protected_audit.record_staff_issue(scope_id, actor, offer.id, 'created');
   RETURN QUERY SELECT offer.id, offer.expires_at, offer.delivery, offer.attempt_id;
 END
 $$;

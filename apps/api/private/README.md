@@ -350,7 +350,8 @@ or acceptance. The test supplies all grants and the only sender.
 Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
 issuer executes `issue_staff` and only the delivery observer executes
 `finish_staff_send`. Neither gets table access. The command locks the firm,
-rechecks the session through the PRI-62 helper and reads the existing lifetime.
+waits for any outstanding observation on the address, then rechecks the
+session through the PRI-62 helper before using the locked firm lifetime.
 Staff offers are member-only and use the exact work address, without trimming
 or case folding. The administrator identifies the intended person. Address
 syntax cannot establish ownership or whether an inbox is shared.
@@ -374,9 +375,10 @@ The server-generated offer reference is not a credential. Keep the internal
 dispatch identifier, session material, address and sender diagnostics out of
 responses and logs. Restricted staff receipts live separately because existing
 onboarding evidence requires an initial-administrator reason. They cover
-creation, replay, neutral denial and sender observations. Unverified authority
-has no claimed firm or actor. Failed transactions cannot retain their own
-receipt. Before enablement, review independent attempt recording, attribution
-for denied members, retention and holds for these receipts, operational support,
+creation, replay, neutral denial and sender observations. A denied same-firm member is
+attributed through a separate profile check for evidence only. Foreign or
+unverifiable requests record no claimed firm or actor. Failed transactions cannot retain their own
+receipt. Before enablement, review independent attempt recording,
+retention and holds for these receipts, operational support,
 timeouts, issuer suspension and pending-offer cancellation, and the remaining
 lifecycle and delivery rules. Disable invocation and preserve evidence on rollback.

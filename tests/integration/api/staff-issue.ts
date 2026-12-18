@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
@@ -53,7 +54,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(await issue(id), null); // A missing protected writer must roll back creation.
     assert.equal(await count(), 0);
     assert.equal(sent.length, 0);
-    await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text) TO access_owner');
+    await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text) TO access_owner');
     for (const email of ['@firm.example', 'a@firm', ' ' + address, address + '\n', 'a@-firm.example']) {
       assert.equal(await issue(id, email), null);
     }
@@ -108,10 +109,18 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(await count(), 3);
     assert.equal(sent.length, 3);
     assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE outcome = 'denied'")).rowCount, 10);
-    assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE organization_id IS NULL")).rowCount, 3);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance WHERE organization_id IS NULL
+      AND actor_id IS NULL AND invitation_id IS NULL AND outcome = 'denied' AND reason = 'authority'`)).rowCount, 2);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance e
+      JOIN firm_access.memberships m ON m.id = e.actor_id
+      JOIN firm_access.identities p ON p.id = m.identity_id AND p.verified_email = e.verified_email
+      WHERE e.organization_id = $1 AND e.actor_id = $2 AND e.actor_role = 'member'
+        AND e.outcome = 'denied' AND e.reason = 'authority' AND e.invitation_id IS NULL`,
+      [firm, a.membershipId])).rowCount, 1);
     // An accepted send whose protected outcome cannot commit stays uncertain.
     await db.query(`ALTER TABLE protected_audit.staff_issuance ADD CONSTRAINT offline
       CHECK (outcome <> 'sent') NOT VALID`);
+    await policy(5);
     const ambiguous = randomUUID();
     const receipt = await issue(ambiguous, 'ack.lee@firm.example');
     assert.equal(receipt?.delivery, 'unknown');
@@ -123,6 +132,57 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(competing.filter(Boolean).length, 1);
     assert.equal(sent.length, 5);
     assert.equal(await count(), 5);
+    // In this disposable database, advance the offer and session clocks
+    // together while a late sender observation holds the expired offer lock.
+    const definition = async (signature: string) => (await db.query(
+      'SELECT pg_get_functiondef($1::regprocedure) AS sql', [signature])).rows[0].sql;
+    const guard = await definition('firm_access.checked_session(bytea,text,uuid,boolean)');
+    const command = await definition('firm_access.issue_staff(bytea,uuid,uuid,text)');
+    await db.query(await readFile(new URL('../fixtures/session/clock.sql', import.meta.url), 'utf8'));
+    for (const sql of [guard, command]) {
+      assert.equal(sql.split('clock_timestamp()').length, 2);
+      await db.query(sql.replace('clock_timestamp()', '(SELECT instant FROM firm_access.fixture_clock)'));
+    }
+    const email = 'ack.lee@firm.example';
+    await db.query(`UPDATE firm_access.fixture_clock SET instant =
+      (SELECT expires_at FROM firm_access.staff_invitations WHERE id = $1)`, [receipt!.reference]);
+    assert.deepEqual(await issue(ambiguous, email), receipt);
+    const delayed = await db.connect();
+    try {
+      await delayed.query('BEGIN');
+      const recorded = await delayed.query(`SELECT firm_access.finish_staff_send(attempt_id, 'sent') AS outcome
+        FROM firm_access.staff_invitations WHERE id = $1`, [receipt!.reference]);
+      assert.equal(recorded.rows[0].outcome, 'sent');
+      const pending = issue(randomUUID(), email);
+      for (let i = 0; ; i++) {
+        const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'staff_issuer'
+          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.issue_staff(%'`);
+        if (wait.rowCount) break;
+        assert.ok(i < 100, 'expected issuance to wait for the delivery observation');
+        await delay(20);
+      }
+      await db.query(`UPDATE firm_access.fixture_clock SET instant =
+        (SELECT max(idle_until) FROM firm_access.sessions WHERE membership_id = $1)`, [a.membershipId]);
+      await delayed.query('COMMIT');
+      assert.equal(await pending, null);
+      assert.equal(await count(), 5);
+      assert.equal(sent.length, 5);
+    } finally {
+      delayed.release(true);
+    }
+    // Return to a separate valid-session timeline at the original offer boundary.
+    await db.query(`UPDATE firm_access.fixture_clock SET instant =
+      (SELECT expires_at FROM firm_access.staff_invitations WHERE id = $1)`, [receipt!.reference]);
+    const replacement = await issue(randomUUID(), email);
+    assert.ok(replacement);
+    assert.notEqual(replacement.reference, receipt!.reference);
+    assert.deepEqual(await issue(ambiguous, email), { ...receipt, delivery: 'sent' });
+    assert.equal(sent.length, 6);
+    assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations WHERE work_email = $1
+      AND retired_at IS NULL AND id = $2`, [email, replacement.reference])).rowCount, 1);
+    await db.query(guard);
+    await db.query(command);
+    await db.query('DROP TABLE firm_access.fixture_clock');
     await policy(10);
   } finally {
     await Promise.all([app.end(), sink.end()]);
