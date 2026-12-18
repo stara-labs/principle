@@ -26,11 +26,21 @@
   background: var(--principle-color-interaction);
   overflow-wrap: anywhere;
   cursor: pointer;
+  transition: background-color 100ms ease-out;
 }
 .notice button:hover { background: var(--principle-color-interaction-hover); }
-.notice :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+.notice button:active { background: var(--principle-color-interaction); }
+.notice button[aria-disabled="true"] {
+  background: var(--principle-color-text-muted);
+  cursor: wait;
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice button { transition: none; }
+}
+.notice:focus-visible, .notice :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 
 @media (forced-colors: active) {
   .notice button { border: 1px solid ButtonText; }
-  .notice :focus-visible { outline-color: Highlight; }
+  .notice button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  .notice:focus-visible, .notice :focus-visible { outline-color: Highlight; }
 }

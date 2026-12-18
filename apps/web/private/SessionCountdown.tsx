@@ -16,6 +16,15 @@ const messages = {
 };
 type View = { state: keyof typeof messages; seconds?: number };
 
+// React removes the action when it stops being safe. Preserve the keyboard
+// position only when that action owns focus, without interrupting other work.
+function keepPosition(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement === button) button.parentElement?.focus({ preventScroll: true });
+  };
+}
+
 // One stable source per session. Unmount on invalidation or session change.
 // Only the server can renew or authorize.
 export default function SessionCountdown({ source }: { source: Source }) {
@@ -97,15 +106,18 @@ export default function SessionCountdown({ source }: { source: Source }) {
 
   const { state, seconds } = view;
   return (
-    <div className={styles.notice}>
+    <div className={styles.notice} role="group" aria-label="Session" tabIndex={-1}>
       <div role="status" aria-atomic="true">{messages[state]}</div>
       {seconds !== undefined && state !== 'quiet' && state !== 'continued' && (
         <span role="timer" aria-live="off">
           Time remaining: {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
       )}
-      {state === 'idle' && (
-        <button type="button" onClick={() => resume.current()}>Continue session</button>
+      {(state === 'idle' || state === 'pending') && (
+        <button ref={keepPosition} type="button" aria-disabled={state === 'pending'}
+          onClick={() => { if (state === 'idle') resume.current(); }}>
+          Continue session
+        </button>
       )}
     </div>
   );

@@ -25,7 +25,7 @@ async function setup() {
   expect(source.read).toHaveBeenCalledTimes(2);
   const button = () => host.querySelector('button');
   await act(async () => { button()!.click(); });
-  expect(button()).toBeNull();
+  expect(button()?.getAttribute('aria-disabled')).toBe('true');
   return { source, host, button, write, stale, fresh, close: () => act(() => root.unmount()) };
 }
 

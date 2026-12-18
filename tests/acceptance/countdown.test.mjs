@@ -18,7 +18,7 @@ test('keyboard continuation with reordered server responses', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const idle = { deadline: 'idle', remainingMs: 90_000 };
-  for (const outcome of ['absolute', 'uncertain', 'continued', 'expired']) {
+  for (const outcome of ['absolute', 'uncertain', 'continued', 'expired', 'focused-expiry']) {
     await t.test(outcome, async t => {
       const page = await browser.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' });
       t.after(() => page.close());
@@ -36,7 +36,8 @@ test('keyboard continuation with reordered server responses', async t => {
         await page.waitForFunction(i => window.calls.length > i, i, { polling: 25 });
         await page.evaluate(([i, result]) => window.calls[i].resolve(result), [i, result]);
       };
-      await answer(0, outcome === 'expired' ? { ...idle, remainingMs: 2000 } : idle);
+      const expires = outcome === 'expired' || outcome === 'focused-expiry';
+      await answer(0, expires ? { ...idle, remainingMs: 2000 } : idle);
       await button.waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
       await page.evaluate(() => {
@@ -45,11 +46,14 @@ test('keyboard continuation with reordered server responses', async t => {
         new MutationObserver(() => window.messages.push(status.textContent))
           .observe(status, { childList: true, characterData: true, subtree: true });
       });
-      if (outcome === 'expired') {
+      const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+      if (expires) {
+        if (outcome === 'focused-expiry') await page.keyboard.press('Tab');
         await page.clock.runFor(2000);
         await button.waitFor({ state: 'detached' });
         await answer(1, null);
         await status.filter({ hasText: 'couldn’t verify' }).waitFor();
+        assert.equal(await focused(), outcome === 'expired' ? 'Work' : 'Session');
         assert.deepEqual(await calls(), ['read', 'read']);
         return;
       }
@@ -59,12 +63,21 @@ test('keyboard continuation with reordered server responses', async t => {
       await page.keyboard.press('Tab');
       assert.ok(await button.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid'));
       assert.equal(await button.evaluate(el => el.offsetHeight), 28);
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      assert.ok(await button.evaluate(el => getComputedStyle(el).fontSize === '24px' &&
+        el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.emulateMedia({ forcedColors: 'active' });
       await page.evaluate(() => { document.body.style.zoom = '200%'; });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
         document.querySelector('[role=status]').parentElement.getBoundingClientRect().right <= innerWidth));
+      const width = await button.evaluate(el => el.offsetWidth);
       await page.keyboard.press(outcome === 'continued' ? 'Space' : 'Enter');
-      await button.waitFor({ state: 'detached' });
+      await status.filter({ hasText: 'Continuing' }).waitFor();
+      assert.ok(await button.isDisabled());
+      assert.ok(await button.evaluate((el, width) => el.offsetWidth === width && document.activeElement === el, width));
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await calls(), ['read', 'read', 'write']);
       if (outcome === 'uncertain') {
         await answer(2, null);
         await status.filter({ hasText: 'Checking' }).waitFor();
@@ -86,6 +99,7 @@ test('keyboard continuation with reordered server responses', async t => {
         assert.deepEqual(await calls(), ['read', 'read', 'write']);
       }
       assert.equal(await button.count(), 0);
+      assert.equal(await focused(), 'Session');
       const messages = await page.evaluate(() => window.messages);
       assert.equal(messages.filter(text => text.includes('inactivity')).length, 1);
       assert.equal(new Set(messages).size, messages.length);
