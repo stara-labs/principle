@@ -90,6 +90,36 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     const context = await withFirmAccess(service, token, 'read-staff-directory', a.organizationId, async (_client, scope) => scope);
     assert.deepEqual(context, { organizationId: a.organizationId, membershipId: a.membershipId });
 
+    // This fixture substitutes a marker for the future issuance command. The
+    // reader cannot call the internal guard or acquire this capability via a read.
+    const digest = createHash('sha256').update(token).digest();
+    await assert.rejects(service.query('SELECT * FROM firm_access.staff_invitation_actor($1,$2)',
+      [digest, a.organizationId]), { code: '42501' });
+    assert.equal((await service.query("SELECT * FROM firm_access.request_context($1,'invite-staff',$2)",
+      [digest, a.organizationId])).rowCount, 0);
+    await db.query(await readFile(new URL('../fixtures/access/invite-actor.sql', import.meta.url), 'utf8'));
+    const probe = async (handle: string, firm: string, client: Pick<pg.PoolClient, 'query'> = service) => {
+      const result = await client.query('SELECT firm_access.fixture_issue_probe($1,$2) AS allowed',
+        [createHash('sha256').update(handle).digest(), firm]);
+      return result.rows[0].allowed;
+    };
+    const markers = async () => (await db.query('SELECT firm, actor FROM firm_access.fixture_issuers')).rows;
+    const tx = await service.connect();
+    try {
+      await tx.query('BEGIN');
+      assert.equal(await probe(b.sessionToken, b.organizationId, tx), true);
+      await tx.query('ROLLBACK');
+    } finally {
+      tx.release(true);
+    }
+    assert.deepEqual(await markers(), []);
+    assert.equal(await probe(token, a.organizationId), true);
+    const expected = [{ firm: a.organizationId, actor: a.membershipId }];
+    assert.deepEqual(await markers(), expected);
+    for (const target of [b.organizationId, randomUUID()]) assert.equal(await probe(token, target), null);
+    assert.equal(await probe(b.sessionToken, a.organizationId), null);
+    assert.equal(await probe(randomBytes(32).toString('base64url'), a.organizationId), null);
+
     await checkSessionTime(db, service, a, b.membershipId);
 
     // Simulate independent stale sessions. Never move an expired deadline forward.
@@ -106,6 +136,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await get(extra.value), own);
     await db.query('UPDATE firm_access.sessions SET revoked_at = now() WHERE token_hash = $1', [extra.digest]);
     assert.deepEqual(await get(extra.value), denied);
+    assert.equal(await probe(extra.value, a.organizationId), null);
     assert.deepEqual(await get(token), own);
 
     for (const [start, idle, hard] of [
@@ -115,6 +146,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     ]) {
       const stale = await staleSession(a, start, idle, hard);
       assert.deepEqual(await get(stale.value), denied);
+      assert.equal(await probe(stale.value, a.organizationId), null);
     }
 
     // Hold the update until the competing request reaches its authorization check.
@@ -124,15 +156,17 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
         await blocker.query('BEGIN');
         await blocker.query(sql, [target]);
         const pending = get(token);
+        const issuing = probe(token, a.organizationId);
         for (let i = 0; ; i++) {
           const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'request_reader'
-            AND wait_event_type = 'Lock' AND query LIKE '%firm_access.request_context(%'`);
-          if (wait.rowCount) break;
+            AND wait_event_type = 'Lock' AND (query LIKE '%firm_access.request_context(%' OR query LIKE '%firm_access.fixture_issue_probe(%')`);
+          if (wait.rowCount === 2) break;
           assert.ok(i < 100, 'expected the request to wait on authorization state');
           await delay(20);
         }
         await blocker.query('COMMIT');
         assert.deepEqual(await pending, denied);
+        assert.equal(await issuing, null);
       } finally {
         blocker.release(true);
       }
@@ -143,7 +177,6 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await profile(b.membershipId), denied);
     assert.deepEqual(await get(token, first, b.organizationId), denied);
     assert.deepEqual(await get(token, first, 'not-a-uuid'), denied);
-    const digest = createHash('sha256').update(token).digest();
     for (const operation of ['session-time', 'continue-session', 'unknown', 'change-role', 'reset-mfa', 'read-own-profile ']) {
       const response = await service.query('SELECT * FROM firm_access.request_context($1,$2,$3)',
         [digest, operation, a.membershipId]);
@@ -154,6 +187,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
     await changeDuringRequest("UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", a.membershipId);
     const before = calls;
+    assert.equal(await probe(token, a.organizationId), null);
     assert.deepEqual(await get(token), denied);
     assert.deepEqual(await profile(b.membershipId), denied);
     assert.deepEqual(await profile(randomUUID()), denied);
@@ -161,6 +195,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await profile(a.membershipId), self);
     assert.deepEqual(await get(b.sessionToken, second), other);
     await db.query("UPDATE firm_access.memberships SET role = 'unknown' WHERE id = $1", [a.membershipId]);
+    assert.equal(await probe(token, a.organizationId), null);
     assert.deepEqual(await profile(a.membershipId), denied);
     assert.deepEqual(await get(token), denied);
     await db.query("UPDATE firm_access.memberships SET role = 'administrator' WHERE id = $1", [a.membershipId]);
@@ -170,6 +205,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     const setTenant = (tenant: string) => db.query('UPDATE firm_access.identity_tenants SET tenant = $1 WHERE organization_id = $2',
       [tenant, a.organizationId]);
     await setTenant('different-tenant');
+    assert.equal(await probe(token, a.organizationId), null);
     assert.deepEqual(await get(token), denied);
     assert.deepEqual(await profile(a.membershipId), denied);
     await setTenant(mapping.tenant);
@@ -180,6 +216,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await get(token), denied);
     assert.deepEqual(await get(b.sessionToken, second), other);
     await db.query('UPDATE firm_access.organizations SET active = true WHERE id = $1', [a.organizationId]);
+    assert.equal(await probe(token, a.organizationId), null);
     assert.deepEqual(await get(token), denied);
 
     await db.query('UPDATE firm_access.memberships SET active = false WHERE id = $1', [b.membershipId]);
@@ -187,9 +224,12 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     // Even an erroneously unrevoked row cannot authorize an inactive membership.
     const stray = await staleSession(b, '0', '1 hour', '8 hours');
     assert.deepEqual(await get(stray.value, second), denied);
+    assert.equal(await probe(stray.value, b.organizationId), null);
     await db.query('DELETE FROM firm_access.sessions WHERE token_hash = $1', [stray.digest]);
     await db.query('UPDATE firm_access.memberships SET active = true WHERE id = $1', [b.membershipId]);
     assert.deepEqual(await get(b.sessionToken, second), denied);
+    assert.equal(await probe(b.sessionToken, b.organizationId), null);
+    assert.deepEqual(await markers(), expected);
   } finally {
     server.closeAllConnections();
     await server[Symbol.asyncDispose]();
