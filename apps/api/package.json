@@ -5,13 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.ts",
-    "test": "node --test src/*.test.ts",
-    "migrate": "node src/migrate.ts migrate",
-    "seed": "node src/migrate.ts seed"
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",
-    "node-pg-migrate": "9.0.1",
     "pg": "^8.16.3"
   },
   "devDependencies": {

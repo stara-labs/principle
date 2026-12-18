@@ -9,6 +9,29 @@ synthetic staging still explicitly chains the separate seed command after a
 successful migration. The packaged service starts only the server. Do not
 include the staging seed in a production job.
 
+## Tooling and deployment boundary
+
+The `deploy/database` workspace owns the CLI, runner, SQL, demo seed and
+node-pg-migrate dependency. It reuses the existing private connection factory.
+The server has no migration import. Use `npm run migrate --workspace deploy/database`
+for a disposable database. Only synthetic environments may run the separate
+`npm run seed --workspace deploy/database` command.
+
+The standalone Docker target `database-tools` contains no server or web
+bundle. Its default command migrates without seeding. Staging still uses one
+checked digest for the service, migration job and smoke job. The release
+updates the job image only. An image-only symlink preserves the existing
+working directory and the job's exact override
+`node src/migrate.ts migrate && node src/migrate.ts seed`. This works with
+both the previous and revised images. No job change is required to land this
+move. Local Compose uses the deployment CLI directly.
+
+Keep the link until a separately reviewed release contract verifies and
+publishes a dedicated tool digest and switches the migration job independently
+of the app and smoke digest. Verify both old and new job/image pairings on a
+disposable database before changing that contract. Retain the old command
+and image together as the fallback until the rollback window closes.
+
 ## Adoption and compatibility
 
 - The outer transaction owns the original advisory lock, including during
@@ -34,7 +57,7 @@ include the staging seed in a production job.
 
 ## Changes and recovery
 
-Append a numbered SQL file, its digest in `apps/api/src/migration-runner.ts`
+Append a numbered SQL file, its digest in `deploy/database/src/migration-runner.ts`
 and its image allowlist entry. Extend the catalog checks for each supported
 starting and ending version. Keep SQL transaction-safe and schema-qualified.
 Do not use transaction control, down scripts, embedded seeds, application

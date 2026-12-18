@@ -32,7 +32,7 @@ if [[ -n "${PREVIOUS_APP_IMAGE:-}" ]]; then
 else
   {
     echo 'SET ROLE principle_staging_migrator;'
-    cat apps/api/migrations/001-synthetic-records.sql
+    cat deploy/database/migrations/001-synthetic-records.sql
     echo 'CREATE TABLE public.schema_migrations (version integer PRIMARY KEY);'
     echo 'INSERT INTO public.schema_migrations VALUES (1);'
   } | sql
@@ -108,8 +108,18 @@ job "${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}" migrate & second=$!
 wait "$locker"
 wait "$first"
 wait "$second"
-job "$PRI20_APP_IMAGE" migrate
-job "$PRI20_APP_IMAGE" seed
+if [[ -n "${DATABASE_TOOLS_IMAGE:-}" ]]; then
+  docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE"
+  docker run --rm --pull never --network none "$DATABASE_TOOLS_IMAGE" sh -ec '
+    test ! -e /app/apps/api/src/server.ts
+    test ! -e /app/apps/web/dist'
+fi
+if [[ -z "${PREVIOUS_APP_IMAGE:-}" ]]; then
+  [[ $(sql -c "SELECT count(*) FROM public.synthetic_records WHERE key = 'sample-return'") == 0 ]]
+fi
+# Run the exact existing Cloud Run job override against this candidate.
+docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$PRI20_APP_IMAGE" \
+  sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'
 [[ $(sql -c "SELECT 'public.synthetic_records'::regclass::oid") == "$oid" ]]
 [[ $(sql -c "SELECT label FROM public.synthetic_records WHERE key = 'preserved'") == 'Before upgrade' ]]
 [[ $(sql -c "SELECT count(*) FROM public.migration_history") == 2 ]]
@@ -126,10 +136,10 @@ docker exec "$app" node --input-type=module -e '
 '
 # Mutate only a temporary copy inside a disposable container.
 if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$PRI20_APP_IMAGE" sh -ec '
-  cp -R src migrations package.json /tmp/
+  cp -R /app/deploy /app/apps /tmp/
   ln -s /app/node_modules /tmp/node_modules
-  echo "-- edited" >> /tmp/migrations/001-synthetic-records.sql
-  node /tmp/src/migrate.ts migrate' 2>&1); then exit 1; fi
+  echo "-- edited" >> /tmp/deploy/database/migrations/001-synthetic-records.sql
+  node /tmp/deploy/database/src/migrate.ts migrate' 2>&1); then exit 1; fi
 [[ "$message" == "Database migrate failed." ]]
 sql -c 'GRANT SELECT(name) ON public.migration_history TO principle_staging_runtime'
 echo "Checking unexpected column read"

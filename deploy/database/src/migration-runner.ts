@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MigrationBuilder } from 'node-pg-migrate';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 const directory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const manifest = [
@@ -126,7 +126,7 @@ async function checkHistory(client: PoolClient, complete: boolean) {
 }
 
 // Called only inside migrate() with the legacy transaction lock held.
-export async function applyMigrations(client: PoolClient) {
+async function applyMigrations(client: PoolClient) {
   const { runner } = await import('node-pg-migrate');
   const migrations = await loadSql();
   const state = await inspect(client);
@@ -160,4 +160,37 @@ export async function applyMigrations(client: PoolClient) {
   if (state === 'empty') await client.query('INSERT INTO public.schema_migrations VALUES (1)');
   requireState(await inspect(client) === 'tracked');
   await checkHistory(client, true);
+}
+
+export async function migrate(pool: Pool) {
+  const client = await pool.connect();
+  let discard = true;
+  let connectionError: Error | undefined;
+  const onClientError = (error: Error) => {
+    connectionError ??= error;
+  };
+  client.on('error', onClientError);
+  try {
+    await client.query('BEGIN');
+    try {
+      // Serialize migration runners, including before the version table exists.
+      await client.query('SELECT pg_advisory_xact_lock(1409017, 1)');
+      await client.query('SET LOCAL search_path = pg_catalog');
+      await applyMigrations(client);
+      await client.query('COMMIT');
+      if (connectionError) throw connectionError;
+      discard = false;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+        discard = false;
+      } catch {
+        // Keep the original error and remove the connection with uncertain state.
+      }
+      throw error;
+    }
+  } finally {
+    client.off('error', onClientError);
+    client.release(discard || connectionError !== undefined);
+  }
 }

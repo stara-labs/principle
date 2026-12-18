@@ -137,7 +137,7 @@ test upgrade and previous-image compatibility, and repair committed schema forwa
 Destructive changes require a successful isolated restore rehearsal.
 
 Set `DATABASE_URL` to the URL of your disposable PostgreSQL 17 database. Run
-`npm run migrate --workspace apps/api` and then `npm run seed --workspace apps/api`.
+`npm run migrate --workspace deploy/database` and then `npm run seed --workspace deploy/database`.
 Start the API with `npm start --workspace apps/api`. The migration commits the schema
 and version together. The seed can run again without inserting a duplicate sample.
 

@@ -12,7 +12,7 @@ const cases = [
     expected: 'API database initialization failed (connector metadata: deadline exceeded).\n',
   },
   ...['migrate', 'seed'].map(action => ({
-    args: ['src/migrate.ts', action],
+    args: ['../../deploy/database/src/migrate.ts', action],
     role: 'migrator',
     expected: `Database ${action} startup failed (connector metadata: deadline exceeded).\n`,
   })),

@@ -1,0 +1,15 @@
+{
+  "name": "@principle/database-tools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "node src/migrate.ts migrate",
+    "seed": "node src/migrate.ts seed"
+  },
+  "dependencies": {
+    "@google-cloud/cloud-sql-connector": "1.13.1",
+    "node-pg-migrate": "9.0.1",
+    "pg": "^8.16.3"
+  }
+}
