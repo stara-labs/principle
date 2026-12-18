@@ -54,7 +54,7 @@ BEGIN
   -- No implicit admin override. Sensitive operations require a separate freshness check.
   IF capability IN ('read-own-profile', 'session-time') THEN
     IF current_role_name NOT IN ('administrator', 'member') OR target <> candidate.membership_id THEN RETURN; END IF;
-  ELSIF capability = 'read-staff-directory' THEN
+  ELSIF capability IN ('read-staff-directory', 'invite-staff') THEN
     IF current_role_name <> 'administrator' OR target <> candidate.organization_id THEN RETURN; END IF;
   ELSE
     RETURN;
@@ -98,6 +98,16 @@ LANGUAGE sql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE capability IN ('read-own-profile', 'read-staff-directory')
 $$;
 REVOKE ALL ON FUNCTION firm_access.request_context(bytea, text, uuid) FROM PUBLIC;
+
+-- Owner-internal to a future fixed staff issuance command. Never expose as a
+-- preflight or pass its result across transactions. No invitation is issued here.
+CREATE FUNCTION firm_access.staff_invitation_actor(digest bytea, firm uuid)
+RETURNS TABLE (organization_id uuid, membership_id uuid)
+LANGUAGE sql STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.organization_id, c.membership_id
+    FROM firm_access.checked_session(digest, 'invite-staff', firm, false) c
+$$;
+REVOKE ALL ON FUNCTION firm_access.staff_invitation_actor(bytea, uuid) FROM PUBLIC;
 
 CREATE FUNCTION firm_access.session_time(digest bytea, target uuid)
 RETURNS TABLE (remaining_ms integer, deadline text)

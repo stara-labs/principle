@@ -322,3 +322,20 @@ and never infer session validity from a local timer. Future transport must
 prevent caching and cross-site writes and handle stale responses. The countdown,
 other meaningful activity, protected refresh/expiry audit and candidate
 qualification remain separate work.
+
+### Staff invitation actor (PRI-62)
+
+Only the future PRI-40 staff issuance command may use
+`staff_invitation_actor(digest, firm)` internally. Keep it and
+`checked_session` inaccessible to request roles. Call in the same READ
+COMMITTED transaction as the write, after any other lock waits. Use only the
+returned Organization and Membership for scope and attribution. Never cache
+a result or treat an earlier successful check as permission to write.
+An empty result means deny. Fail closed on errors and keep responses neutral.
+
+The [PRI-30 matrix](../../../docs/discovery/pri-30/README.md) uses a valid
+administrator session for Invite staff. This check supplies no evidence of
+fresh authentication. It covers neither sensitive actions nor first-admin
+provisioning. The read guard cannot select this operation. There is no issuance
+command or grant here. Recipient rules, idempotency, protected evidence and
+delivery remain with PRI-40.
