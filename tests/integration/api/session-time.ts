@@ -88,8 +88,15 @@ export async function checkSessionTime(db: pg.Pool, service: pg.Pool,
     await at(i * (hour - 1));
     assert.deepEqual(await resume(active), { remainingMs: hour, deadline: 'idle' });
   }
-  await at(7 * hour);
-  assert.deepEqual(await resume(active), { remainingMs: hour, deadline: 'absolute' });
+  // Both callers request more than the time left. The second sees the absolute tie.
+  await at(7 * hour + 1);
+  const attempts = await Promise.all([resume(active), resume(active)]);
+  assert.deepEqual(attempts.filter(Boolean), [{ remainingMs: hour - 1, deadline: 'absolute' }]);
+  assert.equal(attempts.filter(result => result === null).length, 1);
+  const persisted = await db.query(`SELECT idle_until = hard_until AS capped,
+    hard_until = started_at + interval '8 hours' AS fixed FROM firm_access.sessions WHERE token_hash = $1`,
+    [digest(active)]);
+  assert.deepEqual(persisted.rows, [{ capped: true, fixed: true }]);
   await at(8 * hour - 1);
   assert.equal(await resume(active), null);
   assert.deepEqual(await poll(active), { remainingMs: 1, deadline: 'absolute' });
