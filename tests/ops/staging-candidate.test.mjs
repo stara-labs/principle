@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
-import { verifyCandidate } from './staging-smoke.mjs';
+import { verifyCandidate } from '../../deploy/staging-smoke/staging-smoke.mjs';
 
 const audience = 'https://principle-staging-app-819610010044.us-central1.run.app';
 const origin = audience.replace('https://', 'https://candidate---');

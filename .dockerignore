@@ -20,5 +20,11 @@
 !apps/web/public/
 !apps/web/public/Inter-OFL.txt
 
-# Keep colocated legacy tests out of application build contexts.
+!deploy/
+!deploy/staging-smoke/
+!deploy/staging-smoke/staging-smoke.mjs
+
+# Never ship test sources or fixtures.
+**/fixtures/
+**/tests/
 **/*.test.*

@@ -28,6 +28,8 @@ COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /app/apps/web/dist/ /usr/share/nginx/html/
 
 FROM api AS app
+# Cloud Run overrides CMD on this image. A regular file preserves the CLI main guard.
+COPY --chmod=0444 deploy/staging-smoke/staging-smoke.mjs /app/apps/api/src/staging-smoke.mjs
 COPY --from=web-build /app/apps/web/dist/ /app/apps/web/dist/
 ENV API_HOST=0.0.0.0 \
     WEB_ROOT=/app/apps/web/dist
