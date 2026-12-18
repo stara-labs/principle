@@ -35,6 +35,7 @@ export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool
     ORDER BY f.stage, f.operation`, [a.membershipId, firm]);
   assert.deepEqual(failures.rows, [
     { operation: 'correct', stage: 'command' }, { operation: 'issue', stage: 'command' },
+    { operation: 'issue', stage: 'command' }, { operation: 'issue', stage: 'denial' },
     { operation: 'issue', stage: 'observation' }, { operation: 'issue', stage: 'observation' },
   ]);
 

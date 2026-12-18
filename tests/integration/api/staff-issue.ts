@@ -67,6 +67,9 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(sent.length, 0);
     assert.equal(await issue(id, address, b.organizationId), null);
     assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
+      AND actor_id = $1 AND organization_id = $2 AND action_id IS NULL`, [a.membershipId, firm])).rowCount, 1);
+    assert.equal(await issue(id, address, firm, 'unknown'), null);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
       AND actor_id IS NULL AND organization_id IS NULL`)).rowCount, 1);
     await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) TO access_owner');
     for (const email of ['@firm.example', 'a@firm', ' ' + address, address + '\n', 'a@-firm.example']) {
@@ -79,6 +82,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(await issue(id, address + '\0'), null);
     assert.equal(await issue(id, address, b.organizationId), null);
     assert.equal(await issue(id, address, firm, b.sessionToken), null);
+    assert.equal(await issue(id, address, firm, 'unknown'), null);
     await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
     await db.query("UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", [a.membershipId]);
     assert.equal(await issue(id), null);
@@ -127,9 +131,15 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     }
     assert.equal(await count(), 3);
     assert.equal(sent.length, 3);
-    assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE outcome = 'denied'")).rowCount, 13);
+    assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE outcome = 'denied'")).rowCount, 14);
     assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance WHERE organization_id IS NULL
-      AND actor_id IS NULL AND invitation_id IS NULL AND outcome = 'denied' AND reason = 'authority'`)).rowCount, 2);
+      AND actor_id IS NULL AND invitation_id IS NULL AND outcome = 'denied' AND reason = 'authority'`)).rowCount, 1);
+    for (const session of [a, b]) {
+      assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance
+        WHERE organization_id = $1 AND actor_id = $2 AND actor_role = 'administrator'
+          AND outcome = 'denied' AND reason = 'authority' AND target_id IS NULL AND invitation_id IS NULL`,
+        [session.organizationId, session.membershipId])).rowCount, 1);
+    }
     assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance e
       JOIN firm_access.memberships m ON m.id = e.actor_id
       JOIN firm_access.identities p ON p.id = m.identity_id AND p.verified_email = e.verified_email
@@ -165,7 +175,20 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     const email = 'ack.lee@firm.example';
     await db.query(`UPDATE firm_access.fixture_clock SET instant =
       (SELECT expires_at FROM firm_access.staff_invitations WHERE id = $1)`, [receipt!.reference]);
+    const expiry = async () => (await db.query(`SELECT e.invitation_id FROM protected_audit.staff_issuance e
+      JOIN firm_access.staff_actions d ON d.id = e.action_id AND d.invitation_id = e.invitation_id
+      WHERE e.invitation_id = $1 AND e.actor_id = $2 AND e.organization_id = $3
+        AND e.outcome = 'expired' AND e.actor_role = 'administrator'`, [receipt!.reference, a.membershipId, firm])).rows;
+    await db.query(`ALTER TABLE protected_audit.staff_issuance ADD CONSTRAINT no_expiry
+      CHECK (outcome <> 'expired') NOT VALID`);
+    assert.equal(await issue(randomUUID(), email), null);
+    assert.deepEqual(await expiry(), []);
+    assert.equal(await count(), 5);
+    assert.equal((await db.query('SELECT FROM firm_access.staff_invitations WHERE id = $1 AND retired_at IS NULL',
+      [receipt!.reference])).rowCount, 1);
+    await db.query('ALTER TABLE protected_audit.staff_issuance DROP CONSTRAINT no_expiry');
     assert.deepEqual(await issue(ambiguous, email), receipt);
+    assert.deepEqual(await expiry(), [{ invitation_id: receipt!.reference }]);
     const delayed = await db.connect();
     try {
       await delayed.query('BEGIN');
@@ -198,6 +221,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.notEqual(replacement.reference, receipt!.reference);
     assert.deepEqual(await issue(ambiguous, email), { ...receipt, delivery: 'sent' });
     assert.equal(sent.length, 6);
+    assert.deepEqual(await expiry(), [{ invitation_id: receipt!.reference }]);
     assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations WHERE work_email = $1
       AND retired_at IS NULL AND id = $2`, [email, replacement.reference])).rowCount, 1);
     await db.query(guard);

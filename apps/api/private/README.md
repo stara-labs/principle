@@ -410,9 +410,16 @@ The server-generated offer reference is not a credential. Keep the internal
 dispatch identifier, session material, address and sender diagnostics out of
 responses and logs. Restricted staff receipts live separately because existing
 onboarding evidence requires an initial-administrator reason. They cover
-creation, resend, cancellation, correction, replay, neutral denial and sender observations. A denied same-firm member is
-attributed through a separate profile check for evidence only. Foreign or
-unverifiable requests record no claimed firm or actor.
+creation, resend, cancellation, correction, replay, expiry, neutral denial
+and sender observations. The first authorized contact with an expired,
+unretired offer records its original issuance ID and the observing actor.
+This neither changes the deadline nor schedules a job. For denied authority,
+an independent profile check attributes a valid session to its home firm
+and membership only, including when a different firm was requested.
+Unverifiable sessions remain unattributed. No foreign target is copied.
+
+Preserve the original request UUID alongside the firm for internal recovery.
+An offer reference alone cannot distinguish multiple resends.
 
 Command or observation errors roll back the attempted change inside a
 subtransaction. A separate protected failure writer uses the locked actor or

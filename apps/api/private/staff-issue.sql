@@ -52,11 +52,12 @@ DECLARE
   minutes integer;
   offer firm_access.staff_invitations%ROWTYPE;
   issued timestamptz;
+  expired_action uuid;
 BEGIN
   IF op IS NULL OR op NOT IN ('issue','resend','cancel','correct') THEN RETURN; END IF;
   -- Serialize issuance and policy changes per firm. Use the handle only to
   -- discover the lock target. The actual authority check follows the wait.
-  SELECT o.invitation_minutes, s.membership_id INTO minutes, candidate FROM firm_access.organizations o
+  SELECT o.invitation_minutes INTO minutes FROM firm_access.organizations o
     JOIN firm_access.sessions s ON s.organization_id = o.id
     WHERE o.id = firm AND s.token_hash = digest AND s.revoked_at IS NULL
     FOR NO KEY UPDATE OF o;
@@ -74,9 +75,12 @@ BEGIN
   END IF;
   IF actor IS NULL THEN
     -- Independently verify attribution. A profile check never permits issuance.
+    -- Attribute a valid session only to its verified home firm, even if
+    -- the claimed firm is wrong. Never copy the claimed target into history.
+    SELECT s.membership_id INTO candidate FROM firm_access.sessions s
+      WHERE s.token_hash = digest AND s.revoked_at IS NULL;
     SELECT a.organization_id, a.membership_id INTO scope_id, actor
-      FROM firm_access.checked_session(digest, 'read-own-profile', candidate, false) a
-      WHERE a.organization_id = firm;
+      FROM firm_access.checked_session(digest, 'read-own-profile', candidate, false) a;
     BEGIN
       PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, op, 'denied', 'authority');
     EXCEPTION WHEN OTHERS THEN
@@ -88,6 +92,18 @@ BEGIN
   -- Roll back the action and its success receipt as a unit. Keep the
   -- verified standing locks outside this block for failure attribution.
   BEGIN
+    issued := clock_timestamp();
+    -- Observe expiry on authorized contact, including a retry or a fresh
+    -- same-address issue. Never change the offer just to report a denial.
+    FOR expired_action IN
+      SELECT d.id FROM firm_access.staff_invitations i
+        JOIN firm_access.staff_actions d ON d.invitation_id = i.id AND d.organization_id = i.organization_id
+        WHERE i.organization_id = scope_id AND i.retired_at IS NULL AND i.expires_at <= issued
+          AND (i.id = target OR i.work_email = recipient COLLATE "C")
+          AND d.operation IN ('issue','correct')
+    LOOP
+      PERFORM protected_audit.record_staff_issue(scope_id, actor, expired_action, op, 'expired');
+    END LOOP;
     SELECT d.* INTO action FROM firm_access.staff_actions d
       WHERE d.organization_id = scope_id AND d.request_id = request_id_arg;
     IF FOUND THEN
@@ -102,7 +118,6 @@ BEGIN
       RETURN;
     END IF;
 
-    issued := clock_timestamp();
     IF request_id_arg IS NULL OR (op = 'issue') <> (target IS NULL)
       OR (op <> 'issue' AND (prior.id IS NULL OR prior.retired_at IS NOT NULL OR prior.expires_at <= issued))
       OR (op IN ('resend','cancel') AND recipient IS NOT NULL)

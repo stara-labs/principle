@@ -14,7 +14,7 @@ CREATE TABLE protected_audit.staff_issuance (
   target_id uuid,
   invitation_id uuid,
   reason text CHECK (reason IN ('authority','conflict','recipient_or_request')),
-  outcome text NOT NULL CHECK (outcome IN ('created','cancelled','corrected','resend_requested','replayed','denied','sent','failed','unknown','confirmed_sent')),
+  outcome text NOT NULL CHECK (outcome IN ('created','cancelled','corrected','resend_requested','replayed','denied','sent','failed','unknown','confirmed_sent','expired')),
   CHECK ((outcome = 'confirmed_sent') = (unknown_receipt_id IS NOT NULL)),
   CHECK ((outcome = 'denied') = (action_id IS NULL)),
   CHECK ((outcome = 'denied') = (reason IS NOT NULL)),
@@ -22,6 +22,7 @@ CREATE TABLE protected_audit.staff_issuance (
   CHECK (num_nonnulls(organization_id, actor_id, verified_email, actor_role) = 4
     OR (outcome = 'denied' AND num_nonnulls(organization_id, actor_id, verified_email, actor_role) = 0))
 );
+CREATE UNIQUE INDEX one_staff_expiry ON protected_audit.staff_issuance (invitation_id) WHERE outcome = 'expired';
 REVOKE ALL ON protected_audit.staff_issuance FROM PUBLIC;
 
 -- Write outside the rolled-back action subtransaction. No exception text,
@@ -75,7 +76,24 @@ BEGIN
     RETURN;
   END IF;
   -- Bind observations to the initiating action, even after cancellation or a role change.
-  IF result = 'confirmed_sent' THEN
+  IF result = 'expired' THEN
+    -- The action ID identifies the original issuance. The snapshot belongs
+    -- to the current administrator who encountered the expired invitation.
+    INSERT INTO protected_audit.staff_issuance
+      (organization_id, actor_id, verified_email, actor_role, operation, action_id, invitation_id, outcome)
+    SELECT m.organization_id, m.id, p.verified_email, m.role, op, d.id, d.invitation_id, result
+      FROM firm_access.memberships m JOIN firm_access.identities p
+        ON p.id = m.identity_id AND p.organization_id = m.organization_id
+      JOIN firm_access.staff_actions d ON d.organization_id = m.organization_id
+        AND d.id = action_key AND d.operation IN ('issue','correct')
+      WHERE m.organization_id = firm AND m.id = actor AND m.active AND m.role = 'administrator'
+      ON CONFLICT (invitation_id) WHERE outcome = 'expired' DO NOTHING;
+    IF NOT FOUND AND NOT EXISTS (SELECT FROM protected_audit.staff_issuance
+      WHERE organization_id = firm AND action_id = action_key AND outcome = 'expired') THEN
+      RAISE EXCEPTION 'staff expiry evidence unavailable';
+    END IF;
+    RETURN;
+  ELSIF result = 'confirmed_sent' THEN
     INSERT INTO protected_audit.staff_issuance
       (organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id,
        invitation_id, outcome, unknown_receipt_id)
