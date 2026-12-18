@@ -295,3 +295,30 @@ remaining role checks, expiry and continuation (PRI-51), protected audit
 evidence and each actual endpoint. The triggers protect existing sessions
 when active flags change. They grant no lifecycle permissions. To roll back,
 disable invocation and retain revocation state.
+
+### Session time and explicit continuation (PRI-51, review 1)
+
+Private and disabled. No endpoint, runtime grant or migration registration.
+Use a dedicated autocommit pool. Only the server chooses the operation.
+Supply the opaque token and the expected Membership ID. The guard verifies
+that binding and current standing under the same locks as a protected read.
+
+- `sessionTime` is for polling. Neither it nor ordinary protected reads
+  change a deadline. Keep its database role limited to schema usage and
+  `session_time(bytea, uuid)` execution for this operation.
+- `continueSession` requires a deliberate Continue action. Keep
+  `continue_session(bytea, uuid)` execution separate from polling. Never
+  grant the internal `checked_session` function. After acquiring the session
+  write lock the server checks current time and validity again. Only when
+  idle is limiting can it reset idle to one hour from that check, capped
+  at eight hours from session creation. It cannot refresh authentication.
+
+Both return `{ remainingMs, deadline }` at the server check. Time is rounded
+up to milliseconds. Offer Continue only for `idle`. For `absolute` (including
+ties) require fresh sign-in at expiry. This snapshot is advisory and confers
+no access. Null means unavailable, including denied or stale continuation
+and uncertain commit. Suppress stale controls, never retry a write automatically
+and never infer session validity from a local timer. Future transport must
+prevent caching and cross-site writes and handle stale responses. The countdown,
+other meaningful activity, protected refresh/expiry audit and candidate
+qualification remain separate work.
