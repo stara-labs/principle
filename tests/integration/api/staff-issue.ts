@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
+import { checkStaffRestart } from './staff-restart.ts';
 import { checkStaffRecovery } from './staff-recovery.ts';
 import { checkStaffLifecycle } from './staff-lifecycle.ts';
 import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
@@ -10,6 +11,9 @@ import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/p
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
 export async function checkStaffIssue(db: pg.Pool, connection: string, a: Session, b: Session) {
+  const sender = new URL(connection);
+  sender.username = 'staff_sender';
+  sender.password = randomUUID();
   const issuer = new URL(connection);
   const observer = new URL(connection);
   issuer.username = 'staff_issuer';
@@ -25,10 +29,15 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     SET ROLE audit_owner;
     ${await load('staff-issue-audit.sql')}
     RESET ROLE;
+    GRANT EXECUTE ON FUNCTION protected_audit.staff_failure(uuid,uuid,text,uuid,text) TO access_owner;
+    CREATE ROLE staff_sender LOGIN PASSWORD '${sender.password}';
+    GRANT USAGE ON SCHEMA firm_access TO staff_sender;
+    GRANT EXECUTE ON FUNCTION firm_access.accept_staff_handoff(uuid,uuid,text) TO staff_sender;
     CREATE ROLE staff_issuer LOGIN PASSWORD '${issuer.password}';
     CREATE ROLE staff_observer LOGIN PASSWORD '${observer.password}';
     GRANT USAGE ON SCHEMA firm_access TO staff_issuer, staff_observer;
     GRANT EXECUTE ON FUNCTION firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) TO staff_issuer;
+    GRANT EXECUTE ON FUNCTION firm_access.reconcile_staff_send(uuid,uuid) TO staff_observer;
     GRANT EXECUTE ON FUNCTION firm_access.finish_staff_send(uuid,text,uuid) TO staff_observer;
   `);
   const app = new pg.Pool({ connectionString: issuer.href });
@@ -56,10 +65,18 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(await issue(id), null); // A missing protected writer must roll back creation.
     assert.equal(await count(), 0);
     assert.equal(sent.length, 0);
+    assert.equal(await issue(id, address, b.organizationId), null);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
+      AND actor_id IS NULL AND organization_id IS NULL`)).rowCount, 1);
     await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) TO access_owner');
     for (const email of ['@firm.example', 'a@firm', ' ' + address, address + '\n', 'a@-firm.example']) {
       assert.equal(await issue(id, email), null);
     }
+    const [{ verified_email: existing }] = (await db.query(`SELECT p.verified_email FROM firm_access.identities p
+      JOIN firm_access.memberships m ON m.identity_id = p.id WHERE m.id = $1`, [a.membershipId])).rows;
+    assert.equal(await issue(id, existing), null);
+    assert.equal(await issue('malformed'), null);
+    assert.equal(await issue(id, address + '\0'), null);
     assert.equal(await issue(id, address, b.organizationId), null);
     assert.equal(await issue(id, address, firm, b.sessionToken), null);
     await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
@@ -110,7 +127,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     }
     assert.equal(await count(), 3);
     assert.equal(sent.length, 3);
-    assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE outcome = 'denied'")).rowCount, 10);
+    assert.equal((await db.query("SELECT FROM protected_audit.staff_issuance WHERE outcome = 'denied'")).rowCount, 13);
     assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance WHERE organization_id IS NULL
       AND actor_id IS NULL AND invitation_id IS NULL AND outcome = 'denied' AND reason = 'authority'`)).rowCount, 2);
     assert.equal((await db.query(`SELECT FROM protected_audit.staff_issuance e
@@ -189,6 +206,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     await policy(10);
     await checkStaffLifecycle(db, app, sink, a, b);
     await checkStaffRecovery(db, app, sink, a, b);
+    await checkStaffRestart(db, app, sink, a, b, issuer.href, observer.href, sender.href);
   } finally {
     await Promise.all([app.end(), sink.end()]);
   }

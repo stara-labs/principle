@@ -1,4 +1,4 @@
--- Pending after audit.sql, same isolated owner. No grants, jobs or initial data.
+-- Pending after audit.sql and staff-issue-audit.sql, same isolated owner. No grants, jobs or initial data.
 BEGIN;
 
 -- Optional bounded detail. Derive firm and time once, then allow the two
@@ -90,6 +90,10 @@ BEGIN
       WHERE organization_id = firm AND case_id = case_ref AND receipt_id = receipt AND tier = evidence
         AND hold_actor = actor AND held_at IS NULL AND clock_timestamp() < hold_before
         AND ((evidence = 'core' AND EXISTS (SELECT FROM protected_audit.events
+                WHERE organization_id = firm AND receipt_id = receipt
+              UNION ALL SELECT FROM protected_audit.staff_issuance
+                WHERE organization_id = firm AND receipt_id = receipt
+              UNION ALL SELECT FROM protected_audit.staff_failures
                 WHERE organization_id = firm AND receipt_id = receipt))
           OR (evidence = 'supplementary' AND EXISTS (SELECT FROM protected_audit.diagnostics
                 WHERE organization_id = firm AND receipt_id = receipt)));
@@ -113,6 +117,7 @@ DECLARE
   as_of constant timestamptz := statement_timestamp();
   core_count bigint;
   detail_count bigint;
+  removed bigint;
 BEGIN
   BEGIN
     DELETE FROM protected_audit.diagnostics d
@@ -128,6 +133,22 @@ BEGIN
           WHERE h.organization_id = firm AND h.receipt_id = e.receipt_id AND h.tier = 'core'
             AND h.held_at IS NOT NULL AND h.released_at IS NULL);
     GET DIAGNOSTICS core_count = ROW_COUNT;
+
+    DELETE FROM protected_audit.staff_issuance e
+      WHERE e.organization_id = firm AND e.occurred_at + interval '2 years' <= as_of
+        AND NOT EXISTS (SELECT FROM protected_audit.case_targets h
+          WHERE h.organization_id = firm AND h.receipt_id = e.receipt_id AND h.tier = 'core'
+            AND h.held_at IS NOT NULL AND h.released_at IS NULL);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    core_count := core_count + removed;
+
+    DELETE FROM protected_audit.staff_failures e
+      WHERE e.organization_id = firm AND e.occurred_at + interval '2 years' <= as_of
+        AND NOT EXISTS (SELECT FROM protected_audit.case_targets h
+          WHERE h.organization_id = firm AND h.receipt_id = e.receipt_id AND h.tier = 'core'
+            AND h.held_at IS NOT NULL AND h.released_at IS NULL);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    core_count := core_count + removed;
 
     DELETE FROM protected_audit.case_targets WHERE organization_id = firm
       AND ((held_at IS NULL AND hold_before <= as_of)

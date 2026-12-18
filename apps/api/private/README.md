@@ -98,7 +98,7 @@ Before closing PRI-52 or enabling this path:
 
 [retention.sql](retention.sql) is disabled. Only the [disposable PostgreSQL 17
 suite](../../../tests/integration/api/retention.ts) installs it as the audit
-owner after audit.sql. No jobs, grants, application routes or live migration.
+owner after audit.sql and staff-issue-audit.sql. No jobs, grants, application routes or live migration.
 
 - `protected_audit.purge(firm)` uses the calling statement's start time
   (`statement_timestamp()`), fixed even across a lock wait. In UTC, delete
@@ -371,22 +371,30 @@ does not establish whether a prior commit succeeded.
   validation or missing protected receipt leaves the original unchanged.
 
 Each action has a server-generated audit ID distinct from the private dispatch
-handle. The trusted synthetic sender receives that ID with the original send.
-After the three-second timeout, the observer first commits `unknown`. Only
-the same pending send resolving with `{ delivery: 'sent', actionId }` for that
-action can confirm it later. The action ID correlates evidence and grants no
-authority. The original server call holds the dispatch handle. The observer
-checks both identifiers against one unresolved attempt. It records confirmation
-time and the original restricted receipt ID atomically with the status update.
-The original receipt, cancellation, replacement and deadlines remain unchanged.
+handle. Only the initiating call gets both. After a three-second timeout it
+records uncertainty. A late positive reply on the same promise can confirm
+only its original action by matching both identifiers.
 
-A bare late status, rejection, mismatched ID, process loss or unavailable
-confirmation writer leaves uncertainty unresolved. There is no external lookup,
-durable worker or manual status override. Check the same action for the last
-committed result and retain its offer reference for support. Keep the sender
-and observer server-owned. This in-process test seam cannot establish provider
-authenticity or delivery to a mailbox. These pending definitions replace the
-observer signature in fresh disposable databases only. No upgrade is provided.
+For restart recovery use separate server-owned autocommit pools.
+
+1. At synthetic acceptance the sender calls `acceptStaffHandoff` with the
+   original action ID, offer reference and exact recipient. Its restricted
+   function writes one timestamp on that specific unresolved attempt.
+   This commit defines acceptance in the disposable sender. A missing,
+   duplicate or uncertain acknowledgment returns `unknown`. Never infer a
+   negative or resend from it. Neither issuer nor observer can write this marker.
+2. A fresh internal observer can call `reconcileStaffSend` with the original firm
+   and request UUID. It needs no dispatch handle, sender, recipient, customer
+   session or supplied status. It locks that one action. Without positive
+   evidence it returns the stored state. With evidence it records any missing
+   initial uncertainty, then links one protected confirmation to it. An audit
+   error leaves the corresponding update unapplied. Retry observation only.
+3. A customer status retry still uses the original authorized command. The
+   observer is never a customer lookup. Reconciliation can confirm history
+   after cancellation or correction but cannot modify either offer.
+
+No external lookup, scheduled worker, provider trust decision or manual override
+is included. Fresh disposable installations only. No live upgrade is provided.
 
 Delivery status is specific to the requested action.
 
@@ -404,8 +412,24 @@ responses and logs. Restricted staff receipts live separately because existing
 onboarding evidence requires an initial-administrator reason. They cover
 creation, resend, cancellation, correction, replay, neutral denial and sender observations. A denied same-firm member is
 attributed through a separate profile check for evidence only. Foreign or
-unverifiable requests record no claimed firm or actor. Failed transactions cannot retain their own
-receipt. Before enablement, review independent attempt recording,
-retention and holds for these receipts, operational support,
-timeouts, issuer suspension and pending-offer cancellation, and the remaining
-lifecycle and delivery rules. Disable invocation and preserve evidence on rollback.
+unverifiable requests record no claimed firm or actor.
+
+Command or observation errors roll back the attempted change inside a
+subtransaction. A separate protected failure writer uses the locked actor or
+original restricted snapshot. This covers a rejected receipt, including a
+denial writer failure. A total database outage or aborted outer transaction
+cannot preserve that record. Check committed state after recovery and never
+infer success from silence.
+
+[PRI-29](../../../docs/discovery/pri-29/README.md) and the existing core
+retention functions govern firm-scoped staff receipts, failures and confirmations.
+Each has its own two-year UTC cutoff and exact case holds. Confirmation copies
+the original restricted attribution so the earlier receipt can expire.
+No supplementary detail is collected. Unattributed evidence has no firm
+custodian. Before enablement, establish separate authority for its retention
+and holds, operational recovery during total store loss, and retention for
+operational rows. Do not let a firm purge unscoped events. Disable invocation
+and preserve evidence on rollback.
+
+See the [acceptance checks](../../../tests/integration/api/PRI-40.md) for
+scope, reproduction and downstream link and walkthrough qualification.

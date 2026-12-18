@@ -37,7 +37,7 @@ export async function checkStaffRecovery(db: pg.Pool, app: pg.Pool, sink: pg.Poo
 
   const rows = async (sql: string, params: string[]) => (await db.query(sql, params)).rows;
   const confirmations = (id: string) => rows(`SELECT e.invitation_id, e.outcome
-    FROM protected_audit.staff_send_confirmations c
+    FROM protected_audit.staff_issuance c
     JOIN protected_audit.staff_issuance e ON e.receipt_id = c.unknown_receipt_id
     WHERE e.action_id = $1`, [id]);
   const state = () => rows(`SELECT id, work_email, issued_at, expires_at, retired_at
@@ -48,17 +48,17 @@ export async function checkStaffRecovery(db: pg.Pool, app: pg.Pool, sink: pg.Poo
   const [{ attempt_id: dispatch }] = await rows('SELECT attempt_id FROM firm_access.staff_actions WHERE id = $1',
     [live.id()]);
   await assert.rejects(observe(app, dispatch, live.id()), { code: '42501' });
-  await assert.rejects(sink.query('SELECT FROM protected_audit.staff_send_confirmations'), { code: '42501' });
+  await assert.rejects(sink.query('SELECT FROM protected_audit.staff_issuance'), { code: '42501' });
   assert.equal((await observe(sink, dispatch, other.id())).rows[0].result, null);
   assert.equal((await observe(sink, dispatch, old.id())).rows[0].result, null);
   other.confirm(live.id()); // A foreign acknowledgment cannot resolve either attempt.
   assert.deepEqual(await other.issue(), foreign);
   assert.deepEqual(await live.issue(), current);
 
-  await db.query(`ALTER TABLE protected_audit.staff_send_confirmations
-    ADD CONSTRAINT offline CHECK (false) NOT VALID`);
-  await assert.rejects(observe(sink, dispatch, live.id()), { code: '23514' });
-  await db.query('ALTER TABLE protected_audit.staff_send_confirmations DROP CONSTRAINT offline');
+  await db.query(`ALTER TABLE protected_audit.staff_issuance
+    ADD CONSTRAINT offline CHECK (outcome <> 'confirmed_sent') NOT VALID`);
+  assert.equal((await observe(sink, dispatch, live.id())).rows[0].result, null);
+  await db.query('ALTER TABLE protected_audit.staff_issuance DROP CONSTRAINT offline');
   assert.deepEqual(await live.issue(), current);
   assert.deepEqual(await confirmations(live.id()), []);
 
