@@ -4,25 +4,47 @@ CREATE TABLE firm_access.staff_invitations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL,
   issuer_id uuid NOT NULL,
-  request_id uuid NOT NULL,
   work_email text COLLATE "C" NOT NULL,
   role text NOT NULL DEFAULT 'member' CHECK (role = 'member'),
   issued_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL CHECK (expires_at > issued_at),
   retired_at timestamptz,
-  delivery text NOT NULL DEFAULT 'unknown' CHECK (delivery IN ('unknown','sent','failed')),
-  observed_at timestamptz,
-  attempt_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   FOREIGN KEY (organization_id, issuer_id) REFERENCES firm_access.memberships (organization_id, id),
-  UNIQUE (organization_id, request_id)
+  UNIQUE (organization_id, id)
 );
 CREATE UNIQUE INDEX pending_staff_address ON firm_access.staff_invitations (organization_id, work_email)
   WHERE retired_at IS NULL;
 
-CREATE FUNCTION firm_access.issue_staff(digest bytea, firm uuid, request_id_arg uuid, recipient text)
-RETURNS TABLE (reference uuid, expires_at timestamptz, delivery text, dispatch uuid)
+-- Each explicit action has its own replay key, immutable audit correlation
+-- and (only for sends) private observation handle. No delivery updates an offer.
+CREATE TABLE firm_access.staff_actions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct')),
+  target_id uuid,
+  invitation_id uuid NOT NULL,
+  attempt_id uuid UNIQUE,
+  delivery text CHECK (delivery IN ('unknown','sent','failed')),
+  observed_at timestamptz,
+  UNIQUE (organization_id, request_id),
+  FOREIGN KEY (organization_id, actor_id) REFERENCES firm_access.memberships (organization_id, id),
+  FOREIGN KEY (organization_id, target_id) REFERENCES firm_access.staff_invitations (organization_id, id),
+  FOREIGN KEY (organization_id, invitation_id) REFERENCES firm_access.staff_invitations (organization_id, id),
+  CHECK ((operation = 'issue') = (target_id IS NULL)),
+  CHECK ((operation = 'cancel') = (attempt_id IS NULL)),
+  CHECK ((operation = 'cancel') = (delivery IS NULL))
+);
+CREATE UNIQUE INDEX one_unresolved_send ON firm_access.staff_actions (invitation_id) WHERE delivery = 'unknown';
+
+CREATE FUNCTION firm_access.staff_action(digest bytea, firm uuid, request_id_arg uuid,
+  op text, target uuid, recipient text)
+RETURNS TABLE (reference uuid, expires_at timestamptz, delivery text, dispatch uuid, address text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
+  action firm_access.staff_actions%ROWTYPE;
+  prior firm_access.staff_invitations%ROWTYPE;
   actor uuid;
   candidate uuid;
   scope_id uuid;
@@ -30,6 +52,7 @@ DECLARE
   offer firm_access.staff_invitations%ROWTYPE;
   issued timestamptz;
 BEGIN
+  IF op IS NULL OR op NOT IN ('issue','resend','cancel','correct') THEN RETURN; END IF;
   -- Serialize issuance and policy changes per firm. Use the handle only to
   -- discover the lock target. The actual authority check follows the wait.
   SELECT o.invitation_minutes, s.membership_id INTO minutes, candidate FROM firm_access.organizations o
@@ -39,8 +62,12 @@ BEGIN
   IF minutes IS NOT NULL THEN
     -- A delivery observation can still hold the expired offer. Wait before
     -- sampling session validity or the new offer's issuance time.
-    PERFORM FROM firm_access.staff_invitations i WHERE i.organization_id = firm
-      AND i.work_email = recipient COLLATE "C" AND i.retired_at IS NULL FOR UPDATE;
+    PERFORM FROM firm_access.staff_actions d JOIN firm_access.staff_invitations i
+      ON i.id = d.invitation_id WHERE i.organization_id = firm AND d.delivery = 'unknown'
+      AND (i.id = target OR (i.work_email = recipient COLLATE "C" AND i.retired_at IS NULL))
+      FOR UPDATE OF d;
+    SELECT i.* INTO prior FROM firm_access.staff_invitations i
+      WHERE i.organization_id = firm AND i.id = target FOR UPDATE;
     SELECT a.organization_id, a.membership_id INTO scope_id, actor
       FROM firm_access.staff_invitation_actor(digest, firm) a;
   END IF;
@@ -49,55 +76,83 @@ BEGIN
     SELECT a.organization_id, a.membership_id INTO scope_id, actor
       FROM firm_access.checked_session(digest, 'read-own-profile', candidate, false) a
       WHERE a.organization_id = firm;
-    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'authority');
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, op, 'denied', 'authority');
     RETURN;
   END IF;
 
-  SELECT i.* INTO offer FROM firm_access.staff_invitations i
-    WHERE i.organization_id = scope_id AND i.request_id = request_id_arg;
+  SELECT d.* INTO action FROM firm_access.staff_actions d
+    WHERE d.organization_id = scope_id AND d.request_id = request_id_arg;
   IF FOUND THEN
-    IF offer.issuer_id <> actor OR offer.work_email IS DISTINCT FROM recipient COLLATE "C" THEN
-      PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'conflict');
+    SELECT i.* INTO STRICT offer FROM firm_access.staff_invitations i WHERE i.id = action.invitation_id;
+    IF action.actor_id <> actor OR action.operation <> op OR action.target_id IS DISTINCT FROM target
+      OR (CASE WHEN op IN ('issue','correct') THEN offer.work_email END) IS DISTINCT FROM recipient COLLATE "C" THEN
+      PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, op, 'denied', 'conflict');
       RETURN;
     END IF;
-    PERFORM protected_audit.record_staff_issue(scope_id, actor, offer.id, 'replayed');
-    RETURN QUERY SELECT offer.id, offer.expires_at, offer.delivery, NULL::uuid;
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, action.id, op, 'replayed');
+    RETURN QUERY SELECT offer.id, offer.expires_at, action.delivery, NULL::uuid, NULL::text;
     RETURN;
   END IF;
 
   issued := clock_timestamp();
-  IF request_id_arg IS NULL OR recipient IS NULL OR length(recipient) > 254
-    OR length(split_part(recipient, '@', 1)) > 64
-    OR recipient COLLATE "C" !~ '^[A-Za-z0-9_+%-]+([.][A-Za-z0-9_+%-]+)*@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
-    OR EXISTS (SELECT FROM firm_access.identities p WHERE p.organization_id = scope_id AND p.verified_email = recipient)
-    OR EXISTS (SELECT FROM firm_access.staff_invitations i WHERE i.organization_id = scope_id
-      AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at > issued) THEN
-    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, 'denied', 'recipient_or_request');
+  IF request_id_arg IS NULL OR (op = 'issue') <> (target IS NULL)
+    OR (op <> 'issue' AND (prior.id IS NULL OR prior.retired_at IS NOT NULL OR prior.expires_at <= issued))
+    OR (op IN ('resend','cancel') AND recipient IS NOT NULL)
+    OR (op = 'resend' AND EXISTS (SELECT FROM firm_access.staff_actions d
+      WHERE d.invitation_id = prior.id AND d.delivery = 'unknown')) THEN
+    PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, op, 'denied', 'conflict');
     RETURN;
   END IF;
-  UPDATE firm_access.staff_invitations i SET retired_at = issued
-    WHERE i.organization_id = scope_id AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at <= issued;
-  INSERT INTO firm_access.staff_invitations (organization_id, issuer_id, request_id, work_email, issued_at, expires_at)
-    VALUES (scope_id, actor, request_id_arg, recipient, issued, issued + make_interval(mins => minutes))
-    RETURNING * INTO STRICT offer;
-  PERFORM protected_audit.record_staff_issue(scope_id, actor, offer.id, 'created');
-  RETURN QUERY SELECT offer.id, offer.expires_at, offer.delivery, offer.attempt_id;
+
+  IF op IN ('issue','correct') THEN
+    IF recipient IS NULL OR length(recipient) > 254
+      OR length(split_part(recipient, '@', 1)) > 64
+      OR recipient COLLATE "C" !~ '^[A-Za-z0-9_+%-]+([.][A-Za-z0-9_+%-]+)*@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
+      OR EXISTS (SELECT FROM firm_access.identities p WHERE p.organization_id = scope_id AND p.verified_email = recipient)
+      OR EXISTS (SELECT FROM firm_access.staff_invitations i WHERE i.organization_id = scope_id
+        AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at > issued) THEN
+      PERFORM protected_audit.record_staff_issue(scope_id, actor, NULL, op, 'denied', 'recipient_or_request');
+      RETURN;
+    END IF;
+    UPDATE firm_access.staff_invitations i SET retired_at = issued
+      WHERE i.organization_id = scope_id AND i.work_email = recipient AND i.retired_at IS NULL AND i.expires_at <= issued;
+    INSERT INTO firm_access.staff_invitations (organization_id, issuer_id, work_email, issued_at, expires_at)
+      VALUES (scope_id, actor, recipient, issued, issued + make_interval(mins => minutes))
+      RETURNING * INTO STRICT offer;
+  ELSE
+    offer := prior;
+  END IF;
+  IF op IN ('cancel','correct') THEN
+    UPDATE firm_access.staff_invitations SET retired_at = issued WHERE id = prior.id;
+  END IF;
+
+  INSERT INTO firm_access.staff_actions
+    (organization_id, actor_id, request_id, operation, target_id, invitation_id, attempt_id, delivery)
+    VALUES (scope_id, actor, request_id_arg, op, target, offer.id,
+      CASE WHEN op <> 'cancel' THEN gen_random_uuid() END,
+      CASE WHEN op <> 'cancel' THEN 'unknown' END)
+    RETURNING * INTO STRICT action;
+  PERFORM protected_audit.record_staff_issue(scope_id, actor, action.id, op,
+    CASE op WHEN 'cancel' THEN 'cancelled' WHEN 'resend' THEN 'resend_requested'
+      WHEN 'correct' THEN 'corrected' ELSE 'created' END);
+  RETURN QUERY SELECT offer.id, offer.expires_at, action.delivery, action.attempt_id,
+    CASE WHEN action.attempt_id IS NOT NULL THEN offer.work_email END;
 END
 $$;
-REVOKE ALL ON FUNCTION firm_access.issue_staff(bytea,uuid,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) FROM PUBLIC;
 
 -- Separate trusted sender pool. One observation per original dispatch.
 CREATE FUNCTION firm_access.finish_staff_send(attempt uuid, result text)
 RETURNS text LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  offer firm_access.staff_invitations%ROWTYPE;
+  action firm_access.staff_actions%ROWTYPE;
 BEGIN
   IF result NOT IN ('unknown','sent','failed') THEN RETURN NULL; END IF;
-  UPDATE firm_access.staff_invitations i SET delivery = result, observed_at = clock_timestamp()
+  UPDATE firm_access.staff_actions i SET delivery = result, observed_at = clock_timestamp()
     WHERE i.attempt_id = attempt AND i.observed_at IS NULL
-    RETURNING * INTO offer;
+    RETURNING * INTO action;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  PERFORM protected_audit.record_staff_issue(offer.organization_id, offer.issuer_id, offer.id, result);
+  PERFORM protected_audit.record_staff_issue(action.organization_id, action.actor_id, action.id, action.operation, result);
   RETURN result;
 END
 $$;

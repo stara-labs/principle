@@ -325,7 +325,7 @@ qualification remain separate work.
 
 ### Staff invitation actor (PRI-62)
 
-Only the future PRI-40 staff issuance command may use
+Only the PRI-40 staff invitation command may use
 `staff_invitation_actor(digest, firm)` internally. Keep it and
 `checked_session` inaccessible to request roles. Call in the same READ
 COMMITTED transaction as the write, after any other lock waits. Use only the
@@ -334,13 +334,11 @@ a result or treat an earlier successful check as permission to write.
 An empty result means deny. Fail closed on errors and keep responses neutral.
 
 The [PRI-30 matrix](../../../docs/discovery/pri-30/README.md) uses a valid
-administrator session for Invite staff. This check supplies no evidence of
+administrator session for staff issuance, resend and cancellation. This check supplies no evidence of
 fresh authentication. It covers neither sensitive actions nor first-admin
-provisioning. The read guard cannot select this operation. There is no issuance
-command or grant here. Recipient rules, idempotency, protected evidence and
-delivery remain with PRI-40.
+provisioning. The read guard cannot select these operations.
 
-### Synthetic staff issuance (PRI-40, first review)
+### Synthetic staff invitations (PRI-40)
 
 Disabled. Install pending staff-issue.sql after request-guard.sql as the access
 owner and staff-issue-audit.sql as the separate audit owner only in a disposable
@@ -348,7 +346,7 @@ database. No startup migration, public route, account creation, invitation link
 or acceptance. The test supplies all grants and the only sender.
 
 Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
-issuer executes `issue_staff` and only the delivery observer executes
+issuer executes `staff_action` and only the delivery observer executes
 `finish_staff_send`. Neither gets table access. The command locks the firm,
 waits for any outstanding observation on the address, then rechecks the
 session through the PRI-62 helper before using the locked firm lifetime.
@@ -357,15 +355,33 @@ or case folding. The administrator identifies the intended person. Address
 syntax cannot establish ownership or whether an inbox is shared.
 
 Retain the same UUID for one logical action. After a lost response, retry with
-the same administrator, firm, UUID and exact address. A successful retry
+the same administrator, firm, UUID, operation, target and exact input. A successful retry
 returns the original reference, expiry and last committed delivery observation.
-It never sends again, even after expiry. A different recipient requires a
-separate action and cancellation under the later correction rules. Null is
-neutral and does not establish whether a prior commit succeeded.
+It never sends again, even after expiry. These are historical action results. They cannot
+establish current eligibility or reverse cancellation. Null is neutral and
+does not establish whether a prior commit succeeded.
+
+- `resendStaffInvitation` takes only the target reference and a new request
+  ID beyond the caller context. It uses the stored address and original expiry.
+  An unresolved send blocks another resend. No operation automatically retries.
+- `cancelStaffInvitation` retires a pending offer. Repeat the same request ID
+  for the original acknowledgment. A canceled offer cannot be resent.
+- `correctStaffInvitation` retires the original and issues a distinct offer to
+  a different address under the current lifetime in one transaction. A failed
+  validation or missing protected receipt leaves the original unchanged.
+
+Each action has a server-generated audit ID distinct from the private dispatch
+handle. The observer records the first observation for that action only. A late
+observation cannot change a replacement offer or either expiry. A committed
+unknown observation still needs separate reconciliation. No transport for that
+exists here. Only use these pending definitions in a fresh disposable database.
+They replace the first review's command and tables and are not an upgrade script.
+
+Delivery status is specific to the requested action.
 
 - `sent` means synthetic sender acknowledgment only. It confers no access.
 - `failed` requires an explicit negative result. Retain the reference for
-  support and use the later explicit resend workflow if still eligible.
+  support and use explicit resend if still eligible.
 - `unknown` covers an unfinished attempt, a timeout, lost acknowledgment or
   unavailable outcome writer. Check the same action again. If unresolved,
   escalate by reference for reconciliation. Never infer that nothing was
@@ -375,7 +391,7 @@ The server-generated offer reference is not a credential. Keep the internal
 dispatch identifier, session material, address and sender diagnostics out of
 responses and logs. Restricted staff receipts live separately because existing
 onboarding evidence requires an initial-administrator reason. They cover
-creation, replay, neutral denial and sender observations. A denied same-firm member is
+creation, resend, cancellation, correction, replay, neutral denial and sender observations. A denied same-firm member is
 attributed through a separate profile check for evidence only. Foreign or
 unverifiable requests record no claimed firm or actor. Failed transactions cannot retain their own
 receipt. Before enablement, review independent attempt recording,
