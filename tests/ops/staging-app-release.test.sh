@@ -34,6 +34,7 @@ MOCK
 chmod 700 "$tmp/gh"
 export FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"branch"}]}'
 cd "$root"
+node --test tests/ops/staging-smoke.test.mjs
 # Automatic deployment must not reuse the manual release identity (which has
 # registry write access), or its federation provider.
 workflow=.github/workflows/staging-image-publish.yml
@@ -97,6 +98,10 @@ cat > "$tmp/gcloud" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
+if [[ "${FIXTURE_NOISY:-}" == yes ]]; then
+  echo 'sensitive-cloud-error https://example.invalid/ Authorization: Bearer private-token' >&2
+  if [[ "$3" == execute ]]; then echo 'sensitive-cloud-response'; fi
+fi
 case "$2 $3 $4" in
   "url-maps describe principle-staging-edge") printf '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/%s/global/backendServices/principle-staging-edge"}]}\n' "${FIXTURE_EDGE_PROJECT:-principle-staging-202611}" ;;
   "backend-services describe principle-staging-edge")
@@ -136,6 +141,7 @@ case "$2 $3 $4" in
       touch "$FIXTURE/serving-smoked"
       [[ "${FIXTURE_SERVING_SMOKE:-pass}" == pass ]]
     else
+      if [[ "${FIXTURE_SMOKE:-pass}" == fail ]]; then exit 37; fi
       [[ " $* " == *" --wait "* && " $* " == *"APP_ORIGIN=https://candidate---app-hash-uc.a.run.app,"* ]]
     fi;;
   *) exit 99;;
@@ -147,17 +153,35 @@ if FIXTURE_REGISTRY_DIGEST=unexpected bash scripts/ci/staging-image-handoff.sh; 
 if DIGEST="example.invalid/app@${DIGEST##*@}" bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
 if GITHUB_RUN_ATTEMPT=2 bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
 if EXPECTED_SHA=wrong bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
-if FIXTURE_MIGRATE=fail bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
+check_candidate() {
+  local expected="$1" attempted="$2" confirmed="$3" migration="$4" result=passed status=0
+  shift 4
+  : > "$GITHUB_STEP_SUMMARY"
+  env FIXTURE_NOISY=yes "$@" bash scripts/ci/verify-staging-app-candidate.sh > "$tmp/output" 2>&1 || status=$?
+  [[ "$status" == "$expected" && ! -s "$tmp/output" && ! -e "$tmp/promoted" ]]
+  if (( status != 0 )); then result=failed; fi
+  printf 'Staging candidate %s. Last attempted: %s. Last confirmed: %s. Migration: %s.\n' \
+    "$result" "$attempted" "$confirmed" "$migration" | cmp -s - "$GITHUB_STEP_SUMMARY"
+}
+# An unavailable summary must not replace the original command failure.
+status=0
+GITHUB_STEP_SUMMARY="$tmp" FIXTURE_SMOKE=fail bash scripts/ci/verify-staging-app-candidate.sh || status=$?
+[[ "$status" == 37 ]]
+rm "$tmp/deployed"
+: > "$tmp/calls"
+check_candidate 1 configuration none unconfirmed DIGEST=invalid
+check_candidate 1 migration migration-image unconfirmed FIXTURE_MIGRATE=fail
 [[ ! -e "$tmp/deployed" ]]
-if FIXTURE_DIGEST=wrong bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
+check_candidate 1 revision-digest candidate-update confirmed FIXTURE_DIGEST=wrong
 if grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"; then exit 1; fi
 rm "$tmp/deployed"
-if FIXTURE_PERCENT=80 bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
+check_candidate 1 candidate-routing revision-digest confirmed FIXTURE_PERCENT=80
 if grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"; then exit 1; fi
 rm "$tmp/deployed"
-bash scripts/ci/verify-staging-app-candidate.sh
+check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
+rm "$tmp/deployed"
+check_candidate 0 candidate-smoke candidate-smoke confirmed
 grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
-grep -q 'protected hostname was not changed' "$GITHUB_STEP_SUMMARY"
 echo 'Release guards passed: branch, SHA, environment, migration, digest, traffic and private smoke.'
 
 cat > "$tmp/curl" <<'MOCK'
@@ -170,11 +194,13 @@ export GITHUB_EVENT_NAME=push
 rm "$tmp/deployed"
 for fixture in FIXTURE_EDGE_READ=denied FIXTURE_NEG_TARGET=marker FIXTURE_EDGE_HTTP='200 '; do
   : > "$tmp/calls"
-  if env "$fixture" bash scripts/ci/verify-staging-app-candidate.sh; then exit 1; fi
+  check_candidate 1 edge-preflight job-preflight unconfirmed "$fixture"
   if grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"; then exit 1; fi
 done
 : > "$tmp/calls"
-bash scripts/ci/verify-staging-app-candidate.sh
+check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
+rm "$tmp/deployed"
+check_candidate 0 candidate-smoke candidate-smoke confirmed
 grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
 if FIXTURE_HEAD=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'
