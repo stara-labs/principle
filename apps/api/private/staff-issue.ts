@@ -30,12 +30,14 @@ export function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send:
 
 async function command(issuer: pg.Pool, session: unknown, firm: string, requestId: string,
   operation: 'issue' | 'resend' | 'correct' | 'cancel', target: string | null, email: string | null) {
-  if (typeof firm !== 'string' || typeof requestId !== 'string'
-    || (operation !== 'issue' && typeof target !== 'string')
-    || ((operation === 'issue' || operation === 'correct') && typeof email !== 'string')) return null;
+  // Let the protected command record malformed denials without storing input
+  // or failing a PostgreSQL UUID/text cast before it can check authority.
+  const id = (value: unknown) => typeof value === 'string'
+    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value) ? value : null;
+  const recipient = typeof email === 'string' && email.length <= 254 && !email.includes('\0') ? email : null;
   try {
     const { rows } = await issuer.query('SELECT * FROM firm_access.staff_action($1,$2,$3,$4,$5,$6)',
-      [sessionDigest(session), firm, requestId, operation, target, email]);
+      [sessionDigest(session), id(firm), id(requestId), operation, id(target), recipient]);
     return rows.length === 1 ? rows[0] : null;
   } catch {
     return null;
@@ -92,4 +94,29 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
     result = 'unknown';
   }
   return { reference, expiresAt, delivery: result };
+}
+
+// Trusted synthetic sender only. A committed positive handoff is durable
+// evidence of acceptance, never a claim of delivery to a real mailbox.
+export async function acceptStaffHandoff(sender: pg.Pool, email: string, reference: string, actionId: string) {
+  try {
+    const result = await sender.query('SELECT firm_access.accept_staff_handoff($1,$2,$3) AS accepted',
+      [actionId, reference, email]);
+    return result.rows[0]?.accepted === true ? 'sent' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+// Internal observer only. No send dependency, session or caller-supplied verdict.
+// A customer-facing retry must still go through the authorized original command.
+export async function reconcileStaffSend(observer: pg.Pool, firm: string, requestId: string): Promise<Status | null> {
+  try {
+    const { rows } = await observer.query('SELECT * FROM firm_access.reconcile_staff_send($1,$2)', [firm, requestId]);
+    if (rows.length !== 1) return null;
+    const { reference, expires_at: expiresAt, delivery } = rows[0];
+    return { reference, expiresAt, delivery };
+  } catch {
+    return null;
+  }
 }

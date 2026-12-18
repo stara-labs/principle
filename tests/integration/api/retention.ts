@@ -60,7 +60,7 @@ export async function checkRetention(db: pg.Pool) {
         SELECT receipt_id, 10 FROM protected_audit.events WHERE organization_id IN ('${firm}', '${other}');
     `);
     for (const role of ['keeper', 'firm_admin']) {
-      for (const table of ['events', 'diagnostics', 'custodians', 'case_targets', 'purges']) {
+      for (const table of ['events', 'diagnostics', 'staff_issuance', 'staff_failures', 'custodians', 'case_targets', 'purges']) {
         await denied(role, 'SELECT * FROM protected_audit.' + table);
         await denied(role, 'DELETE FROM protected_audit.' + table);
         await denied(role, 'INSERT INTO protected_audit.' + table + ' DEFAULT VALUES');
@@ -147,6 +147,38 @@ export async function checkRetention(db: pg.Pool) {
     await remaining([foreign, exact, recent], [foreign]);
     await denied('keeper', hold(core, 'core'));
     assert.equal((await query('SELECT FROM protected_audit.case_targets WHERE released_at IS NOT NULL')).rowCount, 3);
+
+    // Exercise the actual staff producer's receipts, with an older unknown
+    // and separately held confirmation. Time travel only in this fixture.
+    const [{ organization_id: org, receipt_id: confirmation, unknown_receipt_id: unknown }] =
+      (await query("SELECT * FROM protected_audit.staff_issuance WHERE outcome = 'confirmed_sent' LIMIT 1")).rows;
+    const [{ receipt_id: failure }] = (await query(`SELECT receipt_id FROM protected_audit.staff_failures
+      WHERE organization_id = '${org}' LIMIT 1`)).rows;
+    await query(`
+      INSERT INTO protected_audit.custodians VALUES
+        ('${org}', 'keeper'::regrole, 'keeper', '${actor}', true),
+        ('${org}', 'releaser'::regrole, 'releaser', '${releaseActor}', false);
+      INSERT INTO protected_audit.case_targets
+        (organization_id, case_id, basis, receipt_id, tier, hold_actor, release_actor, hold_before) VALUES
+        ('${org}', '${first}', 'incident', '${confirmation}', 'core', '${actor}', '${releaseActor}', now() + interval '1 hour'),
+        ('${org}', '${first}', 'incident', '${failure}', 'core', '${actor}', '${releaseActor}', now() + interval '1 hour');
+      UPDATE protected_audit.staff_issuance SET occurred_at = now() - interval '3 years'
+        WHERE receipt_id IN ('${confirmation}', '${unknown}');
+      UPDATE protected_audit.staff_failures SET occurred_at = now() - interval '2 years' WHERE receipt_id = '${failure}';
+    `);
+    const change = (action: string, role: string) => as(role, [confirmation, failure].map(id =>
+      `SELECT protected_audit.change_hold('${org}', '${first}', '${id}', 'core', '${action}')`).join(';'));
+    const staff = async () => (await query(`SELECT receipt_id FROM protected_audit.staff_issuance
+      WHERE receipt_id IN ('${confirmation}', '${unknown}') AND verified_email IS NOT NULL
+      UNION ALL SELECT receipt_id FROM protected_audit.staff_failures WHERE receipt_id = '${failure}'`)).rows;
+    await change('hold', 'keeper');
+    await as('keeper', purge(org));
+    assert.deepEqual((await staff()).map(row => row.receipt_id).sort(), [confirmation, failure].sort());
+    await change('release', 'releaser');
+    await as('keeper', purge(org));
+    assert.deepEqual(await staff(), []);
+    assert.deepEqual((await query(`SELECT core_deleted FROM protected_audit.purges
+      WHERE organization_id = '${org}' ORDER BY core_deleted`)).rows, [{ core_deleted: '1' }, { core_deleted: '2' }]);
   } finally {
     client.release(true);
   }
