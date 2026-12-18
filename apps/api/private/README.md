@@ -339,3 +339,44 @@ fresh authentication. It covers neither sensitive actions nor first-admin
 provisioning. The read guard cannot select this operation. There is no issuance
 command or grant here. Recipient rules, idempotency, protected evidence and
 delivery remain with PRI-40.
+
+### Synthetic staff issuance (PRI-40, first review)
+
+Disabled. Install pending staff-issue.sql after request-guard.sql as the access
+owner and staff-issue-audit.sql as the separate audit owner only in a disposable
+database. No startup migration, public route, account creation, invitation link
+or acceptance. The test supplies all grants and the only sender.
+
+Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
+issuer executes `issue_staff` and only the delivery observer executes
+`finish_staff_send`. Neither gets table access. The command locks the firm,
+rechecks the session through the PRI-62 helper and reads the existing lifetime.
+Staff offers are member-only and use the exact work address, without trimming
+or case folding. The administrator identifies the intended person. Address
+syntax cannot establish ownership or whether an inbox is shared.
+
+Retain the same UUID for one logical action. After a lost response, retry with
+the same administrator, firm, UUID and exact address. A successful retry
+returns the original reference, expiry and last committed delivery observation.
+It never sends again, even after expiry. A different recipient requires a
+separate action and cancellation under the later correction rules. Null is
+neutral and does not establish whether a prior commit succeeded.
+
+- `sent` means synthetic sender acknowledgment only. It confers no access.
+- `failed` requires an explicit negative result. Retain the reference for
+  support and use the later explicit resend workflow if still eligible.
+- `unknown` covers an unfinished attempt, a timeout, lost acknowledgment or
+  unavailable outcome writer. Check the same action again. If unresolved,
+  escalate by reference for reconciliation. Never infer that nothing was
+  sent. Do not create another action to retry delivery.
+
+The server-generated offer reference is not a credential. Keep the internal
+dispatch identifier, session material, address and sender diagnostics out of
+responses and logs. Restricted staff receipts live separately because existing
+onboarding evidence requires an initial-administrator reason. They cover
+creation, replay, neutral denial and sender observations. Unverified authority
+has no claimed firm or actor. Failed transactions cannot retain their own
+receipt. Before enablement, review independent attempt recording, attribution
+for denied members, retention and holds for these receipts, operational support,
+timeouts, issuer suspension and pending-offer cancellation, and the remaining
+lifecycle and delivery rules. Disable invocation and preserve evidence on rollback.
