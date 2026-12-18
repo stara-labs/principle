@@ -40,7 +40,7 @@ CREATE UNIQUE INDEX one_unresolved_send ON firm_access.staff_actions (invitation
 
 CREATE FUNCTION firm_access.staff_action(digest bytea, firm uuid, request_id_arg uuid,
   op text, target uuid, recipient text)
-RETURNS TABLE (reference uuid, expires_at timestamptz, delivery text, dispatch uuid, address text)
+RETURNS TABLE (reference uuid, expires_at timestamptz, delivery text, dispatch uuid, address text, correlation uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   action firm_access.staff_actions%ROWTYPE;
@@ -90,7 +90,7 @@ BEGIN
       RETURN;
     END IF;
     PERFORM protected_audit.record_staff_issue(scope_id, actor, action.id, op, 'replayed');
-    RETURN QUERY SELECT offer.id, offer.expires_at, action.delivery, NULL::uuid, NULL::text;
+    RETURN QUERY SELECT offer.id, offer.expires_at, action.delivery, NULL::uuid, NULL::text, NULL::uuid;
     RETURN;
   END IF;
 
@@ -136,18 +136,31 @@ BEGIN
     CASE op WHEN 'cancel' THEN 'cancelled' WHEN 'resend' THEN 'resend_requested'
       WHEN 'correct' THEN 'corrected' ELSE 'created' END);
   RETURN QUERY SELECT offer.id, offer.expires_at, action.delivery, action.attempt_id,
-    CASE WHEN action.attempt_id IS NOT NULL THEN offer.work_email END;
+    CASE WHEN action.attempt_id IS NOT NULL THEN offer.work_email END,
+    CASE WHEN action.attempt_id IS NOT NULL THEN action.id END;
 END
 $$;
 REVOKE ALL ON FUNCTION firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) FROM PUBLIC;
 
--- Separate trusted sender pool. One observation per original dispatch.
-CREATE FUNCTION firm_access.finish_staff_send(attempt uuid, result text)
-RETURNS text LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- The trusted observer can append one first observation. Only a positive
+-- confirmation matching both original identifiers can resolve an observed unknown.
+CREATE FUNCTION firm_access.finish_staff_send(attempt uuid, result text, confirmation uuid DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   action firm_access.staff_actions%ROWTYPE;
 BEGIN
-  IF result NOT IN ('unknown','sent','failed') THEN RETURN NULL; END IF;
+  IF result IS NULL OR result NOT IN ('unknown','sent','failed') THEN RETURN NULL; END IF;
+  IF confirmation IS NOT NULL THEN
+    IF result <> 'sent' THEN RETURN NULL; END IF;
+    UPDATE firm_access.staff_actions i SET delivery = 'sent'
+      WHERE i.attempt_id = attempt AND i.id = confirmation
+        AND i.delivery = 'unknown' AND i.observed_at IS NOT NULL
+      RETURNING * INTO action;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    PERFORM protected_audit.record_staff_issue(action.organization_id, action.actor_id,
+      action.id, action.operation, 'confirmed_sent');
+    RETURN 'sent';
+  END IF;
   UPDATE firm_access.staff_actions i SET delivery = result, observed_at = clock_timestamp()
     WHERE i.attempt_id = attempt AND i.observed_at IS NULL
     RETURNING * INTO action;
@@ -156,5 +169,5 @@ BEGIN
   RETURN result;
 END
 $$;
-REVOKE ALL ON FUNCTION firm_access.finish_staff_send(uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION firm_access.finish_staff_send(uuid,text,uuid) FROM PUBLIC;
 COMMIT;

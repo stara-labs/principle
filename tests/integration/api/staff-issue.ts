@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
+import { checkStaffRecovery } from './staff-recovery.ts';
 import { checkStaffLifecycle } from './staff-lifecycle.ts';
 import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
 
@@ -28,7 +29,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     CREATE ROLE staff_observer LOGIN PASSWORD '${observer.password}';
     GRANT USAGE ON SCHEMA firm_access TO staff_issuer, staff_observer;
     GRANT EXECUTE ON FUNCTION firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) TO staff_issuer;
-    GRANT EXECUTE ON FUNCTION firm_access.finish_staff_send(uuid,text) TO staff_observer;
+    GRANT EXECUTE ON FUNCTION firm_access.finish_staff_send(uuid,text,uuid) TO staff_observer;
   `);
   const app = new pg.Pool({ connectionString: issuer.href });
   const sink = new pg.Pool({ connectionString: observer.href });
@@ -187,6 +188,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     await db.query('DROP TABLE firm_access.fixture_clock');
     await policy(10);
     await checkStaffLifecycle(db, app, sink, a, b);
+    await checkStaffRecovery(db, app, sink, a, b);
   } finally {
     await Promise.all([app.end(), sink.end()]);
   }

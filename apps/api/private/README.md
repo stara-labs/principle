@@ -371,11 +371,22 @@ does not establish whether a prior commit succeeded.
   validation or missing protected receipt leaves the original unchanged.
 
 Each action has a server-generated audit ID distinct from the private dispatch
-handle. The observer records the first observation for that action only. A late
-observation cannot change a replacement offer or either expiry. A committed
-unknown observation still needs separate reconciliation. No transport for that
-exists here. Only use these pending definitions in a fresh disposable database.
-They replace the first review's command and tables and are not an upgrade script.
+handle. The trusted synthetic sender receives that ID with the original send.
+After the three-second timeout, the observer first commits `unknown`. Only
+the same pending send resolving with `{ delivery: 'sent', actionId }` for that
+action can confirm it later. The action ID correlates evidence and grants no
+authority. The original server call holds the dispatch handle. The observer
+checks both identifiers against one unresolved attempt. It records confirmation
+time and the original restricted receipt ID atomically with the status update.
+The original receipt, cancellation, replacement and deadlines remain unchanged.
+
+A bare late status, rejection, mismatched ID, process loss or unavailable
+confirmation writer leaves uncertainty unresolved. There is no external lookup,
+durable worker or manual status override. Check the same action for the last
+committed result and retain its offer reference for support. Keep the sender
+and observer server-owned. This in-process test seam cannot establish provider
+authenticity or delivery to a mailbox. These pending definitions replace the
+observer signature in fresh disposable databases only. No upgrade is provided.
 
 Delivery status is specific to the requested action.
 
