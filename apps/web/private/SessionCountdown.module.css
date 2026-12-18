@@ -1,0 +1,46 @@
+.notice {
+  composes: theme from './Theme.module.css';
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-section-title);
+  overflow-wrap: anywhere;
+}
+
+.notice > div:not(:empty) { padding-block: var(--principle-space-related-text); }
+.notice span {
+  display: block;
+  color: var(--principle-color-text-muted);
+  font: var(--principle-type-supporting);
+  font-variant-numeric: tabular-nums;
+}
+.notice button {
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: var(--principle-control-compact);
+  margin-block: var(--principle-space-3);
+  padding: 0 var(--principle-button-padding-inline);
+  border: 0;
+  border-radius: var(--principle-radius-control);
+  font: var(--principle-type-control-label);
+  color: var(--principle-color-text-inverse);
+  background: var(--principle-color-interaction);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 100ms ease-out;
+}
+.notice button:hover { background: var(--principle-color-interaction-hover); }
+.notice button:active { background: var(--principle-color-interaction); }
+.notice button[aria-disabled="true"] {
+  background: var(--principle-color-text-muted);
+  cursor: wait;
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice button { transition: none; }
+}
+.notice:focus-visible, .notice :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  .notice button { border: 1px solid ButtonText; }
+  .notice button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  .notice:focus-visible, .notice :focus-visible { outline-color: Highlight; }
+}
