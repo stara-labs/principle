@@ -1,3 +1,4 @@
+import { invitations, type Invitations } from './invitations.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
@@ -69,9 +70,14 @@ async function serveWebFile(
 export function createApiServer(
   database?: ReturnType<typeof createDatabase>,
   webRoot?: string,
+  staff?: Invitations,
 ) {
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
+    if (staff && request.url === '/api/admin/invitations') return invitations(request, response, staff);
+    if (staff && webRoot && request.url === '/admin/invitations') {
+      return invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false));
+    }
     if (get && request.url === '/health') {
       sendJson(response, 200, { status: 'ok' });
       return;

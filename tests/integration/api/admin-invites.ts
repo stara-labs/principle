@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
+import { sessionDigest } from '../../../apps/api/private/request-guard.ts';
+import { acceptStaffHandoff } from '../../../apps/api/private/staff-issue.ts';
+import { migrate } from '../../../deploy/database/src/migration-runner.ts';
+
+async function activate(db: pg.Pool) {
+  const [firm, approval, partner, invite, tenant] = Array.from({length: 5}, () => randomUUID());
+  const email = 'admin@example.test';
+  const token = randomBytes(32).toString('base64url');
+  await db.query("INSERT INTO firm_access.approvals(id,partner_id,administrator_name,work_email) VALUES ($1,$2,'Alex',$3)",
+    [approval, partner, email]);
+  await db.query('INSERT INTO firm_access.organizations(id,partner_id) VALUES ($1,$2)', [firm, partner]);
+  await db.query("INSERT INTO firm_access.identity_tenants VALUES ($1,'example-project',$2)", [firm, tenant]);
+  await db.query(`INSERT INTO firm_access.invitations
+    (id,organization_id,approval_id,administrator_name,work_email,issued_at,expires_at)
+    VALUES ($1,$2,$3,'Alex',$4,now(),now()+interval '10 minutes')`, [invite,firm,approval,email]);
+  const result = await db.query(`SELECT firm_access.activate($1,$2,$3,'https://securetoken.google.com/example-project',
+    $4,'alex',$5,$6,$7) AS id`, [firm, invite, approval, tenant, email, Math.floor(Date.now()/1000)+600, sessionDigest(token)]);
+  assert.ok(result.rows[0].id);
+  return {firm,token};
+}
+
+// Only called after verifying the disposable Docker cluster's system identifier.
+export async function checkAdminInvites(cluster: pg.Pool, connection: string) {
+  await cluster.query('CREATE DATABASE invite_test');
+  const url = new URL(connection);
+  url.pathname = '/invite_test';
+  const db = new pg.Pool({connectionString: url.href});
+  const pools = [db];
+  async function login(name: string) {
+    const password = randomUUID();
+    await db.query("CREATE ROLE " + name + " LOGIN PASSWORD '" + password + "'");
+    url.username = name;
+    url.password = password;
+    const pool = new pg.Pool({connectionString: url.href});
+    pools.push(pool);
+    return pool;
+  }
+  try {
+    const runner = await login('invite_migrator');
+    await db.query(`GRANT CREATE ON SCHEMA public TO invite_migrator;
+      CREATE ROLE principle_access_owner NOLOGIN;
+      CREATE ROLE principle_audit_owner NOLOGIN;
+      GRANT CREATE ON DATABASE invite_test TO principle_access_owner, principle_audit_owner;
+      GRANT principle_access_owner, principle_audit_owner TO invite_migrator WITH INHERIT FALSE, SET TRUE`);
+    await migrate(runner);
+    await assert.rejects(migrate(runner,true));
+    assert.equal((await db.query("SELECT to_regnamespace('firm_access') AS ns")).rows[0].ns,null);
+    const issuer = await login('principle_staff_issuer');
+    const observer = await login('principle_staff_observer');
+    const sender = await login('principle_staff_sender');
+    await migrate(runner,true);
+    await db.query('GRANT SELECT ON firm_access.sessions TO principle_staff_issuer');
+    await assert.rejects(migrate(runner,true));
+    await db.query('REVOKE SELECT ON firm_access.sessions FROM principle_staff_issuer');
+    await migrate(runner);
+    for (const pool of [issuer,observer,sender]) {
+      await assert.rejects(pool.query('SELECT * FROM firm_access.sessions'), {code:'42501'});
+      await assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), {code:'42501'});
+    }
+    const {firm,token} = await activate(db);
+    const other = await activate(db);
+    const mail: string[] = [];
+    const deps = {origin:'', issuer, observer, async send(email:string, reference:string, action:string) {
+      mail.push(email);
+      if (email === 'failed@example.test') return 'failed' as const;
+      if (email === 'unknown@example.test') return 'unknown' as const;
+      const accepted = await acceptStaffHandoff(sender,email,reference,action);
+      return email === 'lost@example.test' ? 'unknown' as const : accepted;
+    }};
+    const server = createApiServer(undefined,fileURLToPath(new URL('../../../apps/web/dist/',import.meta.url)),deps);
+    server.listen(0,loopback);
+    try {
+      await once(server,'listening');
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      const origin = deps.origin = 'http://' + loopback + ':' + address.port;
+      const api = (body?:object, session = token, source = origin) => fetch(origin + '/api/admin/invitations',{
+        method: body ? 'POST' : 'GET', body: JSON.stringify(body),
+        headers:{cookie:'__Host-principle='+session, origin:source,'content-type':'application/json'},
+      });
+      const list = async () => (await api()).json();
+      assert.deepEqual(await list(),{firm,offers:[]});
+      const issue = {operation:'issue',firm,requestId:randomUUID(),email:'Case+Sales@example.test'};
+      assert.equal((await api(issue,other.token)).status,409);
+      assert.equal((await api(issue,token,'null')).status,403);
+      assert.equal((await api(issue,'')).status,403);
+      assert.equal((await api({...issue,role:'administrator'})).status,400);
+      assert.equal(mail.length,0);
+      for (const reply of await Promise.all([api(issue),api(issue)])) assert.equal(reply.status,200);
+      assert.deepEqual(mail,[issue.email]);
+      const {reference,expiresAt} = (await list()).offers[0];
+      assert.deepEqual(await list(),{firm,offers:[{reference,expiresAt,email:issue.email,delivery:'sent'}]});
+      assert.deepEqual(await (await api(undefined,other.token)).json(),{firm:other.firm,offers:[]});
+      const cancel = {operation:'cancel',firm,reference,requestId:randomUUID()};
+      assert.equal((await api(cancel)).status,200);
+      assert.equal((await api(cancel)).status,200);
+      assert.deepEqual(await list(),{firm,offers:[]});
+      if (process.env.INVITE_BROWSER) {
+        const {exercisePage} = await import('./invitation-page.ts');
+        await exercisePage(origin,token,mail);
+      }
+      await db.query('UPDATE firm_access.sessions SET revoked_at=now()');
+      assert.equal((await api()).status,403);
+      assert.equal((await api(issue)).status,409);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  } finally {
+    await Promise.all(pools.map(pool => pool.end()));
+  }
+}

@@ -8,6 +8,7 @@ COPY deploy/database/package.json deploy/database/package.json
 FROM workspace AS database-files
 COPY apps/api/src/database-connection.ts apps/api/src/
 COPY deploy/database/ deploy/database/
+COPY apps/api/private/*.sql apps/api/private/
 RUN chmod -R a+rX deploy/database apps/api
 
 FROM database-files AS database-tools
@@ -21,6 +22,7 @@ FROM database-files AS api
 ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev --workspace apps/api --workspace deploy/database
 COPY apps/api/src/ apps/api/src/
+COPY apps/api/private/staff-issue.ts apps/api/private/request-guard.ts apps/api/private/
 # The deployed job overrides CMD on the same digest. Keep its relative path
 # available only inside the image until the release contract changes.
 RUN chmod -R a+rX apps/api && ln -s /app/deploy/database/src/migrate.ts apps/api/src/migrate.ts
@@ -33,6 +35,7 @@ FROM workspace AS web-build
 RUN npm ci --ignore-scripts
 COPY apps/web/index.html apps/web/index.html
 COPY apps/web/src/ apps/web/src/
+COPY apps/web/private/Theme.module.css apps/web/private/
 COPY apps/web/public/Inter-OFL.txt apps/web/public/Inter-OFL.txt
 RUN npm run build --workspace apps/web
 

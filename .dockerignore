@@ -35,3 +35,13 @@
 **/fixtures/
 **/tests/
 **/*.test.*
+!apps/api/private/
+apps/api/private/**
+!apps/api/private/*.sql
+!apps/api/private/staff-issue.ts
+!apps/api/private/request-guard.ts
+!apps/api/src/invitations.ts
+!deploy/database/migrations/003-staff-invitations.sql
+!apps/web/private/Theme.module.css
+!apps/web/src/Invitations.tsx
+!apps/web/src/Invitations.module.css

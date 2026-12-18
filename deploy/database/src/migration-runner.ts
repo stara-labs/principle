@@ -9,6 +9,7 @@ const directory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const manifest = [
   ['001-synthetic-records', '321f767d7b05f89247cf4a4a8267abb64dc08e6c0cab7477fda8045d9e6aab55'],
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
+  ['003-staff-invitations', 'f9382e1b57d152bbe99ad6de1f3705c3514821a368ca6a15e8d1d73f354a60ab'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -22,7 +23,19 @@ async function loadSql() {
     const filename = stem + '.sql';
     requireState(files.some(file => file.isFile() && file.name === filename));
     const path = join(directory, filename);
-    const bytes = await readFile(path);
+    let bytes = await readFile(path);
+    if (stem === '003-staff-invitations') {
+      // One immutable snapshot of the reviewed private definitions. Strip
+      // only their outer transaction pair. Hash the expanded SQL before use.
+      let source = bytes.toString('utf8');
+      for (const [directive, part] of source.matchAll(/^-- include ([a-z-]+)$/gm)) {
+        const file = new URL('../../../apps/api/private/' + part + '.sql', import.meta.url);
+        const body = (await readFile(file, 'utf8')).match(/^BEGIN;\n([\s\S]*)^COMMIT;$/m);
+        if (!body) throw new Error('Invalid migration fragment');
+        source = source.replace(directive, () => body[1]);
+      }
+      bytes = Buffer.from(source);
+    }
     requireState(createHash('sha256').update(bytes).digest('hex') === digest);
     const sql = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const name = stem + '-' + digest;
@@ -111,7 +124,7 @@ async function inspect(client: PoolClient) {
   return tracked ? 'tracked' : 'legacy';
 }
 
-async function checkHistory(client: PoolClient, complete: boolean) {
+async function checkHistory(client: PoolClient, expected?: number) {
   const { rows } = await client.query(`SELECT id, name, isfinite(run_on) AND id > 0 AND
       NOT EXISTS (SELECT FROM aclexplode(coalesce(relacl, acldefault('r', relowner)))
         WHERE grantee <> relowner) AS valid
@@ -120,21 +133,56 @@ async function checkHistory(client: PoolClient, complete: boolean) {
   // 001 and 002 always commit together. Future upgrades may start from a
   // shorter, verified prefix and must end at the exact packaged head.
   requireState(rows.length >= 2 && rows.length <= manifest.length);
-  requireState(!complete || rows.length === manifest.length);
+  requireState(expected === undefined || rows.length === expected);
   requireState(rows.every((row, i) => row.valid && row.name === manifest[i].join('-')
     && (i === 0 || row.id > rows[i - 1].id)));
+  return rows.length;
+}
+
+// Check effective privileges after installation and on every later migration.
+// The deployment login never creates identities or grants role membership.
+async function verifyInvitationAccess(client: PoolClient) {
+  const { rows: [roles] } = await client.query(`
+    WITH principals AS (
+      SELECT * FROM pg_roles WHERE rolname IN ('principle_access_owner','principle_audit_owner',
+        'principle_staff_issuer','principle_staff_sender','principle_staff_observer')
+    )
+    SELECT count(*) = 5 AND bool_and(
+      NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+      AND rolcanlogin = (rolname LIKE 'principle_staff_%')
+      AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
+      AND (NOT rolcanlogin OR (
+        NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.roleid = r.oid)
+        AND has_schema_privilege(r.oid,'firm_access','USAGE')
+        AND NOT has_schema_privilege(r.oid,'firm_access','CREATE')
+        AND NOT has_schema_privilege(r.oid,'protected_audit','USAGE, CREATE')
+        AND NOT EXISTS (
+          SELECT FROM pg_class t WHERE t.relnamespace IN ('firm_access'::regnamespace,'protected_audit'::regnamespace)
+            AND t.relkind IN ('r','v','p') AND
+              (has_any_column_privilege(r.oid,t.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+              OR has_table_privilege(r.oid,t.oid,'DELETE,TRUNCATE,TRIGGER,MAINTAIN')))
+        AND (SELECT array_agg(p.proname::text ORDER BY p.proname) FROM pg_proc p
+          WHERE p.pronamespace = 'firm_access'::regnamespace AND has_function_privilege(r.oid,p.oid,'EXECUTE'))
+          IS NOT DISTINCT FROM CASE r.rolname
+            WHEN 'principle_staff_issuer' THEN ARRAY['pending_staff','staff_action']
+            WHEN 'principle_staff_sender' THEN ARRAY['accept_staff_handoff']
+            WHEN 'principle_staff_observer' THEN ARRAY['finish_staff_send','reconcile_staff_send'] END
+      ))
+    ) AS valid FROM principals r`);
+  requireState(roles.valid);
 }
 
 // Called only inside migrate() with the legacy transaction lock held.
-async function applyMigrations(client: PoolClient) {
+async function applyMigrations(client: PoolClient, staff: boolean) {
   const { runner } = await import('node-pg-migrate');
   const migrations = await loadSql();
   const state = await inspect(client);
   if (state === 'empty') {
     await client.query('CREATE TABLE public.schema_migrations (version integer PRIMARY KEY)');
   }
+  let versions = staff ? 3 : 2;
   if (state === 'tracked') {
-    await checkHistory(client, false);
+    versions = Math.max(versions, await checkHistory(client));
   } else {
     await client.query(`
       CREATE TABLE public.migration_history (
@@ -152,17 +200,18 @@ async function applyMigrations(client: PoolClient) {
   const options = {
     dbClient: client, dir: directory, direction: 'up' as const,
     migrationsSchema: 'public', migrationsTable: 'migration_history',
-    migrationLoaderStrategies: [{ extensions: ['.sql'], loader: async () => migrations }],
+    migrationLoaderStrategies: [{ extensions: ['.sql'], loader: async () => migrations.slice(0, versions) }],
     noLock: true, singleTransaction: false, checkOrder: true, log: () => {},
   };
   if (state === 'legacy') await runner({ ...options, fake: true, count: 1 });
   await runner(options);
   if (state === 'empty') await client.query('INSERT INTO public.schema_migrations VALUES (1)');
   requireState(await inspect(client) === 'tracked');
-  await checkHistory(client, true);
+  await checkHistory(client, versions);
+  if (versions >= 3) await verifyInvitationAccess(client);
 }
 
-export async function migrate(pool: Pool) {
+export async function migrate(pool: Pool, staff = false) {
   const client = await pool.connect();
   let discard = true;
   let connectionError: Error | undefined;
@@ -176,7 +225,7 @@ export async function migrate(pool: Pool) {
       // Serialize migration runners, including before the version table exists.
       await client.query('SELECT pg_advisory_xact_lock(1409017, 1)');
       await client.query('SET LOCAL search_path = pg_catalog');
-      await applyMigrations(client);
+      await applyMigrations(client, staff);
       await client.query('COMMIT');
       if (connectionError) throw connectionError;
       discard = false;
