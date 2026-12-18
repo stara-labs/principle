@@ -7,9 +7,13 @@ CREATE TABLE protected_audit.staff_issuance (
   actor_id uuid,
   verified_email text,
   actor_role text,
+  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct')),
+  action_id uuid,
+  target_id uuid,
   invitation_id uuid,
   reason text CHECK (reason IN ('authority','conflict','recipient_or_request')),
-  outcome text NOT NULL CHECK (outcome IN ('created','replayed','denied','sent','failed','unknown')),
+  outcome text NOT NULL CHECK (outcome IN ('created','cancelled','corrected','resend_requested','replayed','denied','sent','failed','unknown')),
+  CHECK ((outcome = 'denied') = (action_id IS NULL)),
   CHECK ((outcome = 'denied') = (reason IS NOT NULL)),
   CHECK ((outcome = 'denied') = (invitation_id IS NULL)),
   CHECK (num_nonnulls(organization_id, actor_id, verified_email, actor_role) = 4
@@ -17,33 +21,35 @@ CREATE TABLE protected_audit.staff_issuance (
 );
 REVOKE ALL ON protected_audit.staff_issuance FROM PUBLIC;
 
-CREATE FUNCTION protected_audit.record_staff_issue(firm uuid, actor uuid, offer uuid, result text, category text DEFAULT NULL)
+CREATE FUNCTION protected_audit.record_staff_issue(firm uuid, actor uuid, action_key uuid,
+  op text, result text, category text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF actor IS NULL AND firm IS NULL AND offer IS NULL AND result = 'denied' THEN
-    INSERT INTO protected_audit.staff_issuance (outcome, reason) VALUES ('denied', category);
+  IF actor IS NULL AND firm IS NULL AND action_key IS NULL AND result = 'denied' THEN
+    INSERT INTO protected_audit.staff_issuance (operation, outcome, reason) VALUES (op, 'denied', category);
     RETURN;
   END IF;
-  -- Delivery is a system observation. Keep the original issuing actor snapshot.
+  -- Bind observations to the initiating action, even after cancellation or a role change.
   IF result IN ('sent','failed','unknown') THEN
     INSERT INTO protected_audit.staff_issuance
-      (organization_id, actor_id, verified_email, actor_role, invitation_id, outcome)
-    SELECT organization_id, actor_id, verified_email, actor_role, invitation_id, result
-      FROM protected_audit.staff_issuance WHERE invitation_id = offer AND organization_id = firm
-        AND actor_id = actor AND outcome = 'created';
+      (organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id, invitation_id, outcome)
+    SELECT organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id, invitation_id, result
+      FROM protected_audit.staff_issuance WHERE action_id = action_key AND organization_id = firm
+        AND actor_id = actor AND operation = op AND outcome IN ('created','corrected','resend_requested');
   ELSE
     INSERT INTO protected_audit.staff_issuance
-      (organization_id, actor_id, verified_email, actor_role, invitation_id, outcome, reason)
-    SELECT m.organization_id, m.id, p.verified_email, m.role, offer, result, category
+      (organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id, invitation_id, outcome, reason)
+    SELECT m.organization_id, m.id, p.verified_email, m.role, op, d.id, d.target_id, d.invitation_id, result, category
       FROM firm_access.memberships m JOIN firm_access.identities p
         ON p.id = m.identity_id AND p.organization_id = m.organization_id
+      LEFT JOIN firm_access.staff_actions d ON d.id = action_key AND d.organization_id = firm
+        AND d.actor_id = actor AND d.operation = op
       WHERE m.organization_id = firm AND m.id = actor AND m.active
         AND (m.role = 'administrator' OR (result = 'denied' AND m.role = 'member'))
-        AND (offer IS NULL OR EXISTS (SELECT FROM firm_access.staff_invitations i
-          WHERE i.id = offer AND i.organization_id = firm AND i.issuer_id = actor));
+        AND d.id IS NOT DISTINCT FROM action_key;
   END IF;
   IF NOT FOUND THEN RAISE EXCEPTION 'staff issuance evidence unavailable'; END IF;
 END
 $$;
-REVOKE ALL ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) FROM PUBLIC;
 COMMIT;

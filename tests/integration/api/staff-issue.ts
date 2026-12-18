@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
-import { issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
+import { checkStaffLifecycle } from './staff-lifecycle.ts';
+import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
@@ -19,14 +20,14 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     SET ROLE access_owner;
     ${await load('staff-issue.sql')}
     RESET ROLE;
-    GRANT SELECT (id, organization_id, issuer_id) ON firm_access.staff_invitations TO audit_owner;
+    GRANT SELECT (id, organization_id, actor_id, operation, target_id, invitation_id) ON firm_access.staff_actions TO audit_owner;
     SET ROLE audit_owner;
     ${await load('staff-issue-audit.sql')}
     RESET ROLE;
     CREATE ROLE staff_issuer LOGIN PASSWORD '${issuer.password}';
     CREATE ROLE staff_observer LOGIN PASSWORD '${observer.password}';
     GRANT USAGE ON SCHEMA firm_access TO staff_issuer, staff_observer;
-    GRANT EXECUTE ON FUNCTION firm_access.issue_staff(bytea,uuid,uuid,text) TO staff_issuer;
+    GRANT EXECUTE ON FUNCTION firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) TO staff_issuer;
     GRANT EXECUTE ON FUNCTION firm_access.finish_staff_send(uuid,text) TO staff_observer;
   `);
   const app = new pg.Pool({ connectionString: issuer.href });
@@ -36,7 +37,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     sent.push(email);
     const committed = await db.query(`SELECT FROM firm_access.staff_invitations i
       JOIN protected_audit.staff_issuance e ON e.invitation_id = i.id
-      WHERE i.id = $1 AND i.work_email = $2 AND i.delivery = 'unknown' AND e.outcome = 'created'`,
+      WHERE i.id = $1 AND i.work_email = $2 AND EXISTS (SELECT FROM firm_access.staff_actions WHERE invitation_id = i.id AND delivery = 'unknown') AND e.outcome = 'created'`,
       [reference, email]);
     if (!committed.rowCount) throw new Error('missing commit');
     if (email.startsWith('lost.')) throw new Error('synthetic-private-detail');
@@ -54,7 +55,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     assert.equal(await issue(id), null); // A missing protected writer must roll back creation.
     assert.equal(await count(), 0);
     assert.equal(sent.length, 0);
-    await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text) TO access_owner');
+    await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) TO access_owner');
     for (const email of ['@firm.example', 'a@firm', ' ' + address, address + '\n', 'a@-firm.example']) {
       assert.equal(await issue(id, email), null);
     }
@@ -97,7 +98,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
       assert.deepEqual(await issue(action, email), result);
       assert.equal(sent.filter(value => value === email).length, 1);
       assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations WHERE id = $1
-        AND retired_at IS NULL AND expires_at - issued_at = interval '60 minutes' AND delivery = $2`,
+        AND retired_at IS NULL AND expires_at - issued_at = interval '60 minutes' AND EXISTS (SELECT FROM firm_access.staff_actions WHERE invitation_id = $1 AND delivery = $2)`,
         [result.reference, outcome])).rowCount, 1);
       const events = await db.query(`SELECT e.outcome FROM protected_audit.staff_issuance e
         JOIN firm_access.memberships m ON m.id = e.actor_id
@@ -137,7 +138,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     const definition = async (signature: string) => (await db.query(
       'SELECT pg_get_functiondef($1::regprocedure) AS sql', [signature])).rows[0].sql;
     const guard = await definition('firm_access.checked_session(bytea,text,uuid,boolean)');
-    const command = await definition('firm_access.issue_staff(bytea,uuid,uuid,text)');
+    const command = await definition('firm_access.staff_action(bytea,uuid,uuid,text,uuid,text)');
     await db.query(await readFile(new URL('../fixtures/session/clock.sql', import.meta.url), 'utf8'));
     for (const sql of [guard, command]) {
       assert.equal(sql.split('clock_timestamp()').length, 2);
@@ -151,12 +152,12 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     try {
       await delayed.query('BEGIN');
       const recorded = await delayed.query(`SELECT firm_access.finish_staff_send(attempt_id, 'sent') AS outcome
-        FROM firm_access.staff_invitations WHERE id = $1`, [receipt!.reference]);
+        FROM firm_access.staff_actions WHERE invitation_id = $1`, [receipt!.reference]);
       assert.equal(recorded.rows[0].outcome, 'sent');
       const pending = issue(randomUUID(), email);
       for (let i = 0; ; i++) {
         const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'staff_issuer'
-          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.issue_staff(%'`);
+          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.staff_action(%'`);
         if (wait.rowCount) break;
         assert.ok(i < 100, 'expected issuance to wait for the delivery observation');
         await delay(20);
@@ -173,6 +174,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     // Return to a separate valid-session timeline at the original offer boundary.
     await db.query(`UPDATE firm_access.fixture_clock SET instant =
       (SELECT expires_at FROM firm_access.staff_invitations WHERE id = $1)`, [receipt!.reference]);
+    assert.equal(await resendStaffInvitation(app, sink, send, a.sessionToken, firm, randomUUID(), receipt!.reference), null);
     const replacement = await issue(randomUUID(), email);
     assert.ok(replacement);
     assert.notEqual(replacement.reference, receipt!.reference);
@@ -184,6 +186,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
     await db.query(command);
     await db.query('DROP TABLE firm_access.fixture_clock');
     await policy(10);
+    await checkStaffLifecycle(db, app, sink, a, b);
   } finally {
     await Promise.all([app.end(), sink.end()]);
   }
