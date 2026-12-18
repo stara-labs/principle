@@ -191,6 +191,10 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       await checkProvisioning(pool, connectionString);
       await checkFirmAccess(pool, connectionString);
       await checkRetention(pool);
+      // The legacy tests install untracked definitions in this same disposable
+      // database. Move them aside before testing a clean deployment ledger.
+      await pool.query('ALTER SCHEMA firm_access RENAME TO fixture_access');
+      await pool.query('ALTER SCHEMA protected_audit RENAME TO fixture_audit');
       await pool.query('DROP TABLE public.fixture_records');
 
       // Exercise the private-mode login against real PostgreSQL with an empty

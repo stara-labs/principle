@@ -7,7 +7,7 @@ CREATE TABLE protected_audit.staff_issuance (
   actor_id uuid,
   verified_email text,
   actor_role text,
-  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct','list')),
+  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct','list','check')),
   action_id uuid,
   -- The linked receipt can expire independently. Preserve the same snapshot.
   unknown_receipt_id uuid UNIQUE,
@@ -34,7 +34,7 @@ CREATE TABLE protected_audit.staff_failures (
   actor_id uuid,
   verified_email text,
   actor_role text,
-  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct','list')),
+  operation text NOT NULL CHECK (operation IN ('issue','resend','cancel','correct','list','check')),
   stage text NOT NULL CHECK (stage IN ('command','denial','observation')),
   action_id uuid,
   CHECK ((stage = 'observation') = (action_id IS NOT NULL)),

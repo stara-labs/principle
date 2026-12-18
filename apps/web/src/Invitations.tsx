@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import theme from '../private/Theme.module.css';
 import styles from './Invitations.module.css';
 
@@ -19,8 +19,15 @@ export default function Invitations() {
   const [busy, setBusy] = useState(true);
   const [retry, setRetry] = useState<Command>();
   const [edit, setEdit] = useState<Action>();
-  const status = useRef<HTMLParagraphElement>(null);
+  const reload = useRef<HTMLButtonElement>(null);
   const active = useRef(false);
+  const restore = useRef(false);
+  useLayoutEffect(() => {
+    if (!busy && restore.current) {
+      restore.current = false;
+      reload.current?.focus();
+    }
+  }, [busy]);
 
   async function refresh(command?: Command) {
     if (active.current) return;
@@ -28,6 +35,7 @@ export default function Invitations() {
     setBusy(true);
     setEdit(undefined);
     let notice = '';
+    let affected: string | undefined;
     let uncertain = retry;
     if (command) {
       uncertain = command;
@@ -37,8 +45,9 @@ export default function Invitations() {
           signal: AbortSignal.timeout(10000),
         });
         if (response.ok) {
+          affected = (await response.json()).reference;
           uncertain = undefined;
-          notice = command.operation === 'cancel' ? 'Invitation cancelled.' : 'Invitation status updated.';
+          notice = command.operation === 'cancel' ? 'Invitation cancelled.' : 'Invitation no longer pending.';
         } else if (response.status === 409) {
           notice = 'Action unconfirmed. Check the address and pending list before trying again.';
         }
@@ -50,7 +59,11 @@ export default function Invitations() {
       if (!response.ok) throw new Error();
       const current: List = await response.json();
       setList(current);
-      if (uncertain && uncertain.firm !== current.firm) {
+      if (affected && command?.operation !== 'cancel') {
+        const offer = current.offers.find(item => item.reference === affected);
+        if (offer) notice = 'Latest update. ' + outcomes[offer.delivery];
+      }
+      if ((list && list.firm !== current.firm) || (uncertain && uncertain.firm !== current.firm)) {
         uncertain = undefined;
         notice = 'Your firm changed. Review the current list.';
       }
@@ -64,7 +77,7 @@ export default function Invitations() {
     } finally {
       active.current = false;
       setBusy(false);
-      if (command) status.current?.focus();
+      restore.current = !!(command || list);
     }
   }
 
@@ -91,7 +104,7 @@ export default function Invitations() {
         <input name="address" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false}
           required maxLength={254} pattern="[^\s@]+@[^\s@]+\.[^\s@]+" autoFocus={!!offer}/>
       </label>
-      <button className={styles.primary}>{offer ? 'Cancel and replace' : 'Send invitation'}</button>
+      <button className={offer ? styles.destructive : styles.primary}>{offer ? 'Cancel and replace' : 'Send invitation'}</button>
     </form>;
   }
 
@@ -99,15 +112,15 @@ export default function Invitations() {
     <section>
       <h1>Staff invitations</h1>
       <p>Invite a Firm Member using their individual work email. Check the exact spelling before sending.</p>
-      <p ref={status} role="status" tabIndex={-1}>{busy ? 'Updating invitations…' : message}</p>
+      <p role="status" aria-atomic="true">{busy ? 'Updating invitations…' : message}</p>
       {list && retry && <div>
         <p>Retrying keeps the same request. {retry.email && 'Work email ' + retry.email}
           {retry.reference && ' · Reference ' + retry.reference}</p>
         <button disabled={busy} onClick={() => refresh(retry)}>Retry {retry.operation}</button>
-        <button disabled={busy} onClick={() => { setRetry(undefined); setMessage('Review pending invitations.'); }}>Dismiss</button>
+        <button disabled={busy} onClick={() => { setRetry(undefined); setMessage('Review pending invitations.'); reload.current?.focus(); }}>Dismiss</button>
       </div>}
-      <button disabled={busy} onClick={() => refresh()}>Refresh list</button>
-      {list && <fieldset disabled={busy || !!retry}>
+      <button ref={reload} disabled={busy} onClick={() => refresh()}>Refresh list</button>
+      {list && <fieldset key={list.firm} disabled={busy || !!retry}>
         <legend>New invitation</legend>
         {addressForm()}
         <h2>Pending invitations</h2>
@@ -123,15 +136,20 @@ export default function Invitations() {
             <p>Reference {reference}</p>
             {edit?.reference === reference ? <>
               {edit.operation === 'cancel'
-                ? <button autoFocus onClick={() => submit(edit)}>Confirm cancellation</button>
+                ? <button className={styles.destructive} onClick={() => submit(edit)}>Confirm cancellation</button>
                 : <><p>This cancels the old invitation and starts a new one.</p>{addressForm(offer)}</>}
-              <button onClick={() => { setEdit(undefined); status.current?.focus(); }}>Go back</button>
+              <button key="back" autoFocus={edit.operation === 'cancel'} onClick={event => {
+                const row = event.currentTarget.closest('article');
+                setEdit(undefined);
+                requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(
+                  '[data-action="' + edit.operation + '"]')?.focus());
+              }}>Go back</button>
             </> : <>
               {delivery === 'unknown'
                 ? <button onClick={() => submit({ operation:'check', reference })}>Check delivery</button>
                 : <button onClick={() => submit({ operation:'resend', reference })}>Resend</button>}
-              <button onClick={() => setEdit({ operation:'correct', reference })}>Correct email</button>
-              <button onClick={() => setEdit({ operation:'cancel', reference })}>Cancel invitation</button>
+              <button data-action="correct" onClick={() => setEdit({ operation:'correct', reference })}>Correct email</button>
+              <button data-action="cancel" onClick={() => setEdit({ operation:'cancel', reference })}>Cancel invitation</button>
             </>}
           </article>;
         })}

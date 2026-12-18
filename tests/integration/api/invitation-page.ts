@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function exercisePage(origin: string, token: string, mail: string[]) {
+export async function exercisePage(origin: string, token: string, other: string, mail: string[]) {
   const { chromium } = await import(process.env.INVITE_BROWSER!);
   const browser = await chromium.launch();
   try {
@@ -8,8 +8,9 @@ export async function exercisePage(origin: string, token: string, mail: string[]
     page.setDefaultTimeout(5000);
     const url = origin + '/admin/invitations';
     assert.equal((await page.goto(url)).status(), 403);
-    await page.context().addCookies([{url: origin.replace('http:', 'https:'), name:'__Host-principle', value:token,
+    const switchSession = (token: string) => page.context().addCookies([{url: origin.replace('http:', 'https:'), name:'__Host-principle', value:token,
       secure:true, httpOnly:true, sameSite:'Strict'}]);
+    await switchSession(token);
     assert.equal((await page.goto(url)).status(), 200);
     const button = (name:string) => page.getByRole('button',{name,exact:true});
     const text = (value:string) => page.getByText(value,{exact:true}).waitFor();
@@ -33,25 +34,44 @@ export async function exercisePage(origin: string, token: string, mail: string[]
       await text('No pending invitations.');
     }
     await text('No pending invitations.');
+    const address = page.getByLabel('Work email',{exact:true});
+    await address.fill('unsent@example.test');
+    await switchSession(other);
+    await button('Refresh list').click();
+    await page.getByText(/Your firm changed/).waitFor();
+    assert.equal(await address.inputValue(),'');
+    await switchSession(token);
+    await page.reload();
+    await text('No pending invitations.');
     // Drop both the committed response and the first follow-up read.
     // Manual recovery must reuse the original action, including after a failed read.
     const start = mail.length;
+    let committed = 0;
     await page.route('**/api/admin/invitations', async (route:any) => {
-      if (route.request().method() === 'POST') await route.fetch();
+      if (route.request().method() === 'POST') committed = (await route.fetch()).status();
       await route.abort();
     }, { times: 2 });
     await page.getByLabel('Work email',{exact:true}).fill('recover@example.test');
     await button('Send invitation').press('Enter');
     await page.getByText(/Invitations unavailable/).waitFor();
     await button('Refresh list').click();
+    assert.equal(committed,200);
+    assert.equal(mail.length,start+1);
     await act('Retry issue');
     await text('recover@example.test');
     assert.equal(mail.length,start+1);
     await cancel();
     await issue('lost@example.test');
     const count = mail.length;
+    const status = page.getByRole('status');
+    assert.match(await status.innerText(),/Delivery unconfirmed/);
+    await button('Cancel invitation').press('Enter');
+    assert.ok(await button('Go back').evaluate((node:HTMLElement) => document.activeElement === node));
+    await button('Go back').press('Enter');
+    await page.locator('button[data-action="cancel"]:focus').waitFor();
     await act('Check delivery');
     await text('Accepted for delivery');
+    assert.match(await status.innerText(),/Accepted for delivery/);
     assert.equal(mail.length,count);
     const expiry = await page.locator('time').getAttribute('datetime');
     await act('Resend');
@@ -65,7 +85,7 @@ export async function exercisePage(origin: string, token: string, mail: string[]
     assert.equal(await page.getByText('lost@example.test').count(),0);
     await cancel();
     await issue('failed@example.test');
-    await page.getByText(/Sending failed/).waitFor();
+    assert.match(await status.innerText(),/Sending failed/);
     await cancel();
     await page.emulateMedia({forcedColors:'active'});
     await issue('unknown@example.test');

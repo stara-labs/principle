@@ -25,6 +25,12 @@
   background: transparent;
   color: inherit;
 }
+.page input, .page form button, .page .destructive { min-height: 32px; }
+.page .destructive {
+  color: var(--principle-color-failure);
+  background: var(--principle-color-failure-subtle);
+  border-color: currentColor;
+}
 .page input { display: block; width: 100%; box-sizing: border-box; }
 .page .primary { background: var(--principle-color-interaction); color: var(--principle-color-text-inverse); border-color: transparent; }
 .page button:enabled:hover { cursor: pointer; border-color: var(--principle-color-interaction-hover); }
@@ -32,6 +38,6 @@
 .page :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 .page button:disabled { opacity: .65; }
 @media (forced-colors: active) {
-  .page button { border-color: ButtonText; }
+  .page button, .page .destructive { border-color: ButtonText; }
   .page :focus-visible { outline-color: Highlight; }
 }

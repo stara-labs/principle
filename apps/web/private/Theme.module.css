@@ -17,6 +17,8 @@
   --principle-color-interaction: #5a55d6;
   --principle-color-interaction-hover: #4e49c5;
   --principle-color-focus: #4b63d2;
+  --principle-color-failure: #aa2932;
+  --principle-color-failure-subtle: #fdecee;
   color-scheme: light dark;
 }
 
@@ -29,5 +31,7 @@
     --principle-color-interaction: #9692f5;
     --principle-color-interaction-hover: #aba8fa;
     --principle-color-focus: #91a4ff;
+    --principle-color-failure: #f1848b;
+    --principle-color-failure-subtle: #391d22;
   }
 }

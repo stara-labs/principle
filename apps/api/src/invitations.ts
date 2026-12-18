@@ -82,17 +82,19 @@ export async function invitations(request: IncomingMessage, response: ServerResp
       case 'resend': result = await resendStaffInvitation(...args, reference); break;
       case 'cancel': result = await cancelStaffInvitation(issuer, token, firm, requestId, reference); break;
       case 'check': {
-        const list = await pending(issuer, token);
-        const offer = list?.offers.find(row => row.reference === reference);
-        if (!list || list.firm !== firm || !offer) return reply(409);
-        result = offer.delivery !== 'unknown' || await reconcileStaffSend(observer, list.firm, offer.recovery);
+        const { rows: [offer] } = await issuer.query(
+          'SELECT * FROM firm_access.pending_staff($1,$2,$3)',
+          [sessionDigest(token), firm.includes('\0') ? '' : firm, reference.includes('\0') ? '' : reference]);
+        if (!offer) return reply(409);
+        result = offer.delivery !== 'unknown' || await reconcileStaffSend(observer, offer.firm, offer.recovery);
         break;
       }
       default: return reply(400);
     }
     // Always reload authorized state. Never expose internal receipts or a
     // possibly stale historical delivery result from an idempotent replay.
-    reply(result ? 200 : 409);
+    if (!result) return reply(409);
+    reply(200, { reference: result === true ? reference : result.reference });
   } catch {
     reply(503);
   }

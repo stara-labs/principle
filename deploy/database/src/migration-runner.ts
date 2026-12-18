@@ -9,7 +9,7 @@ const directory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const manifest = [
   ['001-synthetic-records', '321f767d7b05f89247cf4a4a8267abb64dc08e6c0cab7477fda8045d9e6aab55'],
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
-  ['003-staff-invitations', 'f9382e1b57d152bbe99ad6de1f3705c3514821a368ca6a15e8d1d73f354a60ab'],
+  ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -142,6 +142,28 @@ async function checkHistory(client: PoolClient, expected?: number) {
 // Check effective privileges after installation and on every later migration.
 // The deployment login never creates identities or grants role membership.
 async function verifyInvitationAccess(client: PoolClient) {
+  const { rows: [schema] } = await client.query(`
+    WITH expected(ns, owner_name, names) AS (VALUES
+      ('firm_access','principle_access_owner', ARRAY['identities','memberships','sessions','operators',
+        'approvals','organizations','invitations','events','identity_tenants','staff_invitations','staff_actions']),
+      ('protected_audit','principle_audit_owner',ARRAY['events','diagnostics','custodians','case_targets',
+        'purges','staff_issuance','staff_failures'])
+    )
+    SELECT NOT EXISTS (
+      SELECT FROM expected e CROSS JOIN LATERAL unnest(e.names) AS t(name)
+      WHERE NOT EXISTS (
+        SELECT FROM pg_namespace n JOIN pg_class c ON n.oid = c.relnamespace
+        WHERE n.nspname = e.ns AND n.nspowner = to_regrole(e.owner_name)
+          AND c.relname = t.name AND c.relowner = n.nspowner AND c.relkind = 'r'
+      )
+    ) AND (SELECT count(*) = 2 FROM pg_index i
+      WHERE i.indisvalid AND i.indisunique AND i.indisready AND (
+        pg_get_indexdef(i.indexrelid) =
+          'CREATE UNIQUE INDEX pending_staff_address ON firm_access.staff_invitations USING btree (organization_id, work_email) WHERE (retired_at IS NULL)'
+        OR pg_get_indexdef(i.indexrelid) =
+          'CREATE UNIQUE INDEX one_unresolved_send ON firm_access.staff_actions USING btree (invitation_id) WHERE (delivery = ''unknown''::text)'
+      )) AS valid`);
+  requireState(schema.valid);
   const { rows: [roles] } = await client.query(`
     WITH principals AS (
       SELECT * FROM pg_roles WHERE rolname IN ('principle_access_owner','principle_audit_owner',
@@ -180,10 +202,12 @@ async function applyMigrations(client: PoolClient, staff: boolean) {
   if (state === 'empty') {
     await client.query('CREATE TABLE public.schema_migrations (version integer PRIMARY KEY)');
   }
-  let versions = staff ? 3 : 2;
-  if (state === 'tracked') {
-    versions = Math.max(versions, await checkHistory(client));
-  } else {
+  const installed = state === 'tracked' ? await checkHistory(client) : 0;
+  const schemas = await client.query(`SELECT FROM pg_namespace
+    WHERE nspname IN ('firm_access','protected_audit')`);
+  requireState(schemas.rowCount === (installed >= 3 ? 2 : 0));
+  const versions = Math.max(staff ? 3 : 2, installed);
+  if (state !== 'tracked') {
     await client.query(`
       CREATE TABLE public.migration_history (
         id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

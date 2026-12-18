@@ -36,15 +36,17 @@ GRANT EXECUTE ON FUNCTION protected_audit.record_activation(uuid),
   protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) TO principle_access_owner;
 
 SET LOCAL ROLE principle_access_owner;
--- No caller-supplied firm, actor or delivery verdict. An empty list still
+-- Only the session selects the firm and actor. An empty list still
 -- identifies the session's firm. The API never returns the recovery key.
-CREATE FUNCTION firm_access.pending_staff(digest bytea)
+CREATE FUNCTION firm_access.pending_staff(digest bytea,
+  claimed text DEFAULT NULL, target text DEFAULT NULL)
 RETURNS TABLE (firm uuid, reference uuid, email text, expires_at timestamptz, delivery text, recovery uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   home uuid;
   actor uuid;
   candidate uuid;
+  op text := CASE WHEN claimed IS NULL AND target IS NULL THEN 'list' ELSE 'check' END;
 BEGIN
   SELECT s.organization_id, s.membership_id INTO home, candidate FROM firm_access.sessions s
     WHERE s.token_hash = digest AND s.revoked_at IS NULL;
@@ -52,28 +54,32 @@ BEGIN
   IF actor IS NULL THEN
     SELECT a.organization_id, a.membership_id INTO home, actor
       FROM firm_access.checked_session(digest, 'read-own-profile', candidate, false) a;
-    BEGIN
-      PERFORM protected_audit.record_staff_issue(home, actor, NULL, 'list', 'denied', 'authority');
-    EXCEPTION WHEN OTHERS THEN
-      PERFORM protected_audit.staff_failure(home, actor, 'list', NULL, 'denial');
-    END;
-    RETURN;
+  ELSE
+    RETURN QUERY
+      SELECT home, i.id, i.work_email, i.expires_at, attempt.delivery, attempt.request_id
+      FROM (SELECT home AS id) org
+      LEFT JOIN firm_access.staff_invitations i ON i.organization_id = org.id
+        AND i.retired_at IS NULL AND i.expires_at > clock_timestamp()
+      LEFT JOIN LATERAL (
+        SELECT d.delivery, d.request_id FROM firm_access.staff_actions d
+        WHERE d.organization_id = home AND d.invitation_id = i.id AND d.attempt_id IS NOT NULL
+        ORDER BY d.ordinal DESC LIMIT 1
+      ) attempt ON true
+      WHERE op = 'list' OR (home::text = claimed AND i.id::text = target)
+      ORDER BY i.issued_at DESC, i.id;
+    IF FOUND THEN RETURN; END IF;
   END IF;
-  RETURN QUERY
-    SELECT home, i.id, i.work_email, i.expires_at, attempt.delivery, attempt.request_id
-    FROM (SELECT home AS id) org
-    LEFT JOIN firm_access.staff_invitations i ON i.organization_id = org.id
-      AND i.retired_at IS NULL AND i.expires_at > clock_timestamp()
-    LEFT JOIN LATERAL (
-      SELECT d.delivery, d.request_id FROM firm_access.staff_actions d
-      WHERE d.organization_id = home AND d.invitation_id = i.id AND d.attempt_id IS NOT NULL
-      ORDER BY d.ordinal DESC LIMIT 1
-    ) attempt ON true ORDER BY i.issued_at DESC, i.id;
+  -- Never retain a caller's claimed scope or reference on a denial.
+  BEGIN
+    PERFORM protected_audit.record_staff_issue(home, actor, NULL, op, 'denied', 'authority');
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM protected_audit.staff_failure(home, actor, op, NULL, 'denial');
+  END;
 END
 $$;
-REVOKE ALL ON FUNCTION firm_access.pending_staff(bytea) FROM PUBLIC;
+REVOKE ALL ON FUNCTION firm_access.pending_staff(bytea,text,text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA firm_access TO principle_staff_issuer, principle_staff_observer, principle_staff_sender;
-GRANT EXECUTE ON FUNCTION firm_access.pending_staff(bytea),
+GRANT EXECUTE ON FUNCTION firm_access.pending_staff(bytea,text,text),
   firm_access.staff_action(bytea,uuid,uuid,text,uuid,text) TO principle_staff_issuer;
 GRANT EXECUTE ON FUNCTION firm_access.finish_staff_send(uuid,text,uuid),
   firm_access.reconcile_staff_send(uuid,uuid) TO principle_staff_observer;

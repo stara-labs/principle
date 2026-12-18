@@ -55,6 +55,16 @@ export async function checkAdminInvites(cluster: pg.Pool, connection: string) {
     const observer = await login('principle_staff_observer');
     const sender = await login('principle_staff_sender');
     await migrate(runner,true);
+    await db.query('ALTER TABLE protected_audit.staff_issuance RENAME TO held_receipts');
+    await assert.rejects(migrate(runner));
+    await db.query('ALTER TABLE protected_audit.held_receipts RENAME TO staff_issuance');
+    await db.query('ALTER INDEX firm_access.pending_staff_address RENAME TO held_index');
+    await assert.rejects(migrate(runner));
+    await db.query('ALTER INDEX firm_access.held_index RENAME TO pending_staff_address');
+    const {rows:[entry]} = await db.query("DELETE FROM public.migration_history WHERE name LIKE '003-%' RETURNING *");
+    await assert.rejects(migrate(runner));
+    await db.query('INSERT INTO public.migration_history OVERRIDING SYSTEM VALUE VALUES ($1,$2,$3)',
+      [entry.id,entry.name,entry.run_on]);
     await db.query('GRANT SELECT ON firm_access.sessions TO principle_staff_issuer');
     await assert.rejects(migrate(runner,true));
     await db.query('REVOKE SELECT ON firm_access.sessions FROM principle_staff_issuer');
@@ -97,13 +107,23 @@ export async function checkAdminInvites(cluster: pg.Pool, connection: string) {
       const {reference,expiresAt} = (await list()).offers[0];
       assert.deepEqual(await list(),{firm,offers:[{reference,expiresAt,email:issue.email,delivery:'sent'}]});
       assert.deepEqual(await (await api(undefined,other.token)).json(),{firm:other.firm,offers:[]});
+      for (const target of [reference, randomUUID()]) {
+        const denied = await api({operation:'check',firm,reference:target,requestId:randomUUID()},other.token);
+        assert.equal(denied.status,409);
+        assert.deepEqual(await denied.json(),{});
+      }
+      const evidence = await db.query(`SELECT organization_id, actor_id IS NOT NULL AS attributed,
+        invitation_id, target_id FROM protected_audit.staff_issuance WHERE operation='check' AND outcome='denied'`);
+      assert.deepEqual(evidence.rows,Array(2).fill({
+        organization_id:other.firm,attributed:true,invitation_id:null,target_id:null,
+      }));
       const cancel = {operation:'cancel',firm,reference,requestId:randomUUID()};
       assert.equal((await api(cancel)).status,200);
       assert.equal((await api(cancel)).status,200);
       assert.deepEqual(await list(),{firm,offers:[]});
       if (process.env.INVITE_BROWSER) {
         const {exercisePage} = await import('./invitation-page.ts');
-        await exercisePage(origin,token,mail);
+        await exercisePage(origin,token,other.token,mail);
       }
       await db.query('UPDATE firm_access.sessions SET revoked_at=now()');
       assert.equal((await api()).status,403);
