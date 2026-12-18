@@ -3,7 +3,13 @@ import { sessionDigest } from './request-guard.ts';
 
 type Delivery = 'sent' | 'failed' | 'unknown';
 type Status = Readonly<{ reference: string; expiresAt: Date; delivery: Delivery }>;
-type SyntheticSender = (email: string, reference: string) => Promise<Delivery>;
+type Acknowledgment = Readonly<{ delivery: 'sent'; actionId: string }>;
+type SyntheticSender = (email: string, reference: string, actionId: string) => Promise<Delivery | Acknowledgment>;
+
+function confirms(result: Delivery | Acknowledgment, correlation: string) {
+  return result !== null && typeof result === 'object' && result.delivery === 'sent'
+    && typeof correlation === 'string' && result.actionId === correlation;
+}
 
 // Private synthetic seam only. Both pools use independent autocommit statements.
 // The caller retains one request ID across retries, including a lost response.
@@ -47,19 +53,24 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
   email: string | null): Promise<Status | null> {
   const resultRow = await command(issuer, session, firm, requestId, operation, target, email);
   if (!resultRow) return null;
-  const { reference, expires_at: expiresAt, delivery, dispatch, address } = resultRow;
+  const { reference, expires_at: expiresAt, delivery, dispatch, address, correlation } = resultRow;
   if (!dispatch) return { reference, expiresAt, delivery };
 
   // Only the first committed action response carries the internal attempt identifier.
   // Even if the sender accepted before losing its reply, never send again.
   let result: Delivery = 'unknown';
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = Promise.resolve().then(() => send(address, reference, correlation));
+  const elapsed = Symbol();
+  let timedOut = false;
   try {
-    const timeout = new Promise<Delivery>(resolve => {
-      timer = setTimeout(() => resolve('unknown'), 3000);
+    const timeout = new Promise<typeof elapsed>(resolve => {
+      timer = setTimeout(() => resolve(elapsed), 3000);
     });
-    const response = await Promise.race([send(address, reference), timeout]);
-    if (response === 'sent' || response === 'failed') result = response;
+    const response = await Promise.race([pending, timeout]);
+    if (response === elapsed) timedOut = true;
+    else if (response === 'sent' || response === 'failed') result = response;
+    else if (confirms(response, correlation)) result = 'sent';
   } catch {
     // Never persist sender diagnostics or infer non-delivery from an exception.
   } finally {
@@ -69,6 +80,14 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
     const recorded = await observer.query('SELECT firm_access.finish_staff_send($1,$2) AS outcome',
       [dispatch, result]);
     result = recorded.rows[0]?.outcome ?? 'unknown';
+    if (timedOut && recorded.rows[0]?.outcome === 'unknown') {
+      // Observe only this original promise, after unknown commits. No new
+      // lookup, sender call or client-supplied verdict. Process loss is safe.
+      void pending.then(async late => {
+        if (!confirms(late, correlation)) return;
+        await observer.query("SELECT firm_access.finish_staff_send($1,'sent',$2)", [dispatch, correlation]);
+      }).catch(() => { /* No evidence or failed recording leaves the attempt unresolved. */ });
+    }
   } catch {
     result = 'unknown';
   }

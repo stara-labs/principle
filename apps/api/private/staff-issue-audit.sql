@@ -21,6 +21,14 @@ CREATE TABLE protected_audit.staff_issuance (
 );
 REVOKE ALL ON protected_audit.staff_issuance FROM PUBLIC;
 
+-- A confirmation is evidence about the original unknown receipt. Preserve
+-- the restricted actor snapshot there without duplicating any address here.
+CREATE TABLE protected_audit.staff_send_confirmations (
+  unknown_receipt_id uuid PRIMARY KEY REFERENCES protected_audit.staff_issuance (receipt_id),
+  confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+REVOKE ALL ON protected_audit.staff_send_confirmations FROM PUBLIC;
+
 CREATE FUNCTION protected_audit.record_staff_issue(firm uuid, actor uuid, action_key uuid,
   op text, result text, category text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -30,7 +38,11 @@ BEGIN
     RETURN;
   END IF;
   -- Bind observations to the initiating action, even after cancellation or a role change.
-  IF result IN ('sent','failed','unknown') THEN
+  IF result = 'confirmed_sent' THEN
+    INSERT INTO protected_audit.staff_send_confirmations (unknown_receipt_id)
+    SELECT receipt_id FROM protected_audit.staff_issuance WHERE action_id = action_key
+      AND organization_id = firm AND actor_id = actor AND operation = op AND outcome = 'unknown';
+  ELSIF result IN ('sent','failed','unknown') THEN
     INSERT INTO protected_audit.staff_issuance
       (organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id, invitation_id, outcome)
     SELECT organization_id, actor_id, verified_email, actor_role, operation, action_id, target_id, invitation_id, result
