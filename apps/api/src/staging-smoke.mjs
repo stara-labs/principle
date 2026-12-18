@@ -23,7 +23,11 @@ async function body(response) {
   return Buffer.concat(parts).toString('utf8');
 }
 
-export async function verifyCandidate({ origin, audience, request = fetch, target = 'candidate' }) {
+export async function verifyCandidate(options) {
+  return check(options, {});
+}
+
+async function check({ origin, audience, request = fetch, target = 'candidate' }, progress) {
   if (typeof audience !== 'string' || !service.test(audience) ||
       !['candidate', 'serving'].includes(target) ||
       origin !== (target === 'serving' ? audience : audience.replace('https://', 'https://candidate---'))) {
@@ -33,26 +37,51 @@ export async function verifyCandidate({ origin, audience, request = fetch, targe
   tokenUrl.searchParams.set('audience', audience);
   tokenUrl.searchParams.set('format', 'full');
   const options = headers => ({ headers, redirect: 'error', signal: AbortSignal.timeout(8000) });
-  const token = (await body(await request(tokenUrl.href, options({ 'Metadata-Flavor': 'Google' })))).trim();
+  // Only fixed stage names and normalized HTTP codes enter the CLI report.
+  async function read(phase, url, headers) {
+    progress.phase = phase;
+    progress.status = undefined;
+    const response = await request(url, options(headers));
+    const status = response.status;
+    if (Number.isInteger(status) && status >= 100 && status <= 599) progress.status = status;
+    return body(response);
+  }
+  const token = (await read('identity', tokenUrl.href, { 'Metadata-Flavor': 'Google' })).trim();
   if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('Invalid identity token');
   const headers = { Authorization: `Bearer ${token}` };
-  const read = path => request(origin + path, options(headers)).then(body);
-  const ready = JSON.parse(await read('/health/ready'));
-  const sample = JSON.parse(await read('/api/records/sample-return'));
-  const page = await read('/');
-  if (ready.status !== 'ok' || sample.key !== 'sample-return' || sample.label !== 'Sample return' || !page.includes('id="root"')) {
+  const ready = JSON.parse(await read('readiness', origin + '/health/ready', headers));
+  const readinessStatus = progress.status;
+  const sample = JSON.parse(await read('sample', origin + '/api/records/sample-return', headers));
+  const sampleStatus = progress.status;
+  const page = await read('shell', origin + '/', headers);
+  // Preserve the original request order and validate only after all three reads.
+  if (ready?.status !== 'ok') {
+    progress.phase = 'readiness';
+    progress.status = readinessStatus;
+    throw new Error('Expected readiness, synthetic sample and web shell');
+  }
+  if (sample?.key !== 'sample-return' || sample.label !== 'Sample return') {
+    progress.phase = 'sample';
+    progress.status = sampleStatus;
+    throw new Error('Expected readiness, synthetic sample and web shell');
+  }
+  if (!page.includes('id="root"')) {
     throw new Error('Expected readiness, synthetic sample and web shell');
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const started = performance.now();
+  const progress = { phase: 'configuration' };
+  const report = outcome => JSON.stringify({
+    phase: progress.phase, outcome, elapsedMs: Math.round(performance.now() - started), status: progress.status,
+  });
   try {
-    await verifyCandidate({ origin: process.env.APP_ORIGIN, audience: process.env.APP_AUDIENCE,
-      target: process.env.APP_TARGET });
-    console.log('Private staging app has a healthy web shell and the expected synthetic sample.');
+    await check({ origin: process.env.APP_ORIGIN, audience: process.env.APP_AUDIENCE,
+      target: process.env.APP_TARGET }, progress);
+    console.log(report('passed'));
   } catch {
-    // Do not emit connection metadata, tokens, payloads or response headers.
-    console.error('Private staging candidate HTTP verification failed.');
+    console.error(report('failed'));
     process.exitCode = 1;
   }
 }
