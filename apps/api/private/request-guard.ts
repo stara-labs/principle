@@ -3,7 +3,7 @@ import type pg from 'pg';
 
 type FirmScope = Readonly<{ organizationId: string; membershipId: string }>;
 
-function sessionDigest(token: unknown) {
+export function sessionDigest(token: unknown) {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)
     ? createHash('sha256').update(token).digest() : null;
 }

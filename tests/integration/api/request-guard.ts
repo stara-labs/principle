@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { checkStaffIssue } from './staff-issue.ts';
 import { checkSessionTime } from './session-time.ts';
 import { withFirmAccess } from '../../../apps/api/private/request-guard.ts';
 
@@ -121,6 +122,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.equal(await probe(randomBytes(32).toString('base64url'), a.organizationId), null);
 
     await checkSessionTime(db, service, a, b.membershipId);
+    await checkStaffIssue(db, connection, a, b);
 
     // Simulate independent stale sessions. Never move an expired deadline forward.
     const staleSession = async (session: Session, start: string, idle: string, hard: string) => {
