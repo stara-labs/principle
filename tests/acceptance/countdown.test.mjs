@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+// Run the copied test from the repository root with Playwright in a temporary directory.
+const { build } = await import(pathToFileURL(resolve('node_modules/vite/dist/node/index.js')));
+const { output } = await build({
+  configFile: false, logLevel: 'error',
+  build: {
+    write: false, assetsInlineLimit: Infinity,
+    rollupOptions: { input: 'tests/integration/fixtures/countdown/browser.tsx', output: { format: 'es' } },
+  },
+});
+
+test('keyboard continuation with reordered server responses', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const idle = { deadline: 'idle', remainingMs: 90_000 };
+  for (const outcome of ['absolute', 'uncertain', 'continued', 'expired']) {
+    await t.test(outcome, async t => {
+      const page = await browser.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' });
+      t.after(() => page.close());
+      page.setDefaultTimeout(3000);
+      await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+      await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+      await page.setContent('<input style="max-width:80%" aria-label="Work" autofocus>');
+      await page.locator('input').focus();
+      await page.addStyleTag({ content: output.find(file => file.fileName.endsWith('.css')).source });
+      await page.addScriptTag({ content: output.find(file => file.type === 'chunk').code });
+      const button = page.getByRole('button', { name: 'Continue session' });
+      const status = page.getByRole('status');
+      const calls = () => page.evaluate(() => window.calls.map(call => call.kind));
+      const answer = async (i, result) => {
+        await page.waitForFunction(i => window.calls.length > i, i, { polling: 25 });
+        await page.evaluate(([i, result]) => window.calls[i].resolve(result), [i, result]);
+      };
+      await answer(0, outcome === 'expired' ? { ...idle, remainingMs: 2000 } : idle);
+      await button.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+      await page.evaluate(() => {
+        const status = document.querySelector('[role=status]');
+        window.messages = [status.textContent];
+        new MutationObserver(() => window.messages.push(status.textContent))
+          .observe(status, { childList: true, characterData: true, subtree: true });
+      });
+      if (outcome === 'expired') {
+        await page.clock.runFor(2000);
+        await button.waitFor({ state: 'detached' });
+        await answer(1, null);
+        await status.filter({ hasText: 'couldn’t verify' }).waitFor();
+        assert.deepEqual(await calls(), ['read', 'read']);
+        return;
+      }
+      await page.clock.runFor(30_000);
+      await page.getByRole('timer').filter({ hasText: '1:00' }).waitFor();
+      assert.deepEqual(await calls(), ['read', 'read']);
+      await page.keyboard.press('Tab');
+      assert.ok(await button.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid'));
+      assert.equal(await button.evaluate(el => el.offsetHeight), 28);
+      await page.emulateMedia({ forcedColors: 'active' });
+      await page.evaluate(() => { document.body.style.zoom = '200%'; });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        document.querySelector('[role=status]').parentElement.getBoundingClientRect().right <= innerWidth));
+      await page.keyboard.press(outcome === 'continued' ? 'Space' : 'Enter');
+      await button.waitFor({ state: 'detached' });
+      if (outcome === 'uncertain') {
+        await answer(2, null);
+        await status.filter({ hasText: 'Checking' }).waitFor();
+        await answer(1, idle);
+        await page.clock.runFor(1000);
+        assert.equal(await button.count(), 0);
+        assert.match(await status.textContent(), /Checking/);
+        await answer(3, null);
+        await status.filter({ hasText: 'couldn’t verify' }).waitFor();
+        assert.deepEqual(await calls(), ['read', 'read', 'write', 'read']);
+      } else {
+        await answer(2, outcome === 'absolute' ? { deadline: 'absolute', remainingMs: 120_000 }
+          : { deadline: 'idle', remainingMs: 3_600_000 });
+        const expected = outcome === 'absolute' ? 'Sign in again' : 'Session continued';
+        await status.filter({ hasText: expected }).waitFor();
+        await answer(1, idle);
+        await page.clock.runFor(1000);
+        assert.ok((await status.textContent()).includes(expected));
+        assert.deepEqual(await calls(), ['read', 'read', 'write']);
+      }
+      assert.equal(await button.count(), 0);
+      const messages = await page.evaluate(() => window.messages);
+      assert.equal(messages.filter(text => text.includes('inactivity')).length, 1);
+      assert.equal(new Set(messages).size, messages.length);
+    });
+  }
+});
