@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { settings, syntheticSink } from '../../../../apps/operator/server/service.ts';
 import type pg from 'pg';
 
-test('operator service binds staging scope, named accounts and synthetic delivery', async () => {
+function fixture() {
   const operator = { subject: 'accounts.google.com:123456789012345', email: 'synthetic@stara.co',
     actor: '11111111-1111-4111-8111-111111111111', user: 'principle_staging_operator_primary', password: 'a'.repeat(32) };
   const profile = { environment: 'staging', origin: 'https://admin.staging.principle.tax', project: 'principle-staging-202611',
@@ -11,18 +11,45 @@ test('operator service binds staging scope, named accounts and synthetic deliver
     delivery: 'synthetic-sink', audience: '/projects/819610010044/global/backendServices/12345',
     observerPassword: 'b'.repeat(32), operators: [operator] };
   const read = (change: object) => settings('staging', JSON.stringify({ ...profile, ...change }));
+  return { read, profile, operator };
+}
+
+test('staging binds the exact origin', () => {
+  const { read, profile } = fixture();
   assert.equal(read({}).origin, profile.origin);
-  for (const key of Object.keys(profile)) assert.throws(() => read({ [key]: undefined }));
-  for (const change of [{ delivery: 'live' }, { origin: 'https://admin.principle.tax' }, { database: 'principle_production' },
-    { audience: '/projects/1/global/backendServices/123' }, { operators: [operator, operator] },
-    { operators: [{ ...operator, user: 'postgres' }] }]) assert.throws(() => read(change));
-  assert.throws(() => settings('production', JSON.stringify(profile)));
+});
+
+for (const key of Object.keys(fixture().profile)) {
+  test('requires ' + key, () => assert.throws(() => fixture().read({ [key]: undefined })));
+}
+
+const { operator } = fixture();
+for (const [reason, change] of Object.entries({
+  'live delivery': { delivery: 'live' },
+  'production origin': { origin: 'https://admin.principle.tax' },
+  'production database': { database: 'principle_production' },
+  'foreign audience': { audience: '/projects/1/global/backendServices/123' },
+  'duplicate principal': { operators: [operator, operator] },
+  'unapproved role': { operators: [{ ...operator, user: 'postgres' }] },
+})) {
+  test('rejects ' + reason, () => assert.throws(() => fixture().read(change)));
+}
+
+test('rejects production profile', () => assert.throws(() => settings('production', JSON.stringify(fixture().profile))));
+
+async function deliver(address: string) {
   let calls = 0;
   const sink = syntheticSink({ async query() { calls++; return { rows: [{ accepted: true }] }; } } as unknown as pg.Pool);
-  const offer = { address: 'person@other.test', attempt: 'attempt', firm: 'firm', invitation: 'offer', expiresAt: new Date() };
+  const offer = { address, attempt: 'attempt', firm: 'firm', invitation: 'offer', expiresAt: new Date() };
   const signal = AbortSignal.timeout(1000);
-  assert.equal((await sink(offer, signal))?.verdict, 'failed');
-  assert.equal(calls, 0);
-  assert.equal((await sink({ ...offer, address: 'person@example.test' }, signal))?.verdict, 'accepted');
-  assert.equal(calls, 1);
-});
+  const result = await sink(offer, signal);
+  return { verdict: result?.verdict, calls };
+}
+
+for (const [address, verdict, count] of [
+  ['person@other.test', 'failed', 0],
+  ['person@example.test', 'accepted', 1],
+] as const) {
+  test(address + ' returns ' + verdict, async () => assert.equal((await deliver(address)).verdict, verdict));
+  test(address + ' makes ' + count + ' sink calls', async () => assert.equal((await deliver(address)).calls, count));
+}

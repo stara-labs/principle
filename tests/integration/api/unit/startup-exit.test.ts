@@ -19,8 +19,8 @@ const cases = [
 ];
 
 for (const { args, role, expected } of cases) {
-  test(`${args.join(' ')} exits even when the connector keeps Node alive`, { timeout: 10_000 }, async () => {
-    await assert.rejects(run(process.execPath, ['--import', fixture.href, ...args], {
+  test(`${args.join(' ')} exits even when the connector keeps Node alive`, { timeout: 10_000 }, async t => {
+    const result = await run(process.execPath, ['--import', fixture.href, ...args], {
       cwd: new URL('../../../../apps/api/', import.meta.url),
       env: {
         PORT: '0',
@@ -28,12 +28,11 @@ for (const { args, role, expected } of cases) {
         DATABASE_URL: `postgresql://principle_staging_${role}:synthetic-test-password@localhost/principle_staging`,
       },
       timeout: 5_000,
-    }), {
-      // A kill by the parent watchdog isn't a successful program exit.
-      code: 1,
-      killed: false,
-      stdout: '',
-      stderr: expected,
-    });
+    }).then(() => { throw new Error('stalled process exited successfully'); },
+      (error: { code: number, killed: boolean, stdout: string, stderr: string }) => error);
+    await t.test('fails startup', () => assert.equal(result.code, 1));
+    await t.test('exits before watchdog', () => assert.equal(result.killed, false));
+    await t.test('silent stdout', () => assert.ok(result.stdout === ''));
+    await t.test('bounded failure diagnostic', () => assert.ok(result.stderr === expected));
   });
 }

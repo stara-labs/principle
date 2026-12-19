@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import { generateKeyPair, SignJWT } from 'jose';
 import { principal, verifyPrincipal } from '../../../apps/operator/server/service.ts';
 import assert from 'node:assert/strict';
@@ -77,7 +78,7 @@ async function observeInitial(observer: Pool, observation: { attempt: string; ve
 }
 
 
-async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./initial-invitation.ts').checkInitialInvitation>>) {
+async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<typeof import('./initial-invitation.ts').checkInitialInvitation>>) {
   const { approve, verify, panel } = setup;
   const first = await approve('Case+Admin@example.test');
   await verify(first.approval, 'River CPA');
@@ -98,22 +99,22 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
       method: 'POST', headers: { ...signed, cookie: session, origin: source, 'content-type': 'application/json' },
       body: JSON.stringify(command),
     });
-    for (const jwt of ['', ...panel.deniedIdentities]) {
+    for (const [index, jwt] of ['', ...panel.deniedIdentities].entries()) {
       const headers = { cookie, 'x-goog-iap-jwt-assertion': jwt };
-      assert.equal((await fetch(path, { headers })).status, 403);
-      assert.equal((await fetch(api, { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' },
-        body: JSON.stringify(body) })).status, 403);
+      await t.test('operator-panel / identity denied at panel ' + index, async () => assert.equal((await fetch(path, { headers })).status, 403));
+      await t.test('operator-panel / identity denied on submission ' + index, async () => assert.equal((await fetch(api, { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body) })).status, 403));
     }
-    for (const denied of ['', '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
-      '__Host-operator=' + randomBytes(32).toString('base64url')]) {
-      assert.equal((await fetch(path, { headers: { ...signed, cookie: denied } })).status, 403);
-      assert.equal((await post(denied)).status, 403);
+    for (const [index, denied] of ['', '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
+      '__Host-operator=' + randomBytes(32).toString('base64url')].entries()) {
+      await t.test('operator-panel / session denied at panel ' + index, async () => assert.equal((await fetch(path, { headers: { ...signed, cookie: denied } })).status, 403));
+      await t.test('operator-panel / session denied on submission ' + index, async () => assert.equal((await post(denied)).status, 403));
     }
-    assert.equal((await post(cookie, { ...body, email: 'Different@example.test' })).status, 403);
-    assert.equal((await post(cookie, { ...body, reason: '' })).status, 403);
-    assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403);
-    assert.equal((await fetch(origin + '/organization', { headers: { cookie, ...signed } })).status, 404);
-    assert.equal(deliveries.length, 0);
+    await t.test('operator-panel / different address denied', async () => assert.equal((await post(cookie, { ...body, email: 'Different@example.test' })).status, 403));
+    await t.test('operator-panel / missing reason denied', async () => assert.equal((await post(cookie, { ...body, reason: '' })).status, 403));
+    await t.test('operator-panel / foreign origin denied', async () => assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403));
+    await t.test('operator-panel / organization data unavailable', async () => assert.equal((await fetch(origin + '/organization', { headers: { cookie, ...signed } })).status, 404));
+    await t.test('operator-panel / no unauthorized delivery', () => assert.equal(deliveries.length, 0));
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
       const browser = await chromium.launch();
@@ -136,7 +137,7 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
           await page.keyboard.press('Space');
           await page.keyboard.press('Tab');
           const button = firm.getByRole('button', { name });
-          assert.ok(await button.evaluate((node: HTMLElement) => node === document.activeElement));
+          await t.test('operator-panel / button focus for ' + name, async () => assert.ok(await button.evaluate((node: HTMLElement) => node === document.activeElement)));
           await page.keyboard.press('Enter');
         };
         await firm.getByText('Case+Admin@example.test').waitFor();
@@ -149,12 +150,12 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
             [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
           const light = colorScheme === 'light';
           const label = light ? 'rgb(255, 255, 255)' : 'rgb(23, 23, 27)';
-          assert.deepEqual(await colors(), [light ? 'rgb(90, 85, 214)' : 'rgb(150, 146, 245)', label]);
+          await t.test('operator-panel / normal colors ' + colorScheme, async () => assert.deepEqual(await colors(), [light ? 'rgb(90, 85, 214)' : 'rgb(150, 146, 245)', label]));
           await primary.hover();
-          assert.deepEqual(await colors(), [light ? 'rgb(78, 73, 197)' : 'rgb(171, 168, 250)', label]);
+          await t.test('operator-panel / hover colors ' + colorScheme, async () => assert.deepEqual(await colors(), [light ? 'rgb(78, 73, 197)' : 'rgb(171, 168, 250)', label]));
         }
         await page.emulateMedia({ forcedColors: 'active' });
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await t.test('operator-panel / panel fits viewport', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
         await confirm('Create firm and invite administrator', item.email);
         await firm.getByText(/Delivery unconfirmed/).waitFor();
         const status = page.getByRole('status');
@@ -169,23 +170,23 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
         await page.reload();
         await firm.getByText(/Support reference/).waitFor();
-        assert.equal(deliveries.length, 1);
+        await t.test('operator-panel / one initial send', () => assert.equal(deliveries.length, 1));
         const old = deliveries[0];
-        assert.equal(old.address, item.email);
+        await t.test('operator-panel / approved mailbox', () => assert.equal(old.address, item.email));
         const change = await approve('Corrected@example.test', first.partner, old.invitation);
         await verify(change.approval, 'River CPA');
         await page.getByRole('button', { name: 'Check status' }).press('Enter');
         await firm.getByText('Corrected@example.test').waitFor();
         await confirm('Cancel and reissue invitation', 'Corrected@example.test');
         await firm.getByText('Accepted for test delivery').waitFor();
-        assert.equal(deliveries.length, 2);
-        assert.equal(deliveries[1].firm, old.firm);
-        assert.equal(deliveries[1].address, 'Corrected@example.test');
-        assert.equal((await post(cookie)).status, 403);
-        assert.equal((await db.query('SELECT FROM firm_access.invitations WHERE id=$1 AND cancelled_at IS NOT NULL', [old.invitation])).rowCount, 1);
-        assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [old.firm])).rowCount, 0);
-        assert.equal((await db.query(`SELECT FROM protected_audit.events WHERE organization_id=$1
-          AND outcome IN ('created','replaced') AND reason='initial_administrator_onboarding'`, [old.firm])).rowCount, 2);
+        await t.test('operator-panel / one correction', () => assert.equal(deliveries.length, 2));
+        await t.test('operator-panel / stable firm', () => assert.equal(deliveries[1].firm, old.firm));
+        await t.test('operator-panel / corrected mailbox', () => assert.equal(deliveries[1].address, 'Corrected@example.test'));
+        await t.test('operator-panel / stale command denied', async () => assert.equal((await post(cookie)).status, 403));
+        await t.test('operator-panel / old invitation cancelled', async () => assert.equal((await db.query('SELECT FROM firm_access.invitations WHERE id=$1 AND cancelled_at IS NOT NULL', [old.invitation])).rowCount, 1));
+        await t.test('operator-panel / no membership', async () => assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [old.firm])).rowCount, 0));
+        await t.test('operator-panel / two protected receipts', async () => assert.equal((await db.query(`SELECT FROM protected_audit.events WHERE organization_id=$1
+          AND outcome IN ('created','replaced') AND reason='initial_administrator_onboarding'`, [old.firm])).rowCount, 2));
         const now = await page.evaluate(() => Date.now());
         await db.query('UPDATE firm_access.operator_sessions SET expires_at=$1 WHERE digest=$2',
           [new Date(now + 35000), panel.digest]);
@@ -206,12 +207,12 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         await firm.waitFor({ state: 'detached' });
         held.resolve();
         await status.filter({ hasText: 'No current verified assignments' }).waitFor();
-        assert.equal(await firm.count(), 0);
+        await t.test('operator-panel / expired assignment stays hidden', async () => assert.equal(await firm.count(), 0));
       } finally { await browser.close(); }
     }
     await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [panel.digest]);
-    assert.equal((await post(cookie)).status, 403);
-    assert.equal((await fetch(api, { headers: { cookie, ...signed } })).status, 403);
+    await t.test('operator-panel / revoked write denied', async () => assert.equal((await post(cookie)).status, 403));
+    await t.test('operator-panel / revoked read denied', async () => assert.equal((await fetch(api, { headers: { cookie, ...signed } })).status, 403));
   });
 }
 

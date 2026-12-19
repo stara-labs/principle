@@ -13,6 +13,10 @@ and how to prove it before changing files. Use this guide for both human and age
 
 ## Tests
 
+Write [one named assertion per behavior](docs/engineering/testing.md#one-behavior-per-test).
+Use fresh fixtures and register cleanup before anything can fail. Explain ordered
+safety checks that must stay together.
+
 Run [`npm run check`](docs/engineering/testing.md#repository-checks) and choose affected
 [coverage suites](docs/engineering/testing.md#coverage-reports).
 The [PR workflow](.github/workflows/pr-checks.yml) defines what GitHub runs.

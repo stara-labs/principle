@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mock } from 'node:test';
@@ -6,7 +7,7 @@ import { activateFirstAdmin, type AccountReader } from '../../../apps/api/privat
 
 // A new firm shares its recipient and provider subject with existing firms.
 // Only the disposable database owner inspects the durable result.
-export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, service: pg.Pool,
+export async function checkActivationHandoff(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
   account: NonNullable<Awaited<ReturnType<AccountReader>>>, token: string, passwordOnly: string) {
   const approval = randomUUID();
   await db.query(`INSERT INTO firm_access.approvals (id, partner_id, administrator_name, work_email)
@@ -14,7 +15,7 @@ export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, ser
   const provision = async () => (await operator.query(
     'SELECT * FROM firm_access.provision($1)', [approval])).rows[0];
   const { outcome, organization_id: firm, invitation_id: invite } = await provision();
-  assert.equal(outcome, 'created');
+  await t.test('activation-handoff / new firm', () => assert.equal(outcome, 'created'));
   await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1, $2, $3)',
     [firm, account.project, account.tenant]);
 
@@ -27,9 +28,9 @@ export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, ser
   };
   const accept = (proof: string) => activateFirstAdmin(service, firm, invite, proof, read);
   assert.ok(await accept(passwordOnly) === null);
-  assert.equal(reads, 0);
+  await t.test('activation-handoff / password skips account lookup', () => assert.equal(reads, 0));
   assert.ok(await accept(token) === null);
-  assert.equal(reads, 1);
+  await t.test('activation-handoff / disabled account checked once', () => assert.equal(reads, 1));
 
   // Drop the acknowledgement only after the real autocommit statement succeeds.
   // Keep query arguments, credentials and session material out of test evidence.
@@ -52,10 +53,10 @@ export async function checkActivationHandoff(db: pg.Pool, operator: pg.Pool, ser
     transport.mock.restore();
     transport.mock.resetCalls();
   }
-  assert.equal(committed, true);
-  assert.equal(writes, 1);
-  assert.equal(queriesAfterLoss, 0);
-  assert.equal(reads, 2);
+  await t.test('activation-handoff / committed despite lost reply', () => assert.equal(committed, true));
+  await t.test('activation-handoff / single write', () => assert.equal(writes, 1));
+  await t.test('activation-handoff / no query after loss', () => assert.equal(queriesAfterLoss, 0));
+  await t.test('activation-handoff / fresh account recheck', () => assert.equal(reads, 2));
 
   const reconcile = async () => {
     const count = async (table: string) => (await db.query(

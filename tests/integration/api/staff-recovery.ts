@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,7 +7,7 @@ import { correctStaffInvitation, issueStaffInvitation, resendStaffInvitation } f
 
 type Session = { organizationId: string; sessionToken: string };
 
-export async function checkStaffRecovery(db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session) {
+export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session) {
   // Separate outstanding sends. Only the original sender sees its correlation.
   function held(session: Session, email: string) {
     const request = randomUUID();
@@ -26,9 +27,9 @@ export async function checkStaffRecovery(db: pg.Pool, app: pg.Pool, sink: pg.Poo
   const live = held(a, 'live@firm.example');
   const [prior, foreign, current] = await Promise.all([old.issue(), other.issue(), live.issue()]);
   assert.ok(prior && foreign && current);
-  for (const status of [prior, foreign, current]) {
-    assert.equal(status.delivery, 'unknown');
-    assert.deepEqual(Object.keys(status).sort(), ['delivery', 'expiresAt', 'reference']);
+  for (const [index, status] of [prior, foreign, current].entries()) {
+    await t.test('staff-recovery / unknown delivery ' + index, () => assert.equal(status.delivery, 'unknown'));
+    await t.test('staff-recovery / safe status ' + index, () => assert.deepEqual(Object.keys(status).sort(), ['delivery', 'expiresAt', 'reference']));
   }
   assert.deepEqual(await live.issue(), current);
   assert.equal(await live.issue(b), null);
@@ -88,5 +89,7 @@ export async function checkStaffRecovery(db: pg.Pool, app: pg.Pool, sink: pg.Poo
     a.sessionToken, a.organizationId, randomUUID(), prior.reference), null);
   assert.deepEqual(await state(), offers);
   assert.deepEqual(await replacementState(), untouched);
-  assert.deepEqual([old.calls(), live.calls(), other.calls()], [1, 1, 1]);
+  for (const [name, attempt] of Object.entries({ old, live, other })) {
+    await t.test('staff-recovery / one attempt for ' + name, () => assert.equal(attempt.calls(), 1));
+  }
 }

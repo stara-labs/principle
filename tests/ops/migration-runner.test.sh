@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Both images must already be local. Share only the disposable DB's loopback.
 set -euo pipefail
+trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
 cd "$(dirname "$0")/../.."
 : "${PRI20_APP_IMAGE:?set packaged candidate image}"
 cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=principle_staging postgres:17)
@@ -139,7 +140,7 @@ if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE
   cp -R /app/deploy /app/apps /tmp/
   ln -s /app/node_modules /tmp/node_modules
   echo "-- edited" >> /tmp/deploy/database/migrations/001-synthetic-records.sql
-  node /tmp/deploy/database/src/migrate.ts migrate' 2>&1); then exit 1; fi
+  node /tmp/deploy/database/src/migrate.ts migrate' 2>&1); then echo 'transaction fixture must roll back' >&2; exit 1; fi
 [[ "$message" == "Database migrate failed." ]]
 sql -c 'GRANT SELECT(name) ON public.migration_history TO principle_staging_runtime'
 echo "Checking unexpected column read"
@@ -171,7 +172,7 @@ GRANT CREATE ON SCHEMA public TO staff_migrator;
 SQL
   migrator=postgresql://staff_migrator@127.0.0.1/staff_upgrade
   job "$PRI20_APP_IMAGE" migrate
-  if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then exit 1; fi
+  if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then echo 'shared image must reject staff migration' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   # Change only a temporary copy in an isolated container. An otherwise
   # valid opt-in must reject a changed input before recording version 003.
@@ -181,7 +182,7 @@ SQL
     fragment=/tmp/deploy/database/migrations/003-staff-invitations/audit.sql
     chmod u+w "$fragment"
     sed -i "/^BEGIN;/a -- edited" "$fragment"
-    node /tmp/deploy/database/src/migrate.ts migrate-staff' 2>&1); then exit 1; fi
+    node /tmp/deploy/database/src/migrate.ts migrate-staff' 2>&1); then echo 'modified staff SQL must be rejected' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 2 ]]
   job "$DATABASE_TOOLS_IMAGE" migrate-staff

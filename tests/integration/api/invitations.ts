@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ const alex = 'alex.lee@firm.example';
 const sam = 'sam.chen@firm.example';
 const denied = { outcome: 'denied', invitation_id: null };
 
-export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: string, password: string) {
+export async function checkInvitations(t: TestContext, owner: pg.Pool, operator: pg.Pool, org: string, password: string) {
   const sql = await readFile(new URL('../fixtures/operator/first-admin.sql', import.meta.url), 'utf8');
   await owner.query(`SET ROLE fixture_owner; ${sql} RESET ROLE;`);
   const issue = async (email: string | null = alex, previous: string | null = null, target = org) =>
@@ -56,10 +57,10 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
         ORDER BY tablename) AS tables
   `)).rows[0];
   const before = await authority();
-  assert.deepEqual(before.memberships, []);
-  assert.deepEqual(before.accessible, []);
-  assert.deepEqual(before.tables, ['events', 'first_admin_invitations', 'invitation_events',
-    'invitation_permissions', 'operators', 'organizations', 'test_delivery']);
+  await t.test('invitations / no memberships', () => assert.deepEqual(before.memberships, []));
+  await t.test('invitations / no direct access', () => assert.deepEqual(before.accessible, []));
+  await t.test('invitations / table inventory', () => assert.deepEqual(before.tables, ['events', 'first_admin_invitations', 'invitation_events',
+    'invitation_permissions', 'operators', 'organizations', 'test_delivery']));
 
   // Force both a duplicate and an address change to race the first commit.
   const first = await operator.connect();
@@ -67,7 +68,7 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
   try {
     await first.query('BEGIN');
     const created = (await first.query(command, ['issue', org, alex, null])).rows[0];
-    assert.equal(created.outcome, 'issued');
+    await t.test('invitations / issued', () => assert.equal(created.outcome, 'issued'));
     id = created.invitation_id;
     const pending = Promise.allSettled([issue(), issue(sam)]);
     const deadline = Date.now() + 10_000;
@@ -91,13 +92,13 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
 
   assert.deepEqual(await authority(), before);
   const original = await snapshot();
-  assert.equal(original.length, 1);
-  assert.equal(original[0].organization_id, org);
-  assert.equal(original[0].id, id);
-  assert.equal(original[0].recipient, alex);
-  assert.equal(original[0].delivered_to, alex);
-  assert.equal(original[0].lifetime, 600);
-  assert.equal(original[0].cancelled_at, null);
+  await t.test('invitations / one offer', () => assert.equal(original.length, 1));
+  await t.test('invitations / firm binding', () => assert.equal(original[0].organization_id, org));
+  await t.test('invitations / offer binding', () => assert.equal(original[0].id, id));
+  await t.test('invitations / recipient', () => assert.equal(original[0].recipient, alex));
+  await t.test('invitations / delivery target', () => assert.equal(original[0].delivered_to, alex));
+  await t.test('invitations / lifetime', () => assert.equal(original[0].lifetime, 600));
+  await t.test('invitations / active original', () => assert.equal(original[0].cancelled_at, null));
   assert.deepEqual(await cancel(id), denied);
   await owner.query("INSERT INTO provisioning.invitation_permissions VALUES ('fixture_operator'::regrole, 'cancel')");
   assert.deepEqual(await cancel(id, randomUUID()), denied);
@@ -118,21 +119,21 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
 
   await owner.query('ALTER TABLE provisioning.test_delivery ADD CONSTRAINT offline CHECK (false) NOT VALID');
   const failed = await issue(sam, id);
-  assert.equal(failed.outcome, 'delivery_failed');
+  await t.test('invitations / failed delivery', () => assert.equal(failed.outcome, 'delivery_failed'));
   const second = failed.invitation_id;
-  assert.notEqual(second, id);
+  await t.test('invitations / distinct replacement', () => assert.notEqual(second, id));
   assert.equal((await snapshot())[1].delivered_to, null);
   await owner.query('ALTER TABLE provisioning.test_delivery DROP CONSTRAINT offline');
   assert.deepEqual(await issue(sam, id), { outcome: 'delivered', invitation_id: second });
   assert.deepEqual(await issue(sam, id), { outcome: 'replayed', invitation_id: second });
   assert.deepEqual(await cancel(id), denied);
   const rows = await snapshot();
-  assert.equal(rows.length, 2);
+  await t.test('invitations / two offers', () => assert.equal(rows.length, 2));
   assert.ok(rows[0].cancelled_at instanceof Date);
-  assert.equal(rows[0].recipient, alex);
-  assert.equal(rows[1].delivered_to, sam);
-  assert.equal(rows[1].lifetime, 300);
-  assert.equal(rows[1].cancelled_at, null);
+  await t.test('invitations / original address', () => assert.equal(rows[0].recipient, alex));
+  await t.test('invitations / corrected address', () => assert.equal(rows[1].delivered_to, sam));
+  await t.test('invitations / replacement lifetime', () => assert.equal(rows[1].lifetime, 300));
+  await t.test('invitations / active replacement', () => assert.equal(rows[1].cancelled_at, null));
   await owner.query("DELETE FROM provisioning.invitation_permissions WHERE action = 'issue'");
   assert.deepEqual(await issue(sam, id), denied);
   assert.deepEqual(await cancel(second), { outcome: 'cancelled', invitation_id: second });
@@ -142,7 +143,7 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
   `);
   await owner.query('ALTER TABLE provisioning.test_delivery ADD CONSTRAINT offline CHECK (false) NOT VALID');
   const last = await issue(alex, second);
-  assert.equal(last.outcome, 'delivery_failed');
+  await t.test('invitations / last failure', () => assert.equal(last.outcome, 'delivery_failed'));
   assert.equal((await snapshot())[2].lifetime, 3600);
 
   await owner.query(`
@@ -159,16 +160,16 @@ export async function checkInvitations(owner: pg.Pool, operator: pg.Pool, org: s
     SELECT e.*, o.actor_id AS expected FROM provisioning.invitation_events e
     LEFT JOIN provisioning.operators o USING (login_oid)
   `)).rows;
-  for (const e of events) {
+  for (const [index, e] of events.entries()) {
     assert.ok(e.expected && e.actor_id === e.expected);
     assert.ok(e.occurred_at instanceof Date);
-    assert.equal(e.reason, 'synthetic-onboarding');
+    await t.test('invitations / reason ' + index, () => assert.equal(e.reason, 'synthetic-onboarding'));
     assert.ok(![password, '@'].some(value => JSON.stringify(e).includes(value)));
     if (e.outcome !== 'denied') assert.equal(e.organization_id, org);
   }
-  assert.deepEqual(events.filter(e => e.invitation_id === second).map(e => e.action + '/' + e.outcome).sort(),
-    ['cancel/cancelled', 'delivery/captured', 'delivery/failed', 'issue/issued', 'issue/replayed', 'issue/replayed']);
-  assert.equal(events.filter(e => e.action === 'delivery').length, 4);
+  await t.test('invitations / events for original', () => assert.deepEqual(events.filter(e => e.invitation_id === second).map(e => e.action + '/' + e.outcome).sort(),
+    ['cancel/cancelled', 'delivery/captured', 'delivery/failed', 'issue/issued', 'issue/replayed', 'issue/replayed']));
+  await t.test('invitations / event actions', () => assert.equal(events.filter(e => e.action === 'delivery').length, 4));
   assert.ok(events.some(e => e.action === 'cancel' && e.outcome === 'denied'));
   for (const table of ['invitation_permissions', 'first_admin_invitations', 'invitation_events', 'test_delivery']) {
     await assert.rejects(operator.query('SELECT * FROM provisioning.' + table), { code: '42501' });

@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,7 +12,7 @@ import { withFirmAccess } from '../../../apps/api/src/request-guard.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
-export async function checkRequestGuard(db: pg.Pool, connection: string, a: Session, b: Session) {
+export async function checkRequestGuard(t: TestContext, db: pg.Pool, connection: string, a: Session, b: Session) {
   const url = new URL(connection);
   url.username = 'request_reader';
   url.password = randomUUID();
@@ -74,7 +75,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     for (const missing of [undefined, 'invalid', a.membershipId, randomBytes(32).toString('base64url')]) {
       assert.deepEqual(await get(missing), denied);
     }
-    assert.equal(calls, 0);
+    await t.test('request-guard / no handler for invalid sessions', () => assert.equal(calls, 0));
     assert.deepEqual(await get(token), own);
     assert.deepEqual(await get(b.sessionToken, second), other);
     for (const id of [second, randomUUID(), 'not-a-uuid']) assert.deepEqual(await get(token, id, a.organizationId), denied);
@@ -86,10 +87,10 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
         [scope.organizationId]);
       return scope.membershipId === a.membershipId ? null : 'wrong membership';
     });
-    assert.equal(result, null);
+    await t.test('request-guard / neutral result', () => assert.equal(result, null));
     assert.deepEqual(await get(token), own);
     const context = await withFirmAccess(service, token, 'read-staff-directory', a.organizationId, async (_client, scope) => scope);
-    assert.deepEqual(context, { organizationId: a.organizationId, membershipId: a.membershipId });
+    await t.test('request-guard / server context', () => assert.deepEqual(context, { organizationId: a.organizationId, membershipId: a.membershipId }));
 
     // This fixture substitutes a marker for the future issuance command. The
     // reader cannot call the internal guard or acquire this capability via a read.
@@ -121,8 +122,8 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.equal(await probe(b.sessionToken, a.organizationId), null);
     assert.equal(await probe(randomBytes(32).toString('base64url'), a.organizationId), null);
 
-    await checkSessionTime(db, service, a, b.membershipId);
-    await checkStaffIssue(db, connection, a, b);
+    await checkSessionTime(t, db, service, a, b.membershipId);
+    await checkStaffIssue(t, db, connection, a, b);
 
     // Simulate independent stale sessions. Never move an expired deadline forward.
     const staleSession = async (session: Session, start: string, idle: string, hard: string) => {
@@ -182,7 +183,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     for (const operation of ['session-time', 'continue-session', 'unknown', 'change-role', 'reset-mfa', 'read-own-profile ']) {
       const response = await service.query('SELECT * FROM firm_access.request_context($1,$2,$3)',
         [digest, operation, a.membershipId]);
-      assert.equal(response.rowCount, 0);
+      await t.test('request-guard / no unauthorized row ' + operation, () => assert.equal(response.rowCount, 0));
     }
 
     // Only this disposable fixture can represent non-initial roles before staff onboarding ships.
@@ -193,7 +194,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
     assert.deepEqual(await get(token), denied);
     assert.deepEqual(await profile(b.membershipId), denied);
     assert.deepEqual(await profile(randomUUID()), denied);
-    assert.equal(calls, before);
+    await t.test('request-guard / no extra handler call', () => assert.equal(calls, before));
     assert.deepEqual(await profile(a.membershipId), self);
     assert.deepEqual(await get(b.sessionToken, second), other);
     await db.query("UPDATE firm_access.memberships SET role = 'unknown' WHERE id = $1", [a.membershipId]);
