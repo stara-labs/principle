@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, globSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,7 +52,6 @@ function verifyCapture(dir, expected) {
 
 function collect(key) {
   const suite = suites.get(key);
-  if (!suite) throw new Error('Unknown coverage suite');
   const { label, sources, command } = suite;
   const expected = globSync(sources, { exclude: ['**/node_modules/**', '**/*.d.ts'] }).map(file => resolve(file));
   const dir = mkdtempSync(join(tmpdir(), 'principle-coverage-'));
@@ -82,6 +81,13 @@ function collect(key) {
   }
 }
 
-if (import.meta.main) collect(process.argv[2]);
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  if (!suites.has(process.argv[2])) {
+    console.error('Unknown coverage suite');
+    process.exitCode = 1;
+  } else {
+    collect(process.argv[2]);
+  }
+}
 
 export { summarize, verifyCapture };

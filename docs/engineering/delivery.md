@@ -64,10 +64,9 @@ and exact head. Agent review cannot grant human approval or accept risk.
 **Required checks**
 
 Every change to `main` goes through a PR. The
-[PR workflow](../../.github/workflows/pr-checks.yml) targets `main`. Verify
-`bootstrap-required` and any other required checks on the current head. A stacked
-draft may have no run until retargeted. Repeat review and verification on the
-integrated head. Never push directly to `main` or bypass missing, pending or failed checks.
+[PR workflow](../../.github/workflows/pr-checks.yml) covers every target branch,
+including stacked drafts. Verify `bootstrap-required` and any other required checks
+on the current head. Repeat review and verification on the integrated head. Never push directly to `main` or bypass missing, pending or failed checks.
 
 See the [control evidence matrix](testing.md#control-evidence) for pre-pilot gates
 and sign-off responsibilities.

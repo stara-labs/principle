@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,4 +30,13 @@ test('an empty capture or unrelated process cannot stand in for Node coverage', 
   assert.throws(() => verifyCapture(dir, [file]), /Coverage missing/);
   writeFileSync(join(dir, 'tmp/coverage-1.json'), JSON.stringify({ result: [{ url: 'file:///other.ts' }] }));
   assert.throws(() => verifyCapture(dir, [file]), /Coverage missing/);
+});
+
+test('the coverage CLI rejects an unknown suite without echoing input', () => {
+  const result = spawnSync(process.execPath, ['scripts/ci/coverage.mjs', 'sensitive-fixture'], {
+    encoding: 'utf8', timeout: 10000,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr.trim(), 'Unknown coverage suite');
 });
