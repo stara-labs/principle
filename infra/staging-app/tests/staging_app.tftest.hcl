@@ -25,9 +25,15 @@ run "release_keeps_app_private_and_migration_separate" {
   variables {
     app_release = {
       image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       runtime_db_secret_version   = "1"
       migration_db_secret_version = "2"
     }
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_job.migration[0].template[0].template[0].containers[0].image == var.app_release.migration_image
+    error_message = "Migration must use the dedicated tools digest."
   }
 
   assert {
@@ -60,6 +66,22 @@ run "rejects_mutable_image" {
   variables {
     app_release = {
       image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:latest"
+      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version   = "1"
+      migration_db_secret_version = "2"
+    }
+  }
+
+  expect_failures = [var.app_release]
+}
+
+run "rejects_serving_image_for_migration" {
+  command = plan
+
+  variables {
+    app_release = {
+      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       runtime_db_secret_version   = "1"
       migration_db_secret_version = "2"
     }

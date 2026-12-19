@@ -25,6 +25,7 @@ provider "google" {
 variable "app_release" {
   description = "Null for database bootstrap; otherwise a reviewed app image and database credential versions."
   type = object({
+    migration_image             = string
     image                       = string
     runtime_db_secret_version   = string
     migration_db_secret_version = string
@@ -34,10 +35,11 @@ variable "app_release" {
   validation {
     condition = var.app_release == null ? true : (
       can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
+      can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$", var.app_release.migration_image)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.runtime_db_secret_version)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.migration_db_secret_version))
     )
-    error_message = "Use a staging app image digest and two numeric database secret version references."
+    error_message = "Use dedicated staging app and database-tools digests and two numeric database secret version references."
   }
 }
 
@@ -229,7 +231,7 @@ resource "google_cloud_run_v2_job" "migration" {
       }
 
       containers {
-        image   = var.app_release.image
+        image   = var.app_release.migration_image
         command = ["sh", "-c"]
         args    = ["node src/migrate.ts migrate && node src/migrate.ts seed"]
         env {
@@ -247,10 +249,6 @@ resource "google_cloud_run_v2_job" "migration" {
         }
       }
     }
-  }
-
-  lifecycle {
-    ignore_changes = [template[0].template[0].containers[0].image]
   }
 
   depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database, google_project_iam_member.app_cloudsql_client]

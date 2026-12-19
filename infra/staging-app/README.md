@@ -8,7 +8,7 @@ explicit approval, but it never initializes remote state or applies this root.
 
 The app uses the un-targeted root Dockerfile image, pinned by digest. Cloud Run
 runs the web and API together; a separate, single-task Cloud Run job uses the
-same image to migrate and seed. The app and the job have distinct identities
+dedicated database-tools digest to migrate and seed after cutover. The app and the job have distinct identities
 and can access only their respective database URL secrets through these bindings.
 No SQL password or secret version payload belongs in this root or CI output.
 
@@ -68,8 +68,9 @@ tofu test
   `.github/workflows/staging-app.yml` at `refs/heads/main`. Then configure
   the environment variable `STAGING_APP_WIF_PROVIDER` with that provider.
   Grant Artifact Registry write only to the app repository and only the
-  workload-level read, update, and job execution permissions needed for
-  these three workloads. The smoke Job needs execution overrides for the
+  workload-level permissions needed for these three workloads. Both release
+  identities need only read and execute on migration. Reserve updates for the
+  service and smoke job. Verify effective permissions before cutover. The smoke Job needs execution overrides for the
   target, not database access. No release identity state-bucket, load balancer,
   IAP, Cloud SQL administration or marker permissions are needed.
 - The `principle-staging-app-smoke` Job is the candidate caller. It uses the
@@ -131,10 +132,10 @@ smoke identities.
    it Artifact Registry Writer on `staging-app-images` only. No project roles,
    Cloud Run access, secret access, or credentials from the deploy environment
    are needed. Keep the existing `staging-app` reviewers and federation unchanged.
-3. In a separately approved OpenTofu plan, use the published digest and
+3. In a separately approved OpenTofu plan, use both approved digests (see below) and
    credential references to create the app and migration and smoke Jobs.
    Do not route the protected hostname yet. The release workflow owns only
-   subsequent image changes; OpenTofu owns networking, secrets, identity
+   subsequent customer and smoke image changes; OpenTofu owns networking, secrets, identity
    bindings and workload configuration.
    On cold start, the API and migration job allow up to 100 seconds for connector
    setup and an authenticated PostgreSQL login. The app's 120-second startup
@@ -149,3 +150,34 @@ smoke identities.
 5. Keep the marker on the staging hostname until the separately reviewed
    traffic switch. Record the verified candidate, then plan actual routing
    before PRI-21 starts. The marker is not a fallback after cutover.
+
+## Independent migration image (PRI-84)
+
+1. Before cutover, leave the repository variable `STAGING_MIGRATION_DIGEST`
+   unset. Manual and automatic candidates execute the existing immutable app
+   job at 002 without updating it. This transition mode cannot run a tools
+   job. Keep the database at 002. Do not rerun pre-change workflows.
+2. With separate approval dispatch **Prepare a protected staging app candidate**
+   on the exact reviewed main SHA with **publish-only**. This tests both
+   packaged targets on disposable PostgreSQL before authentication. Record
+   the immutable database-tools digest, source and run. Independently match
+   the registry tag (`SHA-run-attempt`) and digest to that evidence.
+3. Pause automatic and manual candidates, drain pending runs and rehearse
+   restore. With explicit infrastructure approval supply that full
+   `.../staging-app-images/database-tools@sha256:…` as
+   `app_release.migration_image`. For existing staging accept only the
+   migration job image change in the saved plan. Preserve the private
+   connection, migration identity, secret version and single-task override
+   `sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'`.
+   Set the repository variable to the same full digest under change control.
+   Verify job metadata and execute a reviewed candidate at 002 before
+   resuming releases. Either half of the cutover alone blocks candidates.
+4. Ordinary migrate verifies installed history and never opts into onboarding.
+   Keep the [admin qualification gates](../staging-admin/README.md#ordered-qualification-gates)
+   separate, including database prerequisites and explicit schema approval.
+   After an approved upgrade, verify the six-entry ledger and candidate smoke
+   again. Repeat the pinned plan and variable review for each tools change.
+5. For customer rollback route traffic to a verified compatible revision.
+   Leave migration image, variable and ledger untouched. After 002 never use
+   the old shared job, even for recovery. Use compatible pinned tools and
+   forward repairs or a separately authorized rehearsed restore.

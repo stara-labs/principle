@@ -125,7 +125,8 @@ docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrat
 [[ $(sql -c "SELECT label FROM public.synthetic_records WHERE key = 'preserved'") == 'Before upgrade' ]]
 [[ $(sql -c "SELECT count(*) FROM public.migration_history") == 2 ]]
 [[ $(sql -c "SELECT has_table_privilege('principle_staging_runtime','public.migration_history','SELECT')") == f ]]
-app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}")
+verify_customer() {
+app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}}")
 docker exec "$app" node --input-type=module -e '
   const origin = "http://127.0.0.1:4317";
   for (let i = 0; i < 30; i++) {
@@ -135,9 +136,10 @@ docker exec "$app" node --input-type=module -e '
   if (!(await fetch(origin + "/health/ready")).ok ||
       (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
 '
-# Close the disposable app pool before the staging sink test renames this database.
 docker rm -f "$app" >/dev/null
 app=''
+}
+verify_customer
 # Mutate only a temporary copy inside a disposable container.
 if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$PRI20_APP_IMAGE" sh -ec '
   cp -R /app/deploy /app/apps /tmp/
@@ -160,21 +162,28 @@ echo 'Verified adoption, rollback, concurrency, rerun, runtime isolation, readin
 # Keep the old shared job at 002. Only the separate tooling target can
 # install and verify the staff profile. Use a second disposable database.
 if [[ -n "${DATABASE_TOOLS_IMAGE:-}" ]]; then
+  sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO legacy_test'
+  sql -d postgres -c 'CREATE DATABASE principle_staging'
   sql <<'SQL'
-CREATE DATABASE staff_upgrade;
-CREATE ROLE staff_migrator LOGIN;
+REVOKE ALL ON DATABASE principle_staging FROM PUBLIC;
+GRANT CONNECT ON DATABASE principle_staging TO principle_staging_migrator, principle_staging_runtime;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO principle_staging_migrator;
+GRANT USAGE ON SCHEMA public TO principle_staging_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE principle_staging_migrator IN SCHEMA public GRANT SELECT ON TABLES TO principle_staging_runtime;
 CREATE ROLE principle_access_owner NOLOGIN;
 CREATE ROLE principle_audit_owner NOLOGIN;
 CREATE ROLE principle_staff_issuer LOGIN;
 CREATE ROLE principle_staff_observer LOGIN;
 CREATE ROLE principle_staff_sender LOGIN;
-GRANT CREATE ON DATABASE staff_upgrade TO principle_access_owner, principle_audit_owner;
-GRANT principle_access_owner, principle_audit_owner TO staff_migrator WITH INHERIT FALSE, SET TRUE;
-\connect staff_upgrade
-GRANT CREATE ON SCHEMA public TO staff_migrator;
+GRANT CREATE ON DATABASE principle_staging TO principle_access_owner, principle_audit_owner;
+GRANT principle_access_owner, principle_audit_owner TO principle_staging_migrator WITH INHERIT FALSE, SET TRUE;
 SQL
-  migrator=postgresql://staff_migrator@127.0.0.1/staff_upgrade
-  job "$PRI20_APP_IMAGE" migrate
+  release_job() {
+    docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE" \
+      sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'
+  }
+  release_job
   if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then echo 'shared image must reject staff migration' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   # Change only a temporary copy in an isolated container. An otherwise
@@ -187,19 +196,24 @@ SQL
     sed -i "/^BEGIN;/a -- edited" "$fragment"
     node /tmp/deploy/database/src/migrate.ts migrate-staff' 2>&1); then echo 'modified staff SQL must be rejected' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
-  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 2 ]]
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 2 ]]
   job "$DATABASE_TOOLS_IMAGE" migrate-staff
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -d staff_upgrade -c 'SELECT name FROM public.migration_history WHERE id = 3') == \
+  [[ $(sql -c 'SELECT name FROM public.migration_history WHERE id = 3') == \
     003-staff-invitations-1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8 ]]
   reject
   job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
   reject
-  # Both databases exist only in this network-isolated disposable container.
-  sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO legacy_test'
-  sql -d postgres -c 'ALTER DATABASE staff_upgrade RENAME TO principle_staging'
+  ledger() { sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id'; }
+  upgraded=$(ledger)
+  echo 'Checking follow-on customer release at 006'
+  release_job
+  [[ $(ledger) == "$upgraded" ]]
+  echo 'Checking previous customer image against upgraded schema'
+  verify_customer
+  [[ $(ledger) == "$upgraded" ]]
   sql < infra/staging-admin/bootstrap.sql
   sql < tests/ops/operator-sink.sql
   echo 'Verified staging-only receipt and backend grants.'

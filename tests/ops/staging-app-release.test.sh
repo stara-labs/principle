@@ -106,6 +106,8 @@ GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_AUTO_RULES='[]' expect_rejec
 
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
 export DIGEST="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:$(printf '%064d' 0)"
+export MIGRATION_DIGEST="${DIGEST%/*}/database-tools@sha256:$(printf '%064d' 1)"
+export FIXTURE_JOB_IMAGE="$MIGRATION_DIGEST"
 cat > "$tmp/gcloud" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
@@ -137,11 +139,20 @@ case "$2 $3 $4" in
     else
       printf '%s\n' '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":100}]}}'
     fi;;
-  "jobs describe principle-staging-app-migration"|"jobs describe principle-staging-app-smoke")
+  "jobs describe principle-staging-app-migration")
+    if [[ " $* " == *" --format=json "* ]]; then
+      [[ "${FIXTURE_READ:-ok}" == ok ]] || exit 1
+      jq -n --arg image "$FIXTURE_JOB_IMAGE" --arg action "${FIXTURE_ACTION:-migrate}" '
+        {spec:{template:{spec:{template:{spec:{
+          serviceAccountName:"stage-app-migration@principle-staging-202611.iam.gserviceaccount.com",
+          containers:[{image:$image,command:["sh","-c"],args:[("node src/migrate.ts " + $action + " && node src/migrate.ts seed")]}]
+        }}}}}}'
+    else echo "$4"; fi;;
+  "jobs describe principle-staging-app-smoke")
     if [[ " $* " == *" --format=value(spec.template.spec.template.spec.containers[0].image) "* ]]; then
       echo "${FIXTURE_SMOKE_DIGEST:-$DIGEST}"
     else echo "$4"; fi;;
-  "jobs update principle-staging-app-migration"|"jobs update principle-staging-app-smoke") :;;
+  "jobs update principle-staging-app-smoke") :;;
   "jobs execute principle-staging-app-migration") [[ "${FIXTURE_MIGRATE:-pass}" == pass ]];;
   "services update principle-staging-app")
     [[ " $* " == *" --no-traffic "* && " $* " == *" --tag candidate "* ]]
@@ -182,6 +193,18 @@ GITHUB_STEP_SUMMARY="$tmp" FIXTURE_SMOKE=fail bash scripts/ci/verify-staging-app
 rm "$tmp/deployed"
 : > "$tmp/calls"
 check_candidate 1 configuration none unconfirmed DIGEST=invalid
+# Both paths execute the job without ever replacing its image.
+for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_IMAGE="$DIGEST" \
+    MIGRATION_DIGEST= MIGRATION_DIGEST="$DIGEST" FIXTURE_JOB_IMAGE="${MIGRATION_DIGEST%:*}:$(printf '%064d' 2)"; do
+  : > "$tmp/calls"
+  echo "Reject migration drift: $fixture"
+  check_candidate 1 migration-image job-preflight unconfirmed "$fixture"
+  expect_rejection 'migration drift must stop before writes' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
+done
+# A pre-cutover customer release can still execute the frozen 002 job.
+check_candidate 0 candidate-smoke candidate-smoke confirmed MIGRATION_DIGEST= FIXTURE_JOB_IMAGE="$DIGEST"
+rm "$tmp/deployed"
+: > "$tmp/calls"
 check_candidate 1 migration migration-image unconfirmed FIXTURE_MIGRATE=fail
 [[ ! -e "$tmp/deployed" ]]
 check_candidate 1 revision-digest candidate-update confirmed FIXTURE_DIGEST=wrong
@@ -194,6 +217,7 @@ check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"
 check_candidate 0 candidate-smoke candidate-smoke confirmed
 grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
+expect_rejection 'manual release must preserve the migration job' grep -q '^jobs update principle-staging-app-migration' "$tmp/calls"
 echo 'Release guards passed: branch, SHA, environment, migration, digest, traffic and private smoke.'
 
 cat > "$tmp/curl" <<'MOCK'
@@ -213,6 +237,7 @@ done
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"
 check_candidate 0 candidate-smoke candidate-smoke confirmed
+expect_rejection 'automatic release must preserve the migration job' grep -q '^jobs update principle-staging-app-migration' "$tmp/calls"
 grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
 FIXTURE_HEAD=wrong expect_rejection 'promotion stale head' bash scripts/ci/promote-staging-app.sh
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'

@@ -37,7 +37,7 @@ Require separate owner approval for each live change. No apply in CI.
    the A record for `admin.staging.principle.tax`. Verify the managed certificate,
    Google-managed IAP client and service agent. Reject inherited or broad access.
 2. Hold the database upgrade until the shared 002 job and rollback path are
-   replaced by compatible tooling. Rehearse restore. Install through 004 or the
+   replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84). Rehearse restore. Install through 004 or the
    later integrated onboarding version using migration-only authority, then
    have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
    on that staging instance. Require isolated database permissions, no inherited

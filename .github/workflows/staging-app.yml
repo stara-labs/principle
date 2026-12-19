@@ -21,6 +21,7 @@ concurrency:
 env:
   PROJECT: principle-staging-202611
   REGION: us-central1
+  MIGRATION_DIGEST: ${{ vars.STAGING_MIGRATION_DIGEST }}
   REGISTRY: us-central1-docker.pkg.dev
   IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app
 jobs:
@@ -84,6 +85,14 @@ jobs:
         env:
           PRI20_APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash scripts/ci/check-staging-app-image.sh
+      - name: Verify separate migration tools against the packaged app
+        if: inputs.operation == 'publish-only'
+        env:
+          PRI20_APP_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          DATABASE_TOOLS_IMAGE: principle-database-tools:checked
+        run: |
+          docker build --target database-tools -t "$DATABASE_TOOLS_IMAGE" .
+          bash tests/ops/migration-runner.test.sh
       - name: Recheck the still-current approved SHA before cloud authentication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,6 +116,15 @@ jobs:
           [[ ${#matches[@]} == 1 && "${matches[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
           printf 'digest=%s\n' "${matches[0]}" >> "$GITHUB_OUTPUT"
           printf 'Source commit: %s\nPublished app image: %s\n' "$GITHUB_SHA" "${matches[0]}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$OPERATION" == publish-only ]]; then
+            tools="${IMAGE%/*}/database-tools"
+            ref="$tools:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag principle-database-tools:checked "$ref"
+            docker push "$ref"
+            mapfile -t pins < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -F "$tools@sha256:")
+            [[ ${#pins[@]} == 1 && "${pins[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
+            printf 'Reviewed tools candidate: %s\n' "${pins[0]}" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Recheck main before modifying any staging workload
         if: inputs.operation == 'verify-candidate'
         env:
