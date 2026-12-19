@@ -22,8 +22,13 @@ const args = ['run', '--rm', '--pull', 'never', '--network', 'none', image, 'nod
 function imageFiles(tag) {
   const paths = JSON.parse(execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', tag, 'node', '-e', `
   const fs = require('node:fs');
-  console.log(JSON.stringify(fs.readdirSync('/app', { recursive: true })
-    .filter(path => !path.split('/').includes('node_modules'))));
+  const files = fs.readdirSync('/app', { recursive: true })
+    .filter(path => !path.split('/').includes('node_modules'));
+  if (process.getuid() === 0) process.exit(1);
+  for (const path of files.filter(path => path.endsWith('.sql'))) {
+    if (!fs.readFileSync('/app/' + path).length) process.exit(1);
+  }
+  console.log(JSON.stringify(files));
 `], { encoding: 'utf8' }));
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.endsWith('/handoff.ts')));
