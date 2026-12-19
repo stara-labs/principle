@@ -1,5 +1,9 @@
 # Principle repository guidance
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering conventions, scope, and verification.
-Do not implement behavior outside the approved ticket. Surface proposed scope changes before
-coding them, and cite the tests that prove the agreed behavior.
+Start at [CONTRIBUTING.md](CONTRIBUTING.md) and use its checklist and linked guides.
+They are the common instructions for people and agents working on Principle.
+
+Read the assigned Linear issue, relevant [decisions](docs/decisions/) and any nearer
+directory instructions. Follow the [authority and review guidance](docs/engineering/delivery.md#authority-and-scope)
+for the affected work. Surface scope changes before coding and cite the checks that
+prove the agreed behavior when handing back the result.
