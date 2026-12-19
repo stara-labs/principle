@@ -10,8 +10,7 @@ tests/acceptance/entry/node_modules/.bin/playwright install chromium
 node tests/acceptance/entry/entry-smoke.mjs
 ```
 
-Only this loopback fixture selects a message from the URL. The component has
-no application route. Its button opens a synthetic destination in this test.
+Only this loopback fixture selects a message from the URL. The opt-in activation host selects a fixed reason internally. Its button opens a synthetic destination in this test.
 
 The future host must discard protected content and credentials before showing
 a failure and restart sign-in from a trusted destination. Never retry an old

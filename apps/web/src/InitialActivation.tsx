@@ -6,7 +6,7 @@ import styles from './EntryFailure.module.css';
 // until the server verifies the signature, tenant, account and second factor.
 declare global {
   interface Window {
-    principleIdentity?: { signInWithAuthenticator(): Promise<string | null> };
+    principleIdentity?: { startSignIn?(): void; signInWithAuthenticator(): Promise<string | null> };
   }
 }
 
@@ -22,6 +22,12 @@ function InitialActivation() {
     document.title = 'Administrator setup | Principle';
     heading.current?.focus();
   }, [state]);
+
+  useLayoutEffect(() => {
+    const restart = () => window.location.reload();
+    window.addEventListener('hashchange', restart);
+    return () => window.removeEventListener('hashchange', restart);
+  }, []);
 
   async function activate() {
     if (submitting.current) return;
@@ -53,8 +59,11 @@ function InitialActivation() {
   }
 
   if (offer.length !== 2 || !offer.every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
-    return <main className={styles.entry}><h1>This invitation can’t be used</h1>
-      <p>Ask your Principle onboarding contact for a new invitation. Don’t forward the link.</p></main>;
+    if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
+    return <EntryFailure reason="invitation" startSignIn={() => {
+      if (window.principleIdentity?.startSignIn) window.principleIdentity.startSignIn();
+      else setState('provider');
+    }} />;
   }
   if (state === 'provider' || state === 'enrollment' || state === 'invitation') {
     return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
@@ -68,7 +77,7 @@ function InitialActivation() {
   }
   if (state === 'uncertain') {
     return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>We couldn’t confirm setup</h1>
-      <p>Contact your Principle onboarding contact before trying again. Don’t share the link or a sign-in code.</p></main>;
+      <p>Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p></main>;
   }
   if (state === 'complete') {
     return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>Administrator setup complete</h1>

@@ -11,7 +11,7 @@ const manifest = [
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
   ['004-initial-delivery', '33db22464bf470d502dcf658fe99bb363133af974b56b3f0bf78cec8b0e626d4'],
-  ['005-initial-confirmation', '195b290afba263938efe38257c9ccb95fd80ae342556e2f79b96c9d4b9e2feb9'],
+  ['005-initial-confirmation', 'c0504c39bedb6df90a339684e2f886fdd096c50a25402e99f6a920d6785c2108'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -266,6 +266,12 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
       WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label' AND p.proowner = n.nspowner
         AND p.prosecdef AND NOT has_function_privilege(0::oid, p.oid, 'EXECUTE')`);
     requireState(label.rowCount === 1);
+    const guard = await client.query(`SELECT FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+      JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
+      WHERE n.nspname='firm_access' AND c.relname='invitations' AND t.tgenabled='O'
+        AND t.tgname='guard_initial_delivery' AND p.proname=t.tgname AND p.pronamespace=n.oid
+        AND p.proowner=n.nspowner AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(guard.rowCount === 1);
   }
   if (versions >= 4) {
     const { rows: [check] } = await client.query(`

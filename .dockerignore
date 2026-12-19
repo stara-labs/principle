@@ -57,3 +57,6 @@
 !apps/web/src/EntryFailure.tsx
 !apps/web/src/EntryFailure.module.css
 !deploy/database/migrations/005-initial-confirmation.sql
+
+apps/api/src/identity.ts
+apps/api/src/initial-activation.ts

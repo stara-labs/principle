@@ -32,6 +32,7 @@ function imageFiles(tag) {
 `], { encoding: 'utf8' }));
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.endsWith('/handoff.ts')));
+  assert.ok(!paths.some(path => path.endsWith('/identity.ts') || path.endsWith('/initial-activation.ts')));
   return paths;
 }
 

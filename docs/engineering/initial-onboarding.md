@@ -85,3 +85,9 @@ for the actual HTTP, PostgreSQL and keyboard journey. The sink is synthetic.
 Repeat on the same approved candidate under PRI-44/66 for real provider
 MFA enrollment, current-account propagation, secure host behavior,
 non-Google delivery, assistive technology and uncoached usability.
+
+This test ends at setup confirmation. Workspace landing belongs to PRI-37.
+A lost activation response requires fresh sign-in without repeating acceptance.
+The host must supply fresh sign-in and dispose of ended sessions before launch.
+Migration 005 locks the handoff on consumption so late failure cannot pass
+the earlier label check and commit access.

@@ -6,7 +6,7 @@ import { SignJWT } from 'jose';
 import type pg from 'pg';
 import { initialActivation } from '../../../apps/api/src/initial-activation.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
-import { issueInitial, type Dispatch } from '../../../scripts/operator/initial-invitation.ts';
+import { issueInitial, observeInitial, type Dispatch } from '../../../scripts/operator/initial-invitation.ts';
 import { certificate } from '../fixtures/identity/certificate.ts';
 import type { checkInitialInvitation, Login } from './initial-invitation.ts';
 
@@ -20,11 +20,11 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
   const { approve, verify, operator, observer, send, mail } = setup;
   const email = 'welcome@example.test';
   const project = 'example-project';
-  async function invite(name: string, tenant: string) {
+  async function invite(name: string, tenant: string, uncertain = false) {
     const { approval } = await approve(email);
     await verify(approval, name);
-    const result = await issueInitial(operator, observer, send, approval);
-    assert.equal(result?.status, 'accepted');
+    const result = await issueInitial(operator, observer, uncertain ? async dispatch => { mail.push(dispatch); return null; } : send, approval);
+    assert.equal(result?.status, uncertain ? 'unknown' : 'accepted');
     const offer = mail.at(-1)!;
     assert.equal(offer.address, email);
     await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1,$2,$3)', [offer.firm, project, tenant]);
@@ -45,12 +45,16 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
     return Response.json({ fixture: cert });
   });
   const events: string[] = [];
+  let duringRead: (() => Promise<void>) | undefined;
   let disabled = false;
   let origin = '';
   const server = createApiServer(undefined, fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), undefined,
-    (request, response) => initialActivation(origin, service, async key => ({
+    (request, response) => initialActivation(origin, service, async key => {
+      await duringRead?.();
+      return {
       ...key, email, disabled, emailVerified: true, validAfterSeconds: now - 60,
-    }), event => events.push(event))(request, response));
+      };
+    }, event => events.push(event))(request, response));
   server.listen(0, loopback);
   try {
     await once(server, 'listening');
@@ -82,6 +86,16 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
     const cancelled = await invite('Cancelled Example', 'cancelled');
     await db.query('UPDATE firm_access.invitations SET cancelled_at=now() WHERE id=$1', [cancelled.invitation]);
     await denied(cancelled, await sign('cancelled'));
+    const delayed = await invite('Delayed Example', 'delayed', true);
+    let reads = 0;
+    let observed = false;
+    duringRead = async () => {
+      if (++reads === 2) observed = await observeInitial(observer, { attempt: delayed.attempt, verdict: 'failed' });
+    };
+    await denied(delayed, await sign('delayed'));
+    duringRead = undefined;
+    assert.ok(observed);
+    assert.equal((await db.query('SELECT FROM firm_access.invitations WHERE id=$1 AND consumed_at IS NULL', [delayed.invitation])).rowCount, 1);
     disabled = true;
     await denied(north, valid);
     disabled = false;
@@ -111,6 +125,9 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
             return token;
           } };
         }, proof);
+        await page.goto(origin + '/activate#invalid');
+        await page.locator('h1:focus').filter({ hasText: 'This invitation can’t be used' }).waitFor();
+        await page.getByText(/Don’t forward the link/).waitFor();
         await page.goto(origin + '/activate#' + south.firm + '/' + south.invitation);
         const button = (name: string) => page.getByRole('button', { name, exact: true });
         await button('Verify work email').press('Enter');
