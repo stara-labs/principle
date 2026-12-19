@@ -1,4 +1,4 @@
-import Invitations from './Invitations';
+import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
 import ShellPreview from './ShellPreview';
 

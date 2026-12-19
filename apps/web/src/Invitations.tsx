@@ -158,4 +158,4 @@ function Invitations() {
   </main>;
 }
 
-export { Invitations as default };
+export { Invitations };
