@@ -61,7 +61,7 @@ export async function checkIdentity(t: TestContext, db: pg.Pool, operator: pg.Po
     await db.query(`INSERT INTO firm_access.approvals (id, partner_id, administrator_name, work_email)
       VALUES ($1, gen_random_uuid(), 'Other Firm', $2)`, [approval, a.work_email]);
     const { rows: [b] } = await operator.query('SELECT * FROM firm_access.provision($1)', [approval]);
-    await t.test('identity / second firm', () => assert.equal(b.outcome, 'created'));
+    assert.equal(b.outcome, 'created', 'identity / second firm');
     const map = (firm: string, tenant: string) =>
       db.query('INSERT INTO firm_access.identity_tenants VALUES ($1, $2, $3)', [firm, project, tenant]);
     await map(a.organization_id, firebase.tenant);

@@ -138,7 +138,7 @@ export async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.
     FROM firm_access.sessions`), [{ organization_id: firm, membership_id: winner.membershipId,
     token_hash: createHash('sha256').update(winner.sessionToken).digest(), limits: true }]));
   const events = await rows("SELECT * FROM protected_audit.events WHERE outcome = 'activated'");
-  await t.test('activation / one receipt', () => assert.equal(events.length, 1));
+  assert.equal(events.length, 1, 'activation / one receipt');
   const [event] = events;
   await t.test('activation / protected receipt schema', () => assert.deepEqual(event, {
     receipt_id: event.receipt_id, occurred_at: event.occurred_at, organization_id: firm,

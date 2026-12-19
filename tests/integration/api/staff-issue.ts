@@ -154,7 +154,7 @@ export async function checkStaffIssue(t: TestContext, db: pg.Pool, connection: s
     await policy(5);
     const ambiguous = randomUUID();
     const receipt = await issue(ambiguous, 'ack.lee@firm.example');
-    await t.test('staff-issue / uncertain result', () => assert.equal(receipt?.delivery, 'unknown'));
+    assert.equal(receipt?.delivery, 'unknown', 'staff-issue / uncertain result');
     await db.query('ALTER TABLE protected_audit.staff_issuance DROP CONSTRAINT offline');
     assert.deepEqual(await issue(ambiguous, 'ack.lee@firm.example'), receipt);
     await t.test('staff-issue / no blind retry', () => assert.equal(sent.length, 4));

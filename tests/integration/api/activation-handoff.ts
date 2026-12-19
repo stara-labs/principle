@@ -15,7 +15,7 @@ export async function checkActivationHandoff(t: TestContext, db: pg.Pool, operat
   const provision = async () => (await operator.query(
     'SELECT * FROM firm_access.provision($1)', [approval])).rows[0];
   const { outcome, organization_id: firm, invitation_id: invite } = await provision();
-  await t.test('activation-handoff / new firm', () => assert.equal(outcome, 'created'));
+  assert.equal(outcome, 'created', 'activation-handoff / new firm');
   await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1, $2, $3)',
     [firm, account.project, account.tenant]);
 

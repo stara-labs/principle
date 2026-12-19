@@ -68,7 +68,7 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
   try {
     await first.query('BEGIN');
     const created = (await first.query(command, ['issue', org, alex, null])).rows[0];
-    await t.test('invitations / issued', () => assert.equal(created.outcome, 'issued'));
+    assert.equal(created.outcome, 'issued', 'invitations / issued');
     id = created.invitation_id;
     const pending = Promise.allSettled([issue(), issue(sam)]);
     const deadline = Date.now() + 10_000;
@@ -92,7 +92,7 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
 
   assert.deepEqual(await authority(), before);
   const original = await snapshot();
-  await t.test('invitations / one offer', () => assert.equal(original.length, 1));
+  assert.equal(original.length, 1, 'invitations / one offer');
   await t.test('invitations / firm binding', () => assert.equal(original[0].organization_id, org));
   await t.test('invitations / offer binding', () => assert.equal(original[0].id, id));
   await t.test('invitations / recipient', () => assert.equal((original[0].recipient) === alex, true));
@@ -119,7 +119,7 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
 
   await owner.query('ALTER TABLE provisioning.test_delivery ADD CONSTRAINT offline CHECK (false) NOT VALID');
   const failed = await issue(sam, id);
-  await t.test('invitations / failed delivery', () => assert.equal(failed.outcome, 'delivery_failed'));
+  assert.equal(failed.outcome, 'delivery_failed', 'invitations / failed delivery');
   const second = failed.invitation_id;
   await t.test('invitations / distinct replacement', () => assert.notEqual(second, id));
   assert.equal((await snapshot())[1].delivered_to, null);
@@ -128,7 +128,7 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
   assert.deepEqual(await issue(sam, id), { outcome: 'replayed', invitation_id: second });
   assert.deepEqual(await cancel(id), denied);
   const rows = await snapshot();
-  await t.test('invitations / two offers', () => assert.equal(rows.length, 2));
+  assert.equal(rows.length, 2, 'invitations / two offers');
   assert.ok(rows[0].cancelled_at instanceof Date);
   await t.test('invitations / original address', () => assert.equal((rows[0].recipient) === alex, true));
   await t.test('invitations / corrected address', () => assert.equal((rows[1].delivered_to) === sam, true));
@@ -143,7 +143,7 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
   `);
   await owner.query('ALTER TABLE provisioning.test_delivery ADD CONSTRAINT offline CHECK (false) NOT VALID');
   const last = await issue(alex, second);
-  await t.test('invitations / last failure', () => assert.equal(last.outcome, 'delivery_failed'));
+  assert.equal(last.outcome, 'delivery_failed', 'invitations / last failure');
   assert.equal((await snapshot())[2].lifetime, 3600);
 
   await owner.query(`

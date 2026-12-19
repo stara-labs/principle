@@ -111,7 +111,9 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       await t.test('admin-invites / no unauthorized mail', () => assert.equal(mail.length,0));
       for (const reply of await Promise.all([api(issue),api(issue)])) assert.equal(reply.status,200);
       await t.test('admin-invites / exact mailbox', () => assert.equal(isDeepStrictEqual(mail, [issue.email]), true));
-      const {reference,expiresAt} = (await list()).offers[0];
+      const { offers } = await list();
+      assert.equal(offers?.length, 1, 'admin-invites / one offer before status checks');
+      const {reference,expiresAt} = offers[0];
       assert.deepEqual(await list(),{firm,offers:[{reference,expiresAt,email:issue.email,delivery:'sent'}]});
       assert.deepEqual(await (await api(undefined,other.token)).json(),{firm:other.firm,offers:[]});
       for (const [index, target] of [reference, randomUUID()].entries()) {

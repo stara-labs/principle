@@ -74,7 +74,7 @@ export async function checkProvisioning(t: TestContext, cluster: pg.Pool, connec
       first.release(true);
     }
     const { rows: organizations } = await owner.query('SELECT * FROM provisioning.organizations');
-    await t.test('provisioning / one organization', () => assert.equal(organizations.length, 1));
+    assert.equal(organizations.length, 1, 'provisioning / one organization');
     const id = organizations[0].id;
     await t.test('provisioning / stable identifier', () => assert.match(id, /^[0-9a-f-]{36}$/));
     await t.test('provisioning / single creator', () => assert.equal(results.filter(r => r.outcome === 'created').length, 1));

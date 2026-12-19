@@ -66,17 +66,17 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
   assert.equal((await db.query(`SELECT FROM firm_access.events
     WHERE actor_id=$1 AND approval_id=$2 AND outcome='failed'`, [actor, approval])).rowCount, 1);
   assert.equal((await db.query('SELECT FROM firm_access.organizations WHERE partner_id=$1', [partner])).rowCount, 0);
-  await t.test('initial-invitation / denials send nothing', () => assert.equal(mail.length, 0));
+  assert.equal(mail.length, 0, 'initial-invitation / denials send nothing');
   const results = await Promise.all([issue(approval), issue(approval)]);
+  assert.equal(mail.length, 1, 'initial-invitation / one initial delivery');
   const original = mail[0];
-  await t.test('initial-invitation / one initial delivery', () => assert.equal(mail.length, 1));
   await t.test('initial-invitation / exact recipient', () => assert.equal((original.address) === 'Named+Admin@example.test', true));
   assert.ok(results.every(result => result && result.firm === original.firm && result.reference === results[0]?.reference
     && result.expiresAt.getTime() === original.expiresAt.getTime()));
   const receipt = await issue(approval);
   assert.ok(receipt && receipt.status === 'accepted' && receipt.firm === original.firm);
   await t.test('initial-invitation / receipt fields', () => assert.deepEqual(Object.keys(receipt).sort(), ['expiresAt', 'firm', 'reference', 'status']));
-  await t.test('initial-invitation / replay sends nothing', () => assert.equal(mail.length, 1));
+  assert.equal(mail.length, 1, 'initial-invitation / replay sends nothing');
   assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [original.firm])).rowCount, 0);
 
   const change = await approve('changed@example.test', partner, original.invitation);
@@ -86,10 +86,10 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
     mail.push(dispatch);
     throw new Error('Synthetic reply loss');
   });
-  await t.test('initial-invitation / unknown delivery', () => assert.equal(unknown?.status, 'unknown'));
+  assert.equal(unknown?.status, 'unknown', 'initial-invitation / unknown delivery');
   assert.deepEqual(await issue(change.approval), unknown);
   assert.equal(await issue(approval), null);
-  await t.test('initial-invitation / one replacement', () => assert.equal(mail.length, 2));
+  assert.equal(mail.length, 2, 'initial-invitation / one replacement');
   const replacement = mail[1];
   await t.test('initial-invitation / corrected address', () => assert.equal((replacement.address) === 'changed@example.test', true));
   await t.test('initial-invitation / same firm', () => assert.equal(replacement.firm, original.firm));

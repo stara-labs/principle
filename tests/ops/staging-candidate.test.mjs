@@ -21,7 +21,7 @@ for (const target of ['candidate', 'serving']) {
     const { request, calls } = fixtures();
     const route = target === 'serving' ? audience : origin;
     await verifyCandidate(target === 'serving' ? { origin: route, audience, target, request } : { origin, audience, request });
-    await t.test('four requests', () => assert.equal(calls.length, 4));
+    assert.equal(calls.length, 4, target + ' / four requests before metadata checks');
     await t.test('service audience', () => assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience));
     await t.test('metadata header', () => assert.equal(calls[0].options.headers['Metadata-Flavor'], 'Google'));
     for (const { url, options } of calls.slice(1)) {

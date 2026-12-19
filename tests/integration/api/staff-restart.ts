@@ -53,7 +53,7 @@ export async function checkStaffRestart(t: TestContext, db: pg.Pool, app: pg.Poo
       JOIN firm_access.staff_invitations i ON d.invitation_id = i.id
       WHERE d.organization_id = $1 AND d.request_id = $2 AND i.work_email = $3`, [firm, request, email])).rows;
     const original = await state();
-    await t.test('staff-restart / one persisted offer ' + String(acknowledge), () => assert.equal(original.length, 1));
+    assert.equal(original.length, 1, 'staff-restart / one persisted offer ' + String(acknowledge));
     const [row] = original;
     await t.test('staff-restart / no observation yet ' + String(acknowledge), () => assert.equal(row.observed_at, null));
     await t.test('staff-restart / durable acknowledgement ' + String(acknowledge), () => assert.equal(Boolean(row.sender_ack_at), acknowledge));

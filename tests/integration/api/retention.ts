@@ -108,7 +108,7 @@ export async function checkRetention(t: TestContext, db: pg.Pool) {
         (4, timestamptz '2026-03-01 00:00Z', timestamptz '2028-02-29 12:00Z')
       ) cases(n, occurred_at, cutoff) ORDER BY n
     `);
-    await t.test('retention / all boundaries returned', () => assert.equal(anniversary.rows.length, 4));
+    assert.equal(anniversary.rows.length, 4, 'retention / all boundaries returned');
     for (const [i, [label, due]] of [
       ['before leap anniversary', false], ['at leap anniversary', true],
       ['past February deadline', true], ['before March deadline', false],

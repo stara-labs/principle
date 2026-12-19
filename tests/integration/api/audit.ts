@@ -57,9 +57,11 @@ export async function checkAudit(t: TestContext, db: pg.Pool, connectionString: 
       ('audit_operator'::regrole, 'audit_operator', $1, 'Operator', $2)`, [actor, email]);
     const first = await approve();
     const created = await issue(first);
-    await t.test('audit / creation', () => assert.equal(created.outcome, 'created'));
+    assert.equal(created.outcome, 'created', 'audit / creation');
     const [event] = await history();
     const receipt = (await db.query('SELECT id FROM firm_access.events WHERE approval_id = $1', [first])).rows[0];
+    assert.ok(event, 'audit / protected creation event');
+    assert.ok(receipt, 'audit / creation receipt');
     assert.ok(event.occurred_at instanceof Date);
     await t.test('audit / receipt fields', () => assert.deepEqual(event, {
       receipt_id: receipt.id, occurred_at: event.occurred_at,
@@ -111,7 +113,7 @@ export async function checkAudit(t: TestContext, db: pg.Pool, connectionString: 
     ]) assert.equal((await db.query(sql, [second])).rowCount, 0);
     await db.query('ALTER TABLE protected_audit.events DROP CONSTRAINT unavailable');
     const other = await issue(second);
-    await t.test('audit / second creation', () => assert.equal(other.outcome, 'created'));
+    assert.equal(other.outcome, 'created', 'audit / second creation');
     await t.test('audit / distinct organization', () => assert.notEqual(other.organization_id, created.organization_id));
     assert.equal((await issue(first)).outcome, 'replayed');
     await db.query('UPDATE firm_access.approvals SET retired = true WHERE id = $1', [first]);
@@ -121,17 +123,19 @@ export async function checkAudit(t: TestContext, db: pg.Pool, connectionString: 
       SELECT $1, partner_id, administrator_name, work_email, $2 FROM firm_access.approvals WHERE id = $3`,
       [next, created.invitation_id, first]);
     const replacement = await issue(next);
-    await t.test('audit / replacement outcome', () => assert.equal(replacement.outcome, 'replaced'));
+    assert.equal(replacement.outcome, 'replaced', 'audit / replacement outcome');
     await db.query('DELETE FROM firm_access.operators WHERE actor_id = $1', [actor]);
     await db.query('DELETE FROM firm_access.events WHERE actor_id = $1', [actor]);
     const events = await history();
-    await t.test('audit / event count', () => assert.equal(events.length, 4));
+    assert.equal(events.length, 4, 'audit / event count');
     const replaced = events.find(row => row.outcome === 'replaced');
+    assert.ok(replaced, 'audit / replacement receipt');
     await t.test('audit / retired invitation', () => assert.equal(replaced.cancelled_invitation_id, created.invitation_id));
     await t.test('audit / new invitation', () => assert.equal(replaced.invitation_id, replacement.invitation_id));
     await t.test('audit / replacement firm', () => assert.equal(replaced.organization_id, created.organization_id));
     await t.test('audit / original receipt', () => assert.deepEqual(events.find(row => row.receipt_id === event.receipt_id), event));
     const replay = events.find(row => row.outcome === 'replayed');
+    assert.ok(replay, 'audit / replay receipt');
     await t.test('audit / replay actor', () => assert.equal(replay.actor_id, actor));
     await t.test('audit / verified replay address', () => assert.equal((replay.verified_email) === 'new@work.example', true));
     await t.test('audit / original invitation reference', () => assert.equal(replay.invitation_id, created.invitation_id));

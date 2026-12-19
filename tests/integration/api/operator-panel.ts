@@ -114,7 +114,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
     await t.test('operator-panel / missing reason denied', async () => assert.equal((await post(cookie, { ...body, reason: '' })).status, 403));
     await t.test('operator-panel / foreign origin denied', async () => assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403));
     await t.test('operator-panel / organization data unavailable', async () => assert.equal((await fetch(origin + '/organization', { headers: { cookie, ...signed } })).status, 404));
-    await t.test('operator-panel / no unauthorized delivery', () => assert.equal(deliveries.length, 0));
+    assert.equal(deliveries.length, 0, 'operator-panel / no unauthorized delivery');
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
       const browser = await chromium.launch();
@@ -160,6 +160,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
         await firm.getByText(/Delivery unconfirmed/).waitFor();
         const status = page.getByRole('status');
         await status.filter({ hasText: 'Delivery unconfirmed' }).waitFor();
+        assert.equal(deliveries.length, 1, 'operator-panel / delivery before confirmation');
         assert.ok(await observeInitial(setup.observer, { attempt: deliveries[0].attempt, verdict: 'accepted' }));
         await page.clock.runFor(30000);
         await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
@@ -170,7 +171,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
         await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
         await page.reload();
         await firm.getByText(/Support reference/).waitFor();
-        await t.test('operator-panel / one initial send', () => assert.equal(deliveries.length, 1));
+        assert.equal(deliveries.length, 1, 'operator-panel / one initial send');
         const old = deliveries[0];
         await t.test('operator-panel / approved mailbox', () => assert.equal((old.address) === item.email, true));
         const change = await approve('Corrected@example.test', first.partner, old.invitation);
@@ -179,7 +180,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
         await firm.getByText('Corrected@example.test').waitFor();
         await confirm('Cancel and reissue invitation', 'Corrected@example.test');
         await firm.getByText('Accepted for test delivery').waitFor();
-        await t.test('operator-panel / one correction', () => assert.equal(deliveries.length, 2));
+        assert.equal(deliveries.length, 2, 'operator-panel / one correction');
         await t.test('operator-panel / stable firm', () => assert.equal(deliveries[1].firm, old.firm));
         await t.test('operator-panel / corrected mailbox', () => assert.equal((deliveries[1].address) === 'Corrected@example.test', true));
         await t.test('operator-panel / stale command denied', async () => assert.equal((await post(cookie)).status, 403));
