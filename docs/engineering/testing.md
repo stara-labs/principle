@@ -56,7 +56,10 @@ npm run check
 [ESLint](../../eslint.config.mjs) applies recommended JavaScript and typescript-eslint
 rules with zero warnings allowed. The generated web build is excluded.
 [Strict TypeScript](../../tsconfig.json) runs separately via `tsc --noEmit` across
-the applications, deployment code, scripts and tests. Infrastructure keeps its
+the applications, deployment code, scripts and tests. The shared lockfile already
+includes Node 26 declarations through production dependencies. Reusing those
+types preserves the production install. Verify runtime compatibility on Node 24
+because newer APIs can pass the type check. Infrastructure keeps its
 existing OpenTofu formatting checks. The [bootstrap fixture](../../tests/bootstrap/README.md)
 checks the merge gate only.
 
@@ -77,13 +80,18 @@ npm run coverage -- smoke
 
 | Suite | Measured source | Existing runner |
 | --- | --- | --- |
-| Web | TS and TSX under `apps/web`, including private components | Vitest with V8 via `npm test --workspace apps/web` |
-| API unit | TS under `apps/api` and `deploy/database/src` | Node with c8 via `env -u API_HOST npm test` |
-| PostgreSQL integration | Same server source, measured independently | Node with c8 via `npm run test:integration` |
-| Staging verifier | MJS under `deploy/staging-smoke` | Node with c8 over the two [offline tests](#release-checks) |
+| Web | TS and TSX under `apps/web`, including private components | Vitest with Istanbul via `npm test --workspace apps/web` |
+| API unit | TS under `apps/api` and `deploy/database/src` | Node with V8 via `env -u API_HOST npm test` |
+| PostgreSQL integration | Same server source, measured independently | Node with V8 via `npm run test:integration` |
+| Staging verifier | MJS under `deploy/staging-smoke` | Node with V8 over the two [offline tests](#release-checks) |
 
 The [collector](../../scripts/ci/coverage.mjs) includes unexecuted source files.
-V8 branch totals can vary with loaded code. Child processes with isolated environments
+The [web configuration](../../scripts/ci/web-coverage.config.mjs) instruments the
+same file list before Vite transforms TS and TSX. Istanbul counts lines with
+executable statements and syntax branches. Its denominators differ from earlier
+V8 web reports. The [test hook](../../tests/ops/web-coverage.setup.mjs) records
+each suite separately for merging. Node uses native V8 captures and
+`v8-to-istanbul`. V8 branch totals can vary with loaded code. Child processes with isolated environments
 may contribute no measurements. Tests, fixtures, generated output, declarations
 and dependencies are outside the application scope. SQL, styles, infrastructure
 and shell scripts need separate checks. The marker and browser acceptance runs

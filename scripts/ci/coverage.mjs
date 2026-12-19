@@ -1,5 +1,9 @@
+import { mergeProcessCovs } from '@bcoe/v8-coverage';
+import coverage from 'istanbul-lib-coverage';
+import v8ToIstanbul from 'v8-to-istanbul';
+import { instrument } from './web-coverage.config.mjs';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, globSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, globSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,38 +42,68 @@ function summarize(report, expected) {
   return `Lines ${metric('lines')} · Branches ${metric('branches')}`;
 }
 
-// c8 --all can synthesize empty entries even without a V8 capture. Check
-// for actual scoped input independently of the measured percentage.
+// Filter before merging so other npm processes cannot count as evidence.
 function verifyCapture(dir, expected) {
   const urls = new Set(expected.map(file => pathToFileURL(file).href));
-  let observed = false;
-  for (const file of globSync('tmp/coverage-*.json', { cwd: dir })) {
+  const captures = globSync('tmp/coverage-*.json', { cwd: dir }).map(file => {
     const { result } = JSON.parse(readFileSync(join(dir, file), 'utf8'));
-    if (result.some(script => urls.has(script.url) && script.functions.length > 0)) observed = true;
-  }
-  requireReport(observed);
+    return { result: result.filter(script => urls.has(script.url) && script.functions.length > 0) };
+  });
+  const { result } = mergeProcessCovs(captures);
+  requireReport(result.length > 0);
+  return new Map(result.map(script => [script.url, script.functions]));
 }
 
-function collect(key) {
+async function readCoverage(dir, expected, web) {
+  const map = coverage.createCoverageMap({});
+  if (web) {
+    for (const file of globSync('capture-*.json', { cwd: dir })) {
+      map.merge(JSON.parse(readFileSync(join(dir, file), 'utf8')));
+    }
+    requireReport(map.files().some(file => expected.includes(file)));
+    for (const file of expected) {
+      if (!map.files().includes(file)) map.addFileCoverage(instrument(readFileSync(file, 'utf8'), file).counts);
+    }
+  } else {
+    const captures = verifyCapture(dir, expected);
+    for (const file of expected) {
+      const converter = v8ToIstanbul(file, 0);
+      await converter.load();
+      // v8-to-istanbul's empty-report convention marks unexecuted files uncovered.
+      converter.applyCoverage(captures.get(pathToFileURL(file).href) ?? [{
+        functionName: '(empty-report)', isBlockCoverage: true,
+        ranges: [{ startOffset: 0, endOffset: readFileSync(file, 'utf8').length, count: 0 }],
+      }]);
+      map.merge(converter.toIstanbul());
+    }
+  }
+  const report = { total: map.getCoverageSummary().toJSON() };
+  for (const file of map.files()) report[file] = map.fileCoverageFor(file).toSummary().toJSON();
+  return report;
+}
+
+async function collect(key) {
   const suite = suites.get(key);
   const { label, sources, command } = suite;
   const expected = globSync(sources, { exclude: ['**/node_modules/**', '**/*.d.ts'] }).map(file => resolve(file));
   const dir = mkdtempSync(join(tmpdir(), 'principle-coverage-'));
   try {
-    const [program, ...args] = key === 'web'
-      ? [...command, '--', '--coverage.enabled', '--coverage.provider=v8', '--coverage.reporter=json-summary',
-        '--coverage.reportsDirectory=' + dir, ...sources.map(pattern => '--coverage.include=' + pattern)]
-      : ['c8', '--all', '--reporter=json-summary', '--reports-dir=' + dir,
-        ...sources.map(pattern => '--include=' + pattern), ...command];
+    const [program, ...args] = command;
     const env = { ...process.env };
     delete env.GITHUB_STEP_SUMMARY;
     delete env.NODE_V8_COVERAGE;
+    if (key === 'web') {
+      args.push('--', '--config', resolve('scripts/ci/web-coverage.config.mjs'));
+      writeFileSync(join(dir, 'sources.json'), JSON.stringify(expected));
+      env.PRINCIPLE_COVERAGE_DIR = dir;
+    } else {
+      env.NODE_V8_COVERAGE = join(dir, 'tmp');
+    }
     const run = spawnSync(program, args, { stdio: 'inherit', env });
     if (run.status !== 0) throw new Error('Test or coverage command failed');
     let report;
     try {
-      if (key !== 'web') verifyCapture(dir, expected);
-      report = JSON.parse(readFileSync(join(dir, 'coverage-summary.json'), 'utf8'));
+      report = await readCoverage(dir, expected, key === 'web');
     } catch {
       throw new Error('Missing or invalid coverage report');
     }
@@ -86,8 +120,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     console.error('Unknown coverage suite');
     process.exitCode = 1;
   } else {
-    collect(process.argv[2]);
+    await collect(process.argv[2]);
   }
 }
 
-export { summarize, verifyCapture };
+export { readCoverage, summarize, verifyCapture };

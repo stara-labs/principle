@@ -29,5 +29,9 @@ process.once('message', async (job: Context | Dispatch) => {
   }
   const result = await reconcileStaffSend(observer, job.firm, job.request);
   await observer.end();
-  process.send!(result, () => process.disconnect());
+  assert(process.send);
+  process.send(result, () => {
+    assert(process.disconnect);
+    process.disconnect();
+  });
 });
