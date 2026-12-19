@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/
 
 type Invitation = { id: string; organization_id: string; work_email: string };
 
-export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: string, a: Invitation) {
+export async function checkIdentity(t: TestContext, db: pg.Pool, operator: pg.Pool, connection: string, a: Invitation) {
   const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/identity.sql', import.meta.url), 'utf8');
   const url = new URL(connection);
   url.username = 'identity_reader';
@@ -60,7 +61,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query(`INSERT INTO firm_access.approvals (id, partner_id, administrator_name, work_email)
       VALUES ($1, gen_random_uuid(), 'Other Firm', $2)`, [approval, a.work_email]);
     const { rows: [b] } = await operator.query('SELECT * FROM firm_access.provision($1)', [approval]);
-    assert.equal(b.outcome, 'created');
+    assert.equal(b.outcome, 'created', 'identity / second firm');
     const map = (firm: string, tenant: string) =>
       db.query('INSERT INTO firm_access.identity_tenants VALUES ($1, $2, $3)', [firm, project, tenant]);
     await map(a.organization_id, firebase.tenant);
@@ -78,12 +79,15 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
       issuer, tenant: firebase.tenant, subject: claims.sub };
     assert.deepEqual(await verify(valid), expected);
     const observe = (read: AccountReader) => verifyFirstAdmin(reader, a.organization_id, a.id, valid, read);
-    for (const changes of [
+    for (const [index, changes] of [
       { disabled: true }, { validAfterSeconds: now - 5 },
       { validAfterSeconds: claims.auth_time }, { validAfterSeconds: NaN }, { validAfterSeconds: -1 },
       { tenant: 'tenant-b' }, { project: 'other-project' }, { subject: 'another-subject' },
       { email: 'changed@work.example' }, { emailVerified: false },
-    ]) assert.equal(await observe(async () => ({ ...account, ...changes })), null);
+    ].entries()) {
+      const actual = await observe(async () => ({ ...account, ...changes }));
+      await t.test('deny account ' + Object.keys(changes)[0] + ' case ' + index, () => assert.equal(actual, null));
+    }
     // @ts-expect-error The reader contract requires a boolean. Reject a malformed runtime reply too.
     assert.equal(await observe(async () => ({ ...account, disabled: undefined })), null);
     assert.equal(await observe(async () => null), null);
@@ -93,12 +97,12 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
       signal.addEventListener('abort', () => { aborted = true; });
     })), null);
     assert.ok(aborted);
-    let lookup;
+    let lookup: Parameters<AccountReader>[0] | undefined;
     assert.deepEqual(await observe(async key => {
       lookup = key;
       return account;
     }), expected);
-    assert.deepEqual(lookup, { project, tenant: firebase.tenant, subject: claims.sub });
+    await t.test('identity / exact account lookup', () => assert.deepEqual(lookup, { project, tenant: firebase.tenant, subject: claims.sub }));
     assert.equal(await observe(async () => {
       await db.query('UPDATE firm_access.invitations SET cancelled_at = now() WHERE id = $1', [a.id]);
       return account;
@@ -112,7 +116,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     assert.deepEqual(await verify(other, b.organization_id, b.invitation_id), {
       ...expected, organizationId: b.organization_id, invitationId: b.invitation_id, tenant: 'tenant-b',
     });
-    for (const changes of [
+    for (const [index, changes] of [
       { email: a.work_email.toUpperCase() }, { email: 'wrong@work.example' }, { email: undefined },
       { email_verified: false }, { email_verified: 'true' }, { sub: '' }, { sub: 'x'.repeat(129) },
       { iss: 'https://example.invalid' }, { aud: 'other' }, { aud: [project] },
@@ -121,7 +125,10 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
       { firebase: { ...firebase, sign_in_provider: 'custom' } },
       { firebase: { ...firebase, sign_in_second_factor: undefined, second_factor_identifier: 'enrolled' } },
       { firebase: { ...firebase, sign_in_second_factor: 'phone' } },
-    ]) assert.equal(await verify(await sign(changes)), null);
+    ].entries()) {
+      const actual = await verify(await sign(changes));
+      await t.test('deny claim ' + Object.keys(changes)[0] + ' case ' + index, () => assert.equal(actual, null));
+    }
     assert.equal(await verify('invalid'), null);
     const wrongAlgorithm = await new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS512', kid: 'fixture' }).sign(privateKey);
@@ -143,15 +150,15 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
       WHERE id = $1`, [a.id]);
     const forwarded = await sign({ email: 'different@work.example', sub: 'different-recipient' });
-    sessions = await checkActivation(db, operator, reader, readAccount, now, a, b, valid, other, forwarded,
+    sessions = await checkActivation(t, db, operator, reader, readAccount, now, a, b, valid, other, forwarded,
       await sign({ firebase: { ...firebase, sign_in_second_factor: undefined } }));
     const handoff = { ...firebase, tenant: 'tenant-c' };
-    await checkActivationHandoff(db, operator, reader, { ...account, tenant: handoff.tenant },
+    await checkActivationHandoff(t, db, operator, reader, { ...account, tenant: handoff.tenant },
       await sign({ firebase: handoff }),
       await sign({ firebase: { ...handoff, sign_in_second_factor: undefined } }));
   } finally {
     keys.mock.restore();
     await reader.end();
   }
-  await checkRequestGuard(db, connection, ...sessions);
+  await checkRequestGuard(t, db, connection, ...sessions);
 }

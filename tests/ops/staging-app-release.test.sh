@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
+expect_rejection() {
+  local scenario="$1"
+  shift
+  local status=0
+  "$@" || status=$?
+  if [[ "$status" == 0 || "$status" == 126 || "$status" == 127 || ( "$1" == grep && "$status" != 1 ) ]]; then
+    printf 'Unexpected result at line %s (%s)\n' "${BASH_LINENO[0]}" "$scenario" >&2
+    exit 1
+  fi
+}
+
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
@@ -44,33 +56,33 @@ grep -Fxq '    environment: staging-app' .github/workflows/staging-app.yml
 grep -Fq 'vars.STAGING_MAIN_RELEASE_WIF_PROVIDER' <<<"$candidate"
 grep -Fq 'github-staging-main/providers/principle-main' <<<"$candidate"
 grep -Fq 'stage-main-release@principle-staging-202611.iam.gserviceaccount.com' <<<"$candidate"
-if grep -Eq 'STAGING_APP_WIF_PROVIDER|github-staging-app/providers|stage-app-(release|publish)@' <<<"$candidate"; then exit 1; fi
+expect_rejection 'customer gate must exclude candidate identities' grep -Eq 'STAGING_APP_WIF_PROVIDER|github-staging-app/providers|stage-app-(release|publish)@' <<<"$candidate"
 grep -Fq 'vars.STAGING_APP_WIF_PROVIDER' .github/workflows/staging-app.yml
 
 bash scripts/ci/staging-app-gate.sh
-if GITHUB_REF=refs/heads/not-main bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if FIXTURE_REVIEW=false bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if FIXTURE_BYPASS=true bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' bash scripts/ci/staging-app-gate.sh; then exit 1; fi
+GITHUB_REF=refs/heads/not-main expect_rejection 'non-main ref' bash scripts/ci/staging-app-gate.sh
+FIXTURE_HEAD=wrong expect_rejection 'stale head' bash scripts/ci/staging-app-gate.sh
+FIXTURE_REVIEW=false expect_rejection 'absent approval' bash scripts/ci/staging-app-gate.sh
+FIXTURE_BYPASS=true expect_rejection 'bypass enabled' bash scripts/ci/staging-app-gate.sh
+FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' expect_rejection 'wildcard policy' bash scripts/ci/staging-app-gate.sh
 
 bash scripts/ci/staging-app-gate.sh staging-image-publish
-if bash scripts/ci/staging-app-gate.sh unknown; then exit 1; fi
-if FIXTURE_PUBLISH_RULES='[{"type":"required_reviewers"}]' bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
-if FIXTURE_PUBLISH_RULES='[]' bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
-if FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
-if FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh staging-image-publish; then exit 1; fi
+expect_rejection 'unknown gate' bash scripts/ci/staging-app-gate.sh unknown
+FIXTURE_PUBLISH_RULES='[{"type":"required_reviewers"}]' expect_rejection 'publish lacks branch policy' bash scripts/ci/staging-app-gate.sh staging-image-publish
+FIXTURE_PUBLISH_RULES='[]' expect_rejection 'publish lacks protection' bash scripts/ci/staging-app-gate.sh staging-image-publish
+FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' expect_rejection 'publish wildcard policy' bash scripts/ci/staging-app-gate.sh staging-image-publish
+FIXTURE_HEAD=wrong expect_rejection 'publish stale head' bash scripts/ci/staging-app-gate.sh staging-image-publish
 
 export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main
 GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-app-auto
-if GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
-if GITHUB_EVENT_NAME=push FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"tag"}]}' bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
+GITHUB_EVENT_NAME=push expect_rejection 'push on manual gate' bash scripts/ci/staging-app-gate.sh
+expect_rejection 'manual trigger on automatic gate' bash scripts/ci/staging-app-gate.sh staging-app-auto
+GITHUB_EVENT_NAME=push FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"tag"}]}' expect_rejection 'tag policy on automatic gate' bash scripts/ci/staging-app-gate.sh staging-app-auto
 GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-image-publish
-if GITHUB_EVENT_NAME=pull_request bash scripts/ci/staging-app-gate.sh; then exit 1; fi
-if GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
-if GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
-if GITHUB_EVENT_NAME=push FIXTURE_AUTO_RULES='[{"type":"required_reviewers"},{"type":"branch_policy"}]' bash scripts/ci/staging-app-gate.sh staging-app-auto; then exit 1; fi
+GITHUB_EVENT_NAME=pull_request expect_rejection 'pull request event' bash scripts/ci/staging-app-gate.sh
+GITHUB_EVENT_NAME=push GITHUB_WORKFLOW_REF=untrusted expect_rejection 'untrusted workflow' bash scripts/ci/staging-app-gate.sh staging-app-auto
+GITHUB_EVENT_NAME=push FIXTURE_HEAD=wrong expect_rejection 'automatic release stale head' bash scripts/ci/staging-app-gate.sh staging-app-auto
+GITHUB_EVENT_NAME=push FIXTURE_AUTO_RULES='[{"type":"required_reviewers"},{"type":"branch_policy"}]' expect_rejection 'automatic gate with incompatible reviewers' bash scripts/ci/staging-app-gate.sh staging-app-auto
 
 # Downstream cloud jobs consume only this canonical output, never the raw
 # feature flag (Actions compares expression strings case-insensitively).
@@ -89,7 +101,7 @@ for flag in '' false TRUE true; do
   fi
 done
 : > "$GITHUB_OUTPUT"
-if GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_AUTO_RULES='[]' bash scripts/ci/staging-main-preflight.sh; then exit 1; fi
+GITHUB_EVENT_NAME=push RELEASE_ENABLED=true FIXTURE_AUTO_RULES='[]' expect_rejection 'enabled release without protection' bash scripts/ci/staging-main-preflight.sh
 [[ ! -s "$GITHUB_OUTPUT" ]]
 
 export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=1 GITHUB_STEP_SUMMARY="$tmp/summary"
@@ -149,10 +161,10 @@ esac
 MOCK
 chmod 700 "$tmp/gcloud"
 bash scripts/ci/staging-image-handoff.sh
-if FIXTURE_REGISTRY_DIGEST=unexpected bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
-if DIGEST="example.invalid/app@${DIGEST##*@}" bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
-if GITHUB_RUN_ATTEMPT=2 bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
-if EXPECTED_SHA=wrong bash scripts/ci/staging-image-handoff.sh; then exit 1; fi
+FIXTURE_REGISTRY_DIGEST=unexpected expect_rejection 'unexpected registry digest' bash scripts/ci/staging-image-handoff.sh
+DIGEST="example.invalid/app@${DIGEST##*@}" expect_rejection 'foreign image' bash scripts/ci/staging-image-handoff.sh
+GITHUB_RUN_ATTEMPT=2 expect_rejection 'repeat run' bash scripts/ci/staging-image-handoff.sh
+EXPECTED_SHA=wrong expect_rejection 'wrong commit' bash scripts/ci/staging-image-handoff.sh
 check_candidate() {
   local expected="$1" attempted="$2" confirmed="$3" migration="$4" result=passed status=0
   shift 4
@@ -173,10 +185,10 @@ check_candidate 1 configuration none unconfirmed DIGEST=invalid
 check_candidate 1 migration migration-image unconfirmed FIXTURE_MIGRATE=fail
 [[ ! -e "$tmp/deployed" ]]
 check_candidate 1 revision-digest candidate-update confirmed FIXTURE_DIGEST=wrong
-if grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"; then exit 1; fi
+expect_rejection 'smoke ran after digest mismatch' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 rm "$tmp/deployed"
 check_candidate 1 candidate-routing revision-digest confirmed FIXTURE_PERCENT=80
-if grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"; then exit 1; fi
+expect_rejection 'smoke ran after routing mismatch' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 rm "$tmp/deployed"
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"
@@ -195,29 +207,29 @@ rm "$tmp/deployed"
 for fixture in FIXTURE_EDGE_READ=denied FIXTURE_NEG_TARGET=marker FIXTURE_EDGE_HTTP='200 '; do
   : > "$tmp/calls"
   check_candidate 1 edge-preflight job-preflight unconfirmed "$fixture"
-  if grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"; then exit 1; fi
+  expect_rejection 'unexpected changes during readback' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
 done
 : > "$tmp/calls"
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"
 check_candidate 0 candidate-smoke candidate-smoke confirmed
 grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
-if FIXTURE_HEAD=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+FIXTURE_HEAD=wrong expect_rejection 'promotion stale head' bash scripts/ci/promote-staging-app.sh
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'
-if FIXTURE_IAP_ENABLED=false bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_EDGE_HTTP='200 ' bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_NEG_TARGET=marker bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_NEG_TAG=old bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_NEG_MASK=mask bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_EDGE_PROJECT=other-project bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
-if FIXTURE_SMOKE_DIGEST=wrong bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+FIXTURE_IAP_ENABLED=false expect_rejection 'disabled IAP' bash scripts/ci/promote-staging-app.sh
+FIXTURE_EDGE_HTTP='200 ' expect_rejection 'unprotected edge' bash scripts/ci/promote-staging-app.sh
+FIXTURE_NEG_TARGET=marker expect_rejection 'marker target' bash scripts/ci/promote-staging-app.sh
+FIXTURE_NEG_TAG=old expect_rejection 'stale tag' bash scripts/ci/promote-staging-app.sh
+FIXTURE_NEG_MASK=mask expect_rejection 'unexpected mask' bash scripts/ci/promote-staging-app.sh
+FIXTURE_EDGE_PROJECT=other-project expect_rejection 'foreign project' bash scripts/ci/promote-staging-app.sh
+FIXTURE_DIGEST=wrong expect_rejection 'candidate digest mismatch' bash scripts/ci/promote-staging-app.sh
+FIXTURE_SMOKE_DIGEST=wrong expect_rejection 'smoke digest mismatch' bash scripts/ci/promote-staging-app.sh
 [[ ! -e "$tmp/promoted" ]]
-if FIXTURE_ROUTED_REVISION=old bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+FIXTURE_ROUTED_REVISION=old expect_rejection 'stale traffic' bash scripts/ci/promote-staging-app.sh
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'Traffic update attempted; exact serving revision not confirmed.'
 [[ -e "$tmp/promoted" && ! -e "$tmp/serving-smoked" ]]
 rm "$tmp/promoted"
-if FIXTURE_SERVING_SMOKE=fail bash scripts/ci/promote-staging-app.sh; then exit 1; fi
+FIXTURE_SERVING_SMOKE=fail expect_rejection 'failed serving smoke' bash scripts/ci/promote-staging-app.sh
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'Exact revision and digest observed at 100%; postchecks did not complete.'
 [[ -e "$tmp/promoted" && -e "$tmp/serving-smoked" ]]
 rm "$tmp/promoted" "$tmp/serving-smoked"

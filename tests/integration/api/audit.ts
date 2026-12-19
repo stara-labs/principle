@@ -1,10 +1,11 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 // Runs after the private firm-access migration in the disposable cluster.
-export async function checkAudit(db: pg.Pool, connectionString: string) {
+export async function checkAudit(t: TestContext, db: pg.Pool, connectionString: string) {
   const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/audit.sql', import.meta.url), 'utf8');
   const login = (name: string) => {
     const url = new URL(connectionString);
@@ -56,17 +57,19 @@ export async function checkAudit(db: pg.Pool, connectionString: string) {
       ('audit_operator'::regrole, 'audit_operator', $1, 'Operator', $2)`, [actor, email]);
     const first = await approve();
     const created = await issue(first);
-    assert.equal(created.outcome, 'created');
+    assert.equal(created.outcome, 'created', 'audit / creation');
     const [event] = await history();
     const receipt = (await db.query('SELECT id FROM firm_access.events WHERE approval_id = $1', [first])).rows[0];
+    assert.ok(event, 'audit / protected creation event');
+    assert.ok(receipt, 'audit / creation receipt');
     assert.ok(event.occurred_at instanceof Date);
-    assert.deepEqual(event, {
+    await t.test('audit / receipt fields', () => assert.deepEqual(event, {
       receipt_id: receipt.id, occurred_at: event.occurred_at,
       organization_id: created.organization_id, invitation_id: created.invitation_id,
       cancelled_invitation_id: null, actor_id: actor, verified_email: email, actor_role: 'provisioning_operator',
       source: 'firm_access.provision', action: 'organization.provision_and_invite',
       reason: 'initial_administrator_onboarding', outcome: 'created',
-    });
+    }));
 
     // Even with schema visibility, neither application login can modify or read evidence.
     await db.query('GRANT USAGE ON SCHEMA protected_audit TO firm_admin, audit_operator, access_owner');
@@ -110,8 +113,8 @@ export async function checkAudit(db: pg.Pool, connectionString: string) {
     ]) assert.equal((await db.query(sql, [second])).rowCount, 0);
     await db.query('ALTER TABLE protected_audit.events DROP CONSTRAINT unavailable');
     const other = await issue(second);
-    assert.equal(other.outcome, 'created');
-    assert.notEqual(other.organization_id, created.organization_id);
+    assert.equal(other.outcome, 'created', 'audit / second creation');
+    await t.test('audit / distinct organization', () => assert.notEqual(other.organization_id, created.organization_id));
     assert.equal((await issue(first)).outcome, 'replayed');
     await db.query('UPDATE firm_access.approvals SET retired = true WHERE id = $1', [first]);
     const next = randomUUID();
@@ -120,21 +123,23 @@ export async function checkAudit(db: pg.Pool, connectionString: string) {
       SELECT $1, partner_id, administrator_name, work_email, $2 FROM firm_access.approvals WHERE id = $3`,
       [next, created.invitation_id, first]);
     const replacement = await issue(next);
-    assert.equal(replacement.outcome, 'replaced');
+    assert.equal(replacement.outcome, 'replaced', 'audit / replacement outcome');
     await db.query('DELETE FROM firm_access.operators WHERE actor_id = $1', [actor]);
     await db.query('DELETE FROM firm_access.events WHERE actor_id = $1', [actor]);
     const events = await history();
-    assert.equal(events.length, 4);
+    assert.equal(events.length, 4, 'audit / event count');
     const replaced = events.find(row => row.outcome === 'replaced');
-    assert.equal(replaced.cancelled_invitation_id, created.invitation_id);
-    assert.equal(replaced.invitation_id, replacement.invitation_id);
-    assert.equal(replaced.organization_id, created.organization_id);
-    assert.deepEqual(events.find(row => row.receipt_id === event.receipt_id), event);
+    assert.ok(replaced, 'audit / replacement receipt');
+    await t.test('audit / retired invitation', () => assert.equal(replaced.cancelled_invitation_id, created.invitation_id));
+    await t.test('audit / new invitation', () => assert.equal(replaced.invitation_id, replacement.invitation_id));
+    await t.test('audit / replacement firm', () => assert.equal(replaced.organization_id, created.organization_id));
+    await t.test('audit / original receipt', () => assert.deepEqual(events.find(row => row.receipt_id === event.receipt_id), event));
     const replay = events.find(row => row.outcome === 'replayed');
-    assert.equal(replay.actor_id, actor);
-    assert.equal(replay.verified_email, 'new@work.example');
-    assert.equal(replay.invitation_id, created.invitation_id);
-    assert.equal(events.find(row => row.organization_id === other.organization_id).invitation_id, other.invitation_id);
+    assert.ok(replay, 'audit / replay receipt');
+    await t.test('audit / replay actor', () => assert.equal(replay.actor_id, actor));
+    await t.test('audit / verified replay address', () => assert.equal((replay.verified_email) === 'new@work.example', true));
+    await t.test('audit / original invitation reference', () => assert.equal(replay.invitation_id, created.invitation_id));
+    await t.test('audit / second firm evidence', () => assert.equal(events.find(row => row.organization_id === other.organization_id).invitation_id, other.invitation_id));
   } finally {
     await Promise.all([operator.pool.end(), admin.pool.end()]);
   }

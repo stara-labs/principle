@@ -1,9 +1,10 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
-export async function checkRetention(db: pg.Pool) {
+export async function checkRetention(t: TestContext, db: pg.Pool) {
   const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/retention.sql', import.meta.url), 'utf8');
   const [firm, other, actor, releaseActor, first, second, core, detail, old, young, exact, foreign] =
     Array.from({ length: 12 }, () => randomUUID());
@@ -107,7 +108,13 @@ export async function checkRetention(db: pg.Pool) {
         (4, timestamptz '2026-03-01 00:00Z', timestamptz '2028-02-29 12:00Z')
       ) cases(n, occurred_at, cutoff) ORDER BY n
     `);
-    assert.deepEqual(anniversary.rows.map(row => row.due), [false, true, true, false]);
+    assert.equal(anniversary.rows.length, 4, 'retention / all boundaries returned');
+    for (const [i, [label, due]] of [
+      ['before leap anniversary', false], ['at leap anniversary', true],
+      ['past February deadline', true], ['before March deadline', false],
+    ].entries()) {
+      await t.test('retention / ' + label, () => assert.equal(anniversary.rows[i].due, due));
+    }
 
     // Share statement time with the real purge. Check the forward deadline
     // before using a one-microsecond offset across a leap-day discontinuity.

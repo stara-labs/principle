@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import { checkIdentity } from './identity.ts';
 const command = 'SELECT * FROM firm_access.provision($1)';
 const denied = { outcome: 'denied', organization_id: null, invitation_id: null };
 
-export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
+export async function checkFirmAccess(t: TestContext, db: pg.Pool, connectionString: string) {
   const sql = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/firm-access.sql', import.meta.url), 'utf8');
   const url = new URL(connectionString);
   url.username = 'individual_operator';
@@ -66,28 +67,30 @@ export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
     const results = await Promise.all(Array.from({ length: 8 }, () => issue()));
     const created = results.find(result => result.outcome === 'created');
     assert.ok(created?.organization_id && created.invitation_id);
-    assert.equal(results.filter(result => result.outcome === 'replayed').length, 7);
-    for (const result of results) {
-      assert.deepEqual(result, { ...created, outcome: result.outcome });
+    await t.test('firm-access / seven replays', () => assert.equal(results.filter(result => result.outcome === 'replayed').length, 7));
+    for (const [index, result] of results.entries()) {
+      await t.test('firm-access / stable result ' + index, () => assert.deepEqual(result, { ...created, outcome: result.outcome }));
     }
     assert.equal((await rows('organizations')).length, 1);
     const [invite] = await rows('invitations');
-    assert.equal(invite.work_email, recipient);
-    assert.equal(invite.administrator_name, 'Example Person');
-    assert.equal(invite.expires_at - invite.issued_at, 600_000);
-    assert.equal(invite.id, created.invitation_id);
-    assert.equal(invite.organization_id, created.organization_id);
-    assert.equal(invite.cancelled_at, null);
+    assert.ok(invite, 'firm-access / invite record');
+    await t.test('firm-access / exact work address', () => assert.equal((invite.work_email) === recipient, true));
+    await t.test('firm-access / administrator name', () => assert.equal(invite.administrator_name, 'Example Person'));
+    await t.test('firm-access / approved lifetime', () => assert.equal(invite.expires_at - invite.issued_at, 600_000));
+    await t.test('firm-access / invitation reference', () => assert.equal(invite.id, created.invitation_id));
+    await t.test('firm-access / firm reference', () => assert.equal(invite.organization_id, created.organization_id));
+    await t.test('firm-access / initially pending', () => assert.equal(invite.cancelled_at, null));
     const events = await rows('events');
-    assert.equal(events.length, 11);
-    assert.equal(events.filter(event => event.outcome === 'denied').length, 2);
-    assert.equal(events.filter(event => event.outcome === 'failed').length, 1);
-    assert.equal(JSON.stringify(events).includes(recipient), false);
+    assert.equal(events.length, 11, 'firm-access / event count');
+    await t.test('firm-access / denied events', () => assert.equal(events.filter(event => event.outcome === 'denied').length, 2));
+    await t.test('firm-access / failed events', () => assert.equal(events.filter(event => event.outcome === 'failed').length, 1));
+    await t.test('firm-access / recipient privacy', () => assert.equal(JSON.stringify(events).includes(recipient), false));
     const receipt = events.find(event => event.outcome === 'created');
-    assert.equal(receipt.actor_id, actor);
-    assert.equal(receipt.operator_email, 'operator@principle.example');
-    assert.equal(receipt.invitation_id, invite.id);
-    assert.equal(receipt.lifetime_minutes, 10);
+    assert.ok(receipt, 'firm-access / receipt record');
+    await t.test('firm-access / operator identity', () => assert.equal(receipt.actor_id, actor));
+    await t.test('firm-access / operator address', () => assert.equal((receipt.operator_email) === 'operator@principle.example', true));
+    await t.test('firm-access / receipt invitation', () => assert.equal(receipt.invitation_id, invite.id));
+    await t.test('firm-access / receipt lifetime', () => assert.equal(receipt.lifetime_minutes, 10));
 
     await db.query("UPDATE firm_access.invitations SET issued_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes'");
     assert.deepEqual(await issue(), denied);
@@ -105,26 +108,29 @@ export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
     assert.equal((await rows('invitations'))[0].cancelled_at, null);
     await db.query('ALTER TABLE firm_access.events DROP CONSTRAINT fault');
     const replacement = await issue(next);
-    assert.equal(replacement.outcome, 'replaced');
-    assert.equal(replacement.organization_id, created.organization_id);
+    assert.equal(replacement.outcome, 'replaced', 'firm-access / replacement');
+    await t.test('firm-access / same firm', () => assert.equal(replacement.organization_id, created.organization_id));
     const invitations = await rows('invitations');
-    assert.equal(invitations.length, 2);
+    assert.equal(invitations.length, 2, 'firm-access / two records');
     const original = invitations.find(row => row.id === invite.id);
+    assert.ok(original, 'firm-access / original record');
     assert.ok(original.cancelled_at);
-    assert.equal(original.work_email, recipient);
+    await t.test('firm-access / original recipient', () => assert.equal((original.work_email) === recipient, true));
     const active = invitations.find(row => !row.cancelled_at);
-    assert.equal(active.work_email, 'other@work.example');
-    assert.equal(active.expires_at - active.issued_at, 300_000);
+    assert.ok(active, 'firm-access / active record');
+    await t.test('firm-access / corrected recipient', () => assert.equal((active.work_email) === 'other@work.example', true));
+    await t.test('firm-access / new lifetime', () => assert.equal(active.expires_at - active.issued_at, 300_000));
     const replaced = (await rows('events')).find(event => event.outcome === 'replaced');
-    assert.equal(replaced.cancelled_invitation_id, invite.id);
-    assert.equal(replaced.invitation_id, active.id);
+    assert.ok(replaced, 'firm-access / replaced record');
+    await t.test('firm-access / cancelled reference', () => assert.equal(replaced.cancelled_invitation_id, invite.id));
+    await t.test('firm-access / replacement reference', () => assert.equal(replaced.invitation_id, active.id));
     assert.deepEqual(await grants(), []);
     assert.deepEqual((await db.query(`
       SELECT tablename FROM pg_tables WHERE schemaname = 'firm_access' ORDER BY tablename
     `)).rows.map(row => row.tablename), ['approvals', 'events', 'invitations', 'operators', 'organizations']);
     assert.deepEqual(await issue(next), { ...replacement, outcome: 'replayed' });
-    await checkAudit(db, connectionString);
-    await checkIdentity(db, operator, connectionString, active);
+    await checkAudit(t, db, connectionString);
+    await checkIdentity(t, db, operator, connectionString, active);
     await db.query('DELETE FROM firm_access.operators');
     assert.deepEqual(await issue(next), denied);
   } finally {

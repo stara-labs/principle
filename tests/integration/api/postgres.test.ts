@@ -97,58 +97,36 @@ async function waitForPostgres(pool: pg.Pool) {
   }
 }
 
-test('migration preserves the original error and discards the client when rollback fails', async () => {
-  const migrationError = new Error('migration failed');
-  const rollbackError = new Error('rollback failed');
-  const statements: string[] = [];
-  const releases: boolean[] = [];
-  const pool = {
-    async connect() {
-      return Object.assign(new EventEmitter(), {
-        async query(sql: string) {
-          statements.push(sql);
-          if (sql === 'SET LOCAL search_path = pg_catalog') throw migrationError;
-          if (sql === 'ROLLBACK') throw rollbackError;
-        },
-        release(discard: boolean) {
-          releases.push(discard);
-        },
-      });
-    },
-  } as unknown as pg.Pool;
-
-  await assert.rejects(migrate(pool), (error: unknown) => error === migrationError);
-  assert.deepEqual(statements, [
-    'BEGIN',
-    'SELECT pg_advisory_xact_lock(1409017, 1)',
-    'SET LOCAL search_path = pg_catalog',
-    'ROLLBACK',
-  ]);
-  assert.deepEqual(releases, [true]);
-});
-
-test('migration discards a client that emits a connection error during rollback', async () => {
-  const migrationError = new Error('migration failed');
-  const connectionError = new Error('connection lost');
-  const statements: string[] = [];
-  const releases: boolean[] = [];
-  const client = Object.assign(new EventEmitter(), {
-    async query(sql: string) {
-      statements.push(sql);
-      if (sql === 'SET LOCAL search_path = pg_catalog') throw migrationError;
-      if (sql === 'ROLLBACK') client.emit('error', connectionError);
-    },
-    release(discard: boolean) {
-      releases.push(discard);
-    },
+for (const fault of ['rollback rejected', 'connection lost']) {
+  test('failed migration with ' + fault, async t => {
+    const migrationError = new Error('migration failed');
+    const statements: string[] = [];
+    const releases: boolean[] = [];
+    const client = Object.assign(new EventEmitter(), {
+      async query(sql: string) {
+        statements.push(sql);
+        if (sql === 'SET LOCAL search_path = pg_catalog') throw migrationError;
+        if (sql === 'ROLLBACK') {
+          if (fault === 'rollback rejected') throw new Error('rollback failed');
+          client.emit('error', new Error('connection lost'));
+        }
+      },
+      release(discard: boolean) { releases.push(discard); },
+    });
+    const pool = { connect: async () => client } as unknown as pg.Pool;
+    const attempt = migrate(pool);
+    await Promise.allSettled([attempt]);
+    await t.test('preserves the original error', () => assert.rejects(attempt, (error: unknown) => error === migrationError));
+    await t.test('rolls back after taking the migration lock', () => assert.deepEqual(statements, [
+      'BEGIN',
+      'SELECT pg_advisory_xact_lock(1409017, 1)',
+      'SET LOCAL search_path = pg_catalog',
+      'ROLLBACK',
+    ]));
+    await t.test('discards the client', () => assert.deepEqual(releases, [true]));
+    await t.test('removes its error listener', () => assert.equal(client.listenerCount('error'), 0));
   });
-  const pool = { connect: async () => client } as unknown as pg.Pool;
-
-  await assert.rejects(migrate(pool), (error: unknown) => error === migrationError);
-  assert.equal(statements.at(-1), 'ROLLBACK');
-  assert.deepEqual(releases, [true]);
-  assert.equal(client.listenerCount('error'), 0);
-});
+}
 
 test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, async (t) => {
   // All mutation and teardown targets come from this invocation's container.
@@ -187,10 +165,10 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       assert.match(expectedSystemId, /^\d+$/);
       const { rows: [identity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
       assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
-      await checkAdminInvites(pool, connectionString);
-      await checkProvisioning(pool, connectionString);
-      await checkFirmAccess(pool, connectionString);
-      await checkRetention(pool);
+      await checkAdminInvites(t, pool, connectionString);
+      await checkProvisioning(t, pool, connectionString);
+      await checkFirmAccess(t, pool, connectionString);
+      await checkRetention(t, pool);
       // The legacy tests install untracked definitions in this same disposable
       // database. Move them aside before testing a clean deployment ledger.
       await pool.query('ALTER SCHEMA firm_access RENAME TO fixture_access');

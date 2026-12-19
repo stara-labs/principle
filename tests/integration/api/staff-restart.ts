@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
@@ -22,7 +23,7 @@ async function worker(job: object, expectedExit = 0) {
   return result;
 }
 
-export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session,
+export async function checkStaffRestart(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session,
   issuer: string, observer: string, sender: string) {
   const firm = a.organizationId;
   const token = a.sessionToken;
@@ -34,11 +35,11 @@ export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool
     JOIN firm_access.identities p ON m.identity_id = p.id AND p.verified_email = f.verified_email
     WHERE f.actor_id = $1 AND f.organization_id = $2 AND f.actor_role = 'administrator'
     ORDER BY f.stage, f.operation`, [a.membershipId, firm]);
-  assert.deepEqual(failures.rows, [
+  await t.test('staff-restart / failure evidence', () => assert.deepEqual(failures.rows, [
     { operation: 'correct', stage: 'command' }, { operation: 'issue', stage: 'command' },
     { operation: 'issue', stage: 'command' }, { operation: 'issue', stage: 'denial' },
     { operation: 'issue', stage: 'observation' }, { operation: 'issue', stage: 'observation' },
-  ]);
+  ]));
 
   let sends = 0;
   const spy = async () => { sends++; return 'failed' as const; };
@@ -52,10 +53,10 @@ export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool
       JOIN firm_access.staff_invitations i ON d.invitation_id = i.id
       WHERE d.organization_id = $1 AND d.request_id = $2 AND i.work_email = $3`, [firm, request, email])).rows;
     const original = await state();
-    assert.equal(original.length, 1);
+    assert.equal(original.length, 1, 'staff-restart / one persisted offer ' + String(acknowledge));
     const [row] = original;
-    assert.equal(row.observed_at, null);
-    assert.equal(Boolean(row.sender_ack_at), acknowledge);
+    await t.test('staff-restart / no observation yet ' + String(acknowledge), () => assert.equal(row.observed_at, null));
+    await t.test('staff-restart / durable acknowledgement ' + String(acknowledge), () => assert.equal(Boolean(row.sender_ack_at), acknowledge));
     const status = { reference: row.reference, expiresAt: row.expires_at, delivery: 'unknown' };
     const retry = () => issueStaffInvitation(app, sink, spy, token, firm, request, email);
     const resend = () => resendStaffInvitation(app, sink, spy, token, firm, randomUUID(), row.reference);
@@ -111,6 +112,6 @@ export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool
     assert.deepEqual((await db.query('SELECT delivery FROM firm_access.staff_actions WHERE invitation_id = $1',
       [replacement.reference])).rows, [{ delivery: 'failed' }]);
   }
-  assert.equal(sends, 1); // Only the explicit correction.
+  await t.test('staff-restart / one send', () => assert.equal(sends, 1)); // Only the explicit correction.
   assert.deepEqual(await counts(), before);
 }

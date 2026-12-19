@@ -23,6 +23,43 @@ limitations. For example, verify that a fresh packaged app is ready with no samp
 then explicitly seed and confirm the same image serves the sample. Record both
 observations. A fixture-only result cannot establish live behavior.
 
+## One behavior per test
+
+Name the scenario and expected result. Put **one assertion** in each test or
+named subtest. A failure should identify the broken behavior without rerunning
+with a debugger. Use table cases for independent inputs, with a safe label for
+each. Keep fixture values, credentials and addresses out of failure messages.
+
+- Share setup through test-only factories or `beforeEach`. Give every case its
+  own mutable state. Register `afterEach`, `onTestFinished`, `t.after` or
+  `finally` as soon as the resource exists, including when setup can fail.
+- For a single race or recovery sequence, perform the action once in the parent.
+  Await named checks of the same result before advancing the clock or changing
+  the fixture. Keep a complete protocol value intact when its exact shape is
+  the behavior. Avoid packing unrelated facts into a single comparison.
+
+```js
+const results = await Promise.all([issue(), issue()])
+await t.test('same offer', () => assert.equal(results[0].reference, results[1].reference))
+await t.test('original expiry', () => assert.equal(results[0].expiresAt, results[1].expiresAt))
+```
+
+Keep prerequisite guards in the parent. A failed Node subtest fails its parent
+but does not stop the next statement. For example, verify the disposable cluster
+identity **before** writing, and verify lock ownership before releasing a waiter.
+Keep dependent PostgreSQL actions, worker exits, browser navigation and shell
+or SQL release scripts ordered where continuing would invalidate later evidence.
+Use a phase or case label, source location, SQLSTATE or bounded exit diagnostic
+for each failure. Keep cleanup unconditional. Document exceptions in review.
+
+To audit a revision, run `node tests/ops/assertion-audit.mjs HEAD` or substitute
+a commit SHA. This counts static declarations, declarations with multiple
+lexical assertion calls, all assertion sites, sites inside loops and hook sites
+under `tests/`. Nested tests have separate counts. It includes guards and
+helper bodies but does not follow calls, expand data tables or parse shell, SQL
+or OpenTofu. Review those separately. Compare runner results, skips, timings and
+per-suite coverage before and after refactors. This is a review aid only.
+
 ## Control evidence
 
 Engineering produces evidence and links it to the exact revision in Linear.

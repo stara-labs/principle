@@ -1,160 +1,115 @@
 import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { describe, expect, vi, it } from 'vitest';
 import App from '../../../apps/web/src/App';
+import { view, type View } from './dom';
 
-const sampleRecord = {
-  key: 'sample-return',
-  label: 'Synthetic sample return',
-};
+const sampleRecord = { key: 'sample-return', label: 'Synthetic sample return' };
+const missing = () => Response.json({ error: 'not found' }, { status: 404 });
+const pending = () => new Promise<Response>(() => {});
 
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-  window.history.replaceState(null, '', '/');
-  document.title = '';
-});
-
-async function renderWithResponse(response: Promise<Response>) {
-  const fetchRecord = vi.fn<typeof fetch>().mockReturnValue(response);
+async function render({ mount, root }: View, response: () => Promise<Response>, path = '/') {
+  window.history.replaceState(null, '', path);
+  document.title = 'Sample record';
+  const fetchRecord = vi.fn<typeof fetch>().mockReturnValue(response());
   vi.stubGlobal('fetch', fetchRecord);
-
-  await act(async () => {
-    root.render(<App />);
-  });
-
-  expect(fetchRecord).toHaveBeenCalledTimes(1);
-  expect(fetchRecord).toHaveBeenCalledWith(
-    '/api/records/sample-return',
-    expect.objectContaining({ method: 'GET' }),
-  );
+  await act(async () => root.render(<App />));
+  return { mount, title: document.title, fetchRecord, find: (selector: string) => mount.querySelector(selector) };
 }
 
-it('shows a loading status while the request is pending', async () => {
-  const pendingResponse = new Promise<Response>(() => {});
-  await renderWithResponse(pendingResponse);
-
-  expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    'Loading sample record…',
-  );
-  expect(container.querySelector('dl')).toBeNull();
-});
-
-it.each([
-  [404, 'No sample record yet.', ''],
-  [503, '', 'Unable to load the sample record.'],
-] as const)('updates the mounted live regions after HTTP %s', async (code, statusText, alertText) => {
-  const pending = Promise.withResolvers<Response>();
-  await renderWithResponse(pending.promise);
-  const status = container.querySelector('[role="status"]');
-  const alert = container.querySelector('[role="alert"]');
-  expect(status?.textContent).toBe('Loading sample record…');
-  expect(alert?.textContent).toBe('');
-
-  await act(async () => {
-    pending.resolve(code === 404
-      ? Response.json({ error: 'not found' }, { status: code })
-      : new Response(null, { status: code }));
+function samplePage(response: () => Promise<Response>, path = '/') {
+  const page = () => render(view(), response, path);
+  if (path === '/preview/client') {
+    it('uses local data', async () => expect((await page()).fetchRecord).not.toHaveBeenCalled());
+    return page;
+  }
+  it('fetches once', async () => expect((await page()).fetchRecord).toHaveBeenCalledTimes(1));
+  it('requests the sample by GET', async () => {
+    const app = await page();
+    expect(app.fetchRecord).toHaveBeenCalledWith('/api/records/sample-return', expect.objectContaining({ method: 'GET' }));
   });
+  return page;
+}
 
-  expect(container.querySelector('[role="status"]')).toBe(status);
-  expect(container.querySelector('[role="alert"]')).toBe(alert);
-  expect(status?.textContent).toBe(statusText);
-  expect(alert?.textContent).toBe(alertText);
+describe('pending sample', () => {
+  const page = samplePage(pending);
+  it('announces loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe('Loading sample record…'));
+  it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
 });
 
-it('shows the two labeled fields without changing the root title', async () => {
-  document.title = 'Sample record';
-  await renderWithResponse(Promise.resolve(Response.json(sampleRecord)));
+for (const [code, status, alert] of [[404, 'No sample record yet.', ''], [503, '', 'Unable to load the sample record.']] as const) {
+  describe('pending request resolves to HTTP ' + code, () => {
+    samplePage(pending);
+    for (const [role, initial, final] of [['status', 'Loading sample record…', status], ['alert', '', alert]]) {
+      async function transition(view: View) {
+        const request = Promise.withResolvers<Response>();
+        const { find } = await render(view, () => request.promise);
+        const selector = `[role="${role}"]`;
+        const original = find(selector);
+        const before = original?.textContent;
+        await act(async () => request.resolve(code === 404 ? missing() : new Response(null, { status: code })));
+        return { before, original, current: find(selector) };
+      }
+      it(role + ' starts with pending copy', async () => expect((await transition(view())).before).toBe(initial));
+      it(role + ' retains its live region', async () => {
+        const { original, current } = await transition(view());
+        expect(current).toBe(original);
+      });
+      it(role + ' updates in place', async () => expect((await transition(view())).original?.textContent).toBe(final));
+    }
+  });
+}
 
-  expect(container.querySelector('h1')?.textContent).toBe('Sample record');
-  expect(document.title).toBe('Sample record');
-  const fields = [...container.querySelectorAll('dl > dt, dl > dd')].map(
-    (element) => [element.tagName, element.textContent],
-  );
-  expect(fields).toEqual([
-    ['DT', 'Key'],
-    ['DD', sampleRecord.key],
-    ['DT', 'Label'],
-    ['DD', sampleRecord.label],
-  ]);
-  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
+describe('root sample', () => {
+  const page = samplePage(async () => Response.json(sampleRecord));
+  it('shows the heading', async () => expect((await page()).find('h1')?.textContent).toBe('Sample record'));
+  it('preserves the title', async () => { expect((await page()).title).toBe('Sample record'); });
+  it('labels both fields in order', async () => {
+    const app = await page();
+    const fields = [...app.mount.querySelectorAll('dl > dt, dl > dd')].map(el => [el.tagName, el.textContent]);
+    expect(fields).toEqual([['DT', 'Key'], ['DD', sampleRecord.key], ['DT', 'Label'], ['DD', sampleRecord.label]]);
+  });
+  it('clears the loading notice', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
 });
 
-it.each(['/', '/preview/cpa'])('shows a neutral missing sample status at %s', async (path) => {
-  window.history.replaceState(null, '', path);
-  await renderWithResponse(Promise.resolve(Response.json({ error: 'not found' }, { status: 404 })));
-  expect(container.querySelector('main [role="status"]')?.textContent).toBe('No sample record yet.');
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe('');
-});
+for (const path of ['/', '/preview/cpa']) {
+  describe('missing sample at ' + path, () => {
+    const page = samplePage(async () => missing(), path);
+    it('gives neutral status', async () => expect((await page()).find('main [role="status"]')?.textContent).toBe('No sample record yet.'));
+    it('does not alert', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe(''));
+  });
+}
 
-it.each([
+for (const [name, response] of [
   ['network failure', () => Promise.reject(new TypeError('Network error'))],
-  ['unexpected 404 body', () => Promise.resolve(Response.json({}, { status: 404 }))],
-  ['HTML 404', () => Promise.resolve(new Response('<html></html>', { status: 404 }))],
-  ['invalid JSON', () => Promise.resolve(new Response('{'))],
-])('shows a load failure for %s', async (_, response) => {
-  await renderWithResponse(response());
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe('Unable to load the sample record.');
-});
+  ['unexpected 404 body', async () => Response.json({}, { status: 404 })],
+  ['HTML 404', async () => new Response('<html></html>', { status: 404 })],
+  ['invalid JSON', async () => new Response('{')],
+  ['service unavailable', async () => new Response(null, { status: 503 })],
+  ['null', async () => Response.json(null)],
+  ['missing label', async () => Response.json({ key: sampleRecord.key })],
+  ['non-string label', async () => Response.json({ ...sampleRecord, label: 42 })],
+  ['unexpected field', async () => Response.json({ ...sampleRecord, extra: 'not part of the contract' })],
+] as const) {
+  describe(name, () => {
+    const page = samplePage(response);
+    it('announces failure', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe('Unable to load the sample record.'));
+    it('clears loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
+    it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
+  });
+}
 
-it('announces a failed request as an alert', async () => {
-  await renderWithResponse(Promise.resolve(new Response(null, { status: 503 })));
-
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    'Unable to load the sample record.',
-  );
-  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
-  expect(container.querySelector('dl')).toBeNull();
-});
-
-it.each([
-  ['null', null],
-  ['missing label', { key: sampleRecord.key }],
-  ['non-string label', { ...sampleRecord, label: 42 }],
-  ['unexpected field', { ...sampleRecord, extra: 'not part of the contract' }],
-])('shows the existing error for a successful response with %s', async (_description, payload) => {
-  await renderWithResponse(Promise.resolve(Response.json(payload)));
-
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    'Unable to load the sample record.',
-  );
-  expect(container.querySelector('[role="status"]')?.textContent).toBe('');
-  expect(container.querySelector('dl')).toBeNull();
-});
-
-it('renders the CPA preview around the existing sample API', async () => {
-  window.history.replaceState(null, '', '/preview/cpa');
-  await renderWithResponse(Promise.resolve(Response.json(sampleRecord)));
-  expect(container.querySelector('h1')?.textContent).toBe('CPA workspace');
-  expect(document.title).toBe('CPA workspace | Principle synthetic preview');
-  expect(container.querySelector('main')?.textContent).toContain(sampleRecord.label);
-  expect(container.querySelector('aside h2')?.textContent).toBe('Record context');
-  expect(container.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe('/preview/cpa');
-  expect(container.textContent).toContain('Synthetic preview');
-});
-
-it('labels the client fixture and does not fetch data for it', async () => {
-  window.history.replaceState(null, '', '/preview/client');
-  const fetchRecord = vi.fn<typeof fetch>();
-  vi.stubGlobal('fetch', fetchRecord);
-  await act(async () => { root.render(<App />); });
-  expect(container.querySelector('h1')?.textContent).toBe('Client workspace');
-  expect(document.title).toBe('Client workspace | Principle synthetic preview');
-  expect(container.querySelector('main')?.textContent).toContain('Waiting for review');
-  expect(container.querySelector('aside h2')?.textContent).toBe('What happens next');
-  expect(container.querySelector('nav a[aria-current="page"]')?.getAttribute('href')).toBe('/preview/client');
-  expect(container.textContent).toContain('Synthetic preview');
-  expect(fetchRecord).not.toHaveBeenCalled();
-});
+for (const [kind, heading, content, aside] of [
+  ['cpa', 'CPA workspace', sampleRecord.label, 'Record context'],
+  ['client', 'Client workspace', 'Waiting for review', 'What happens next'],
+]) {
+  describe(kind + ' preview', () => {
+    const path = '/preview/' + kind;
+    const page = samplePage(async () => Response.json(sampleRecord), path);
+    it('shows heading', async () => expect((await page()).find('h1')?.textContent).toBe(heading));
+    it('sets the document title', async () => { expect((await page()).title).toBe(heading + ' | Principle synthetic preview'); });
+    it('shows workspace content', async () => expect((await page()).find('main')?.textContent).toContain(content));
+    it('labels the sidebar', async () => expect((await page()).find('aside h2')?.textContent).toBe(aside));
+    it('marks current navigation', async () => expect((await page()).find('nav a[aria-current="page"]')?.getAttribute('href')).toBe(path));
+    it('labels the preview', async () => { expect((await page()).mount.textContent).toContain('Synthetic preview'); });
+  });
+}

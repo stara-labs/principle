@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { checkInvitations } from './invitations.ts';
 
 const command = 'SELECT * FROM provisioning.provision_synthetic()';
 
-export async function checkProvisioning(cluster: pg.Pool, connectionString: string) {
+export async function checkProvisioning(t: TestContext, cluster: pg.Pool, connectionString: string) {
   const migration = await readFile(new URL('../fixtures/operator/provision.sql', import.meta.url), 'utf8');
   const database = 'principle_synthetic';
   await cluster.query('CREATE DATABASE principle_synthetic');
@@ -73,11 +74,11 @@ export async function checkProvisioning(cluster: pg.Pool, connectionString: stri
       first.release(true);
     }
     const { rows: organizations } = await owner.query('SELECT * FROM provisioning.organizations');
-    assert.equal(organizations.length, 1);
+    assert.equal(organizations.length, 1, 'provisioning / one organization');
     const id = organizations[0].id;
-    assert.match(id, /^[0-9a-f-]{36}$/);
-    assert.equal(results.filter(r => r.outcome === 'created').length, 1);
-    assert.equal(results.filter(r => r.outcome === 'replayed').length, 7);
+    await t.test('provisioning / stable identifier', () => assert.match(id, /^[0-9a-f-]{36}$/));
+    await t.test('provisioning / single creator', () => assert.equal(results.filter(r => r.outcome === 'created').length, 1));
+    await t.test('provisioning / replays', () => assert.equal(results.filter(r => r.outcome === 'replayed').length, 7));
     assert.ok(results.every(r => r.organization_id === id));
     assert.deepEqual(await invoke(), { outcome: 'replayed', organization_id: id });
     for (const table of ['organizations', 'operators', 'events']) {
@@ -89,17 +90,17 @@ export async function checkProvisioning(cluster: pg.Pool, connectionString: stri
       SELECT e.*, o.actor_id AS expected_actor FROM provisioning.events e
       JOIN provisioning.operators o USING (login_oid)
     `);
-    assert.deepEqual(rows.map(row => row.outcome).sort(),
-      ['created', 'denied', 'failed', ...Array(8).fill('replayed')]);
-    assert.equal(new Set(rows.map(row => row.event_id)).size, 11);
-    for (const row of rows) {
-      assert.equal(row.action, 'organization.provision');
-      assert.equal(row.source, 'operator.sql');
-      assert.equal(row.reason, 'synthetic-onboarding');
-      assert.equal(row.request_key, 'synthetic-firm-01');
-      assert.equal(row.actor_id, row.outcome === 'denied' ? null : row.expected_actor);
-      assert.equal(row.organization_id, ['denied', 'failed'].includes(row.outcome) ? null : id);
-      assert.equal(row.configuration, 'synthetic-only');
+    await t.test('provisioning / event outcomes', () => assert.deepEqual(rows.map(row => row.outcome).sort(),
+      ['created', 'denied', 'failed', ...Array(8).fill('replayed')]));
+    await t.test('provisioning / distinct event ids', () => assert.equal(new Set(rows.map(row => row.event_id)).size, 11));
+    for (const [index, row] of rows.entries()) {
+      await t.test('provisioning / action ' + index, () => assert.equal(row.action, 'organization.provision'));
+      await t.test('provisioning / source ' + index, () => assert.equal(row.source, 'operator.sql'));
+      await t.test('provisioning / reason ' + index, () => assert.equal(row.reason, 'synthetic-onboarding'));
+      await t.test('provisioning / request key ' + index, () => assert.equal(row.request_key, 'synthetic-firm-01'));
+      await t.test('provisioning / actor ' + index, () => assert.equal(row.actor_id, row.outcome === 'denied' ? null : row.expected_actor));
+      await t.test('provisioning / firm ' + index, () => assert.equal(row.organization_id, ['denied', 'failed'].includes(row.outcome) ? null : id));
+      await t.test('provisioning / configuration ' + index, () => assert.equal(row.configuration, 'synthetic-only'));
       assert.ok(row.occurred_at instanceof Date);
       assert.ok(!JSON.stringify(row).includes(password));
     }
@@ -107,8 +108,8 @@ export async function checkProvisioning(cluster: pg.Pool, connectionString: stri
       SELECT count(*)::int AS memberships FROM pg_auth_members
       WHERE member = 'fixture_operator'::regrole
     `);
-    assert.equal(grants.memberships, 0);
-    await checkInvitations(owner, operator, results[0].organization_id, password);
+    await t.test('provisioning / no membership', () => assert.equal(grants.memberships, 0));
+    await checkInvitations(t, owner, operator, results[0].organization_id, password);
     await owner.query('DELETE FROM provisioning.operators');
     assert.deepEqual(await invoke(), { outcome: 'denied', organization_id: null });
   } finally {

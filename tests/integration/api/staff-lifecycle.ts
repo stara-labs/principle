@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
@@ -7,7 +9,7 @@ import {
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
-export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session) {
+export async function checkStaffLifecycle(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session) {
   const token = a.sessionToken;
   const firm = a.organizationId;
   const deliveries: string[] = [];
@@ -32,10 +34,10 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   assert.ok(pair.every(row => row?.reference === ref));
   assert.deepEqual(await resend(ref, retry), first);
   assert.deepEqual(await offer(ref), before);
-  assert.deepEqual(deliveries, ['staff.one@firm.example', 'staff.one@firm.example']);
+  await t.test('staff-lifecycle / same offer deliveries', () => assert.equal(isDeepStrictEqual(deliveries, ['staff.one@firm.example', 'staff.one@firm.example']), true));
   const attempts = (await evidence(ref)).filter(row => row.operation === 'resend');
-  assert.equal(new Set(attempts.map(row => row.action_id)).size, 1);
-  assert.deepEqual(attempts.map(row => row.outcome).sort(), ['replayed', 'replayed', 'resend_requested', 'sent']);
+  await t.test('staff-lifecycle / one shared action ID', () => assert.equal(new Set(attempts.map(row => row.action_id)).size, 1));
+  await t.test('staff-lifecycle / attempt outcomes', () => assert.deepEqual(attempts.map(row => row.outcome).sort(), ['replayed', 'replayed', 'resend_requested', 'sent']));
   assert.equal(await cancel(ref, retry), null);
   assert.equal(await correct(ref, 'staff.one@firm.example'), null);
   assert.equal(await correct(ref, 'bad address'), null);
@@ -58,7 +60,7 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   const denials = await db.query(`SELECT operation FROM protected_audit.staff_issuance
     WHERE outcome = 'denied' AND reason = 'authority' AND actor_role = 'member'
       AND actor_id = $1 AND operation <> 'issue' ORDER BY operation`, [a.membershipId]);
-  assert.deepEqual(denials.rows.map(row => row.operation), ['cancel', 'correct', 'resend']);
+  await t.test('staff-lifecycle / denied actions', () => assert.deepEqual(denials.rows.map(row => row.operation), ['cancel', 'correct', 'resend']));
   assert.deepEqual(await offer(ref), before);
 
   // Correction and its two-offer receipt must commit together.
@@ -74,10 +76,10 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   assert.ok(fixed && fixed.reference !== ref);
   assert.ok(corrections.every(row => row?.reference === fixed.reference));
   assert.equal(await correct(ref, 'different@firm.example', key), null);
-  assert.equal(deliveries.filter(email => email === 'fixed@firm.example').length, 1);
+  await t.test('staff-lifecycle / one corrected delivery', () => assert.equal(deliveries.filter(email => email === 'fixed@firm.example').length, 1));
   const old = await offer(ref);
   assert.ok(old.retired_at);
-  assert.deepEqual(old, { ...before, retired_at: old.retired_at });
+  await t.test('staff-lifecycle / retirement preserves original offer fields', () => assert.deepEqual(old, { ...before, retired_at: old.retired_at }));
   assert.equal(await resend(ref), null);
   assert.equal((await evidence(fixed.reference)).filter(row => row.outcome === 'corrected'
     && row.target_id === ref && row.actor_id === a.membershipId).length, 1);
@@ -87,9 +89,9 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   const [cancelledFirst, correctedFirst] = await Promise.all([
     cancel(race.reference), correct(race.reference, 'winner@firm.example'),
   ]);
-  assert.equal(Number(Boolean(cancelledFirst)) + Number(Boolean(correctedFirst)), 1);
+  await t.test('staff-lifecycle / one cancellation or correction winner', () => assert.equal(Number(Boolean(cancelledFirst)) + Number(Boolean(correctedFirst)), 1));
   assert.ok((await offer(race.reference)).retired_at);
-  assert.equal(deliveries.filter(email => email === 'winner@firm.example').length, correctedFirst ? 1 : 0);
+  await t.test('staff-lifecycle / no competing send', () => assert.equal(deliveries.filter(email => email === 'winner@firm.example').length, correctedFirst ? 1 : 0));
 
   // Hold the first delivery outside the committed transaction. The sender
   // observes cancellation only indirectly, through the independent commands.
@@ -106,7 +108,7 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   assert.deepEqual(await Promise.all([cancel(prior, cancelKey), cancel(prior, cancelKey)]), [true, true]);
   const cancelled = await offer(prior);
   assert.ok(cancelled.retired_at);
-  assert.deepEqual(cancelled, { ...original, retired_at: cancelled.retired_at });
+  await t.test('staff-lifecycle / retirement preserves fields', () => assert.deepEqual(cancelled, { ...original, retired_at: cancelled.retired_at }));
   const next = await issue('replacement@firm.example');
   assert.ok(next && next.delivery === 'sent');
   const replacement = await offer(next.reference);
@@ -115,7 +117,7 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   assert.equal((await held)?.delivery, 'sent');
   const duplicate = await db.query(`SELECT firm_access.finish_staff_send(attempt_id, 'sent') AS result
     FROM firm_access.staff_actions WHERE invitation_id = $1 AND operation = 'issue'`, [prior]);
-  assert.deepEqual(duplicate.rows, [{ result: null }]);
+  await t.test('staff-lifecycle / duplicate result', () => assert.deepEqual(duplicate.rows, [{ result: null }]));
   assert.deepEqual(await offer(prior), cancelled);
   assert.deepEqual(await offer(next.reference), replacement);
   assert.deepEqual(await evidence(next.reference), receipts);
@@ -130,11 +132,11 @@ export async function checkStaffLifecycle(db: pg.Pool, app: pg.Pool, sink: pg.Po
   const timed = () => resendStaffInvitation(app, sink, () => { calls++; return late.promise; },
     token, firm, timeoutKey, next.reference);
   const uncertain = await timed();
-  assert.equal(uncertain?.delivery, 'unknown');
+  await t.test('staff-lifecycle / timeout unknown', () => assert.equal(uncertain?.delivery, 'unknown'));
   late.resolve('sent');
   assert.deepEqual(await timed(), uncertain);
   assert.equal(await resend(next.reference), null);
-  assert.equal(calls, 1);
+  await t.test('staff-lifecycle / no timeout retry', () => assert.equal(calls, 1));
   assert.equal((await evidence(next.reference)).filter(row => row.outcome === 'unknown').length, 1);
   assert.equal(await cancel(next.reference), true);
 }

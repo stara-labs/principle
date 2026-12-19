@@ -16,36 +16,37 @@ function fixtures(wrong = false) {
   return { calls, request };
 }
 
-test('uses metadata identity for the named service and checks the same tagged origin', async () => {
-  const { request, calls } = fixtures();
-  await verifyCandidate({ origin, audience, request });
-  assert.equal(calls.length, 4);
-  assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience);
-  assert.equal(calls[0].options.headers['Metadata-Flavor'], 'Google');
-  for (const { url, options } of calls.slice(1)) {
-    assert.equal(new URL(url).origin, origin);
-    assert.equal(options.headers.Authorization, 'Bearer abc.def.ghi');
-    assert.equal(options.redirect, 'error');
-  }
-});
+for (const target of ['candidate', 'serving']) {
+  test(target + ' authentication and routing', async t => {
+    const { request, calls } = fixtures();
+    const route = target === 'serving' ? audience : origin;
+    await verifyCandidate(target === 'serving' ? { origin: route, audience, target, request } : { origin, audience, request });
+    assert.equal(calls.length, 4, target + ' / four requests before metadata checks');
+    await t.test('service audience', () => assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience));
+    await t.test('metadata header', () => assert.equal(calls[0].options.headers['Metadata-Flavor'], 'Google'));
+    for (const { url, options } of calls.slice(1)) {
+      const endpoint = new URL(url);
+      await t.test(endpoint.pathname + ' origin', () => assert.equal(endpoint.origin, route));
+      await t.test(endpoint.pathname + ' bearer', () => assert.equal(options.headers.Authorization, 'Bearer abc.def.ghi'));
+      await t.test(endpoint.pathname + ' redirects', () => assert.equal(options.redirect, 'error'));
+    }
+  });
+}
 
-test('rejects mismatched origin before requesting an identity token', async () => {
-  const { request, calls } = fixtures();
-  await assert.rejects(verifyCandidate({ origin: 'https://candidate---other.run.app', audience, request }));
-  assert.equal(calls.length, 0);
-});
+for (const [reason, options] of [
+  ['foreign host', { origin: 'https://candidate---other.run.app' }],
+  ['tagged serving URL', { origin, target: 'serving' }],
+  ['untagged candidate URL', { origin: audience }],
+]) {
+  test(reason, async t => {
+    const { request, calls } = fixtures();
+    const result = verifyCandidate({ ...options, audience, request });
+    await t.test('rejects the origin', () => assert.rejects(result));
+    await t.test('never requests an identity token', () => assert.equal(calls.length, 0));
+  });
+}
 
 test('a wrong synthetic sample fails closed', async () => {
   const { request } = fixtures(true);
   await assert.rejects(verifyCandidate({ origin, audience, request }), /Expected readiness/);
-});
-
-test('uses the untagged service origin only for serving checks', async () => {
-  const { request, calls } = fixtures();
-  await verifyCandidate({ origin: audience, audience, target: 'serving', request });
-  assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience);
-  for (const { url } of calls.slice(1)) assert.equal(new URL(url).origin, audience);
-  await assert.rejects(verifyCandidate({ origin, audience, target: 'serving', request }));
-  await assert.rejects(verifyCandidate({ origin: audience, audience, request }));
-  assert.equal(calls.length, 4);
 });

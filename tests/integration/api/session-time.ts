@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +8,7 @@ import { continueSession, sessionTime, withFirmAccess } from '../../../apps/api/
 
 const hour = 3_600_000;
 
-export async function checkSessionTime(db: pg.Pool, service: pg.Pool,
+export async function checkSessionTime(t: TestContext, db: pg.Pool, service: pg.Pool,
   session: { sessionToken: string; membershipId: string }, foreign: string) {
   const member = session.membershipId;
   const digest = (token: string) => createHash('sha256').update(token).digest();
@@ -25,16 +26,19 @@ export async function checkSessionTime(db: pg.Pool, service: pg.Pool,
   const poll = (token: string) => sessionTime(service, token, member);
   const resume = (token: string) => continueSession(service, token, member);
   const read = (token: string) => withFirmAccess(service, token, 'read-own-profile', member, async () => true);
-  const denied = async (token: string) => {
-    assert.equal(await resume(token), null);
-    assert.equal(await poll(token), null);
-    assert.equal(await read(token), null);
+  const denied = async (token: string, scenario: string) => {
+    const resumeResult = await resume(token);
+    await t.test(scenario + ' denies resume', () => assert.equal(resumeResult, null));
+    const pollResult = await poll(token);
+    await t.test(scenario + ' denies poll', () => assert.equal(pollResult, null));
+    const readResult = await read(token);
+    await t.test(scenario + ' denies read', () => assert.equal(readResult, null));
   };
   // Temporarily substitute only the post-lock clock sample in this disposable database.
   const { rows: [{ definition }] } = await db.query(`SELECT pg_get_functiondef(
     'firm_access.checked_session(bytea,text,uuid,boolean)'::regprocedure) AS definition`);
   const sample = 'checked_at := clock_timestamp();';
-  assert.equal(definition.split(sample).length, 2);
+  assert.equal(definition.split(sample).length, 2, 'fixture requires exactly one post-lock clock sample');
   const clock = await readFile(new URL('../fixtures/session/clock.sql', import.meta.url), 'utf8');
   await db.query(clock);
   await db.query(definition.replace(sample, 'checked_at := (SELECT instant FROM firm_access.fixture_clock);'));
@@ -77,7 +81,7 @@ export async function checkSessionTime(db: pg.Pool, service: pg.Pool,
       if (!revoke) await at(hour);
       await blocker.query('COMMIT');
       assert.equal(await pending, null);
-      await denied(token);
+      await denied(token, revoke ? 'revoked' : 'idle deadline');
     } finally {
       blocker.release(true);
     }
@@ -91,23 +95,23 @@ export async function checkSessionTime(db: pg.Pool, service: pg.Pool,
   // Both callers request more than the time left. The second sees the absolute tie.
   await at(7 * hour + 1);
   const attempts = await Promise.all([resume(active), resume(active)]);
-  assert.deepEqual(attempts.filter(Boolean), [{ remainingMs: hour - 1, deadline: 'absolute' }]);
-  assert.equal(attempts.filter(result => result === null).length, 1);
+  await t.test('session-time / one continuation', () => assert.deepEqual(attempts.filter(Boolean), [{ remainingMs: hour - 1, deadline: 'absolute' }]));
+  await t.test('session-time / losers denied', () => assert.equal(attempts.filter(result => result === null).length, 1));
   const persisted = await db.query(`SELECT idle_until = hard_until AS capped,
     hard_until = started_at + interval '8 hours' AS fixed FROM firm_access.sessions WHERE token_hash = $1`,
     [digest(active)]);
-  assert.deepEqual(persisted.rows, [{ capped: true, fixed: true }]);
+  await t.test('session-time / absolute cap persisted', () => assert.deepEqual(persisted.rows, [{ capped: true, fixed: true }]));
   await at(8 * hour - 1);
   assert.equal(await resume(active), null);
   assert.deepEqual(await poll(active), { remainingMs: 1, deadline: 'absolute' });
   assert.equal(await read(active), true);
   await at(8 * hour);
-  await denied(active);
+  await denied(active, 'absolute deadline');
   await at(8 * hour + 1);
-  await denied(active);
-  await denied(idle);
+  await denied(active, 'after absolute expiry');
+  await denied(idle, 'after idle expiry');
   await db.query(definition);
   await db.query('DROP TABLE firm_access.fixture_clock');
   const liveClock = await resume(await copy());
-  assert.equal(liveClock?.deadline, 'idle');
+  await t.test('session-time / live idle limit', () => assert.equal(liveClock?.deadline, 'idle'));
 }

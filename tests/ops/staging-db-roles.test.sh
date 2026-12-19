@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
 cd "$(dirname "$0")/../.."
 cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=principle_staging postgres:17)
 cleanup() { docker rm -f "$cid" >/dev/null; }

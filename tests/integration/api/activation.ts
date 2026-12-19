@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
 import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
 
-export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: pg.Pool,
+export async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
   readAccount: AccountReader, issuedAt: number,
   a: { id: string; organization_id: string; work_email: string },
   b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
@@ -123,29 +124,29 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   const results = await contend('SELECT FROM firm_access.organizations WHERE id = $1 FOR UPDATE', 6);
   const winner = results.find(Boolean);
   assert.ok(winner);
-  assert.equal(results.filter(Boolean).length, 1);
+  await t.test('activation / one winner', () => assert.equal(results.filter(Boolean).length, 1));
   await denied();
-  assert.deepEqual(await rows('SELECT id FROM firm_access.invitations WHERE consumed_at IS NOT NULL'), [{ id: invite }]);
-  assert.deepEqual(await rows(`SELECT organization_id, issuer, tenant, subject FROM firm_access.identities`),
-    [{ organization_id: firm, issuer: 'https://securetoken.google.com/example-project', tenant: 'tenant-b', subject: 'same-subject' }]);
-  assert.deepEqual(await rows('SELECT organization_id, id, role, active FROM firm_access.memberships'),
-    [{ organization_id: firm, id: winner.membershipId, role: 'administrator', active: true }]);
-  assert.equal(winner.organizationId, firm);
-  assert.equal(winner.sessionToken.length, 43);
-  assert.deepEqual(await rows(`SELECT organization_id, membership_id, token_hash,
+  await t.test('activation / only intended invitation consumed', async () => assert.deepEqual(await rows('SELECT id FROM firm_access.invitations WHERE consumed_at IS NOT NULL'), [{ id: invite }]));
+  await t.test('activation / scoped identity', async () => assert.deepEqual(await rows(`SELECT organization_id, issuer, tenant, subject FROM firm_access.identities`),
+    [{ organization_id: firm, issuer: 'https://securetoken.google.com/example-project', tenant: 'tenant-b', subject: 'same-subject' }]));
+  await t.test('activation / one active administrator', async () => assert.deepEqual(await rows('SELECT organization_id, id, role, active FROM firm_access.memberships'),
+    [{ organization_id: firm, id: winner.membershipId, role: 'administrator', active: true }]));
+  await t.test('activation / winning firm', () => assert.equal(winner.organizationId, firm));
+  await t.test('activation / session token length', () => assert.equal(winner.sessionToken.length, 43));
+  await t.test('activation / server session', async () => assert.deepEqual(await rows(`SELECT organization_id, membership_id, token_hash,
     idle_until - started_at = interval '1 hour' AND hard_until - started_at = interval '8 hours' AS limits
     FROM firm_access.sessions`), [{ organization_id: firm, membership_id: winner.membershipId,
-    token_hash: createHash('sha256').update(winner.sessionToken).digest(), limits: true }]);
+    token_hash: createHash('sha256').update(winner.sessionToken).digest(), limits: true }]));
   const events = await rows("SELECT * FROM protected_audit.events WHERE outcome = 'activated'");
-  assert.equal(events.length, 1);
+  assert.equal(events.length, 1, 'activation / one receipt');
   const [event] = events;
-  assert.deepEqual(event, {
+  await t.test('activation / protected receipt schema', () => assert.deepEqual(event, {
     receipt_id: event.receipt_id, occurred_at: event.occurred_at, organization_id: firm,
     invitation_id: invite, cancelled_invitation_id: null, actor_id: winner.membershipId,
     verified_email: a.work_email, actor_role: 'administrator', source: 'firm_access.activate',
     action: 'invitation.accept_activate_and_start_session', reason: 'initial_administrator_onboarding',
     outcome: 'activated',
-  });
+  }));
   const [{ approval_id }] = (await db.query('SELECT approval_id FROM firm_access.invitations WHERE id = $1', [invite])).rows;
   const issue = async (id: string) => (await operator.query('SELECT * FROM firm_access.provision($1)', [id])).rows[0];
   assert.equal((await issue(approval_id)).outcome, 'denied');
@@ -165,9 +166,9 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   await db.query('UPDATE firm_access.identities SET verified_email = $1 WHERE id = $2', [a.work_email, existing]);
   const second = await accept(valid, a.organization_id, a.id);
   assert.ok(second);
-  assert.notEqual(second.membershipId, winner.membershipId);
-  assert.deepEqual((await db.query('SELECT identity_id, organization_id FROM firm_access.memberships WHERE id = $1',
-    [second.membershipId])).rows, [{ identity_id: existing, organization_id: a.organization_id }]);
-  assert.equal((await rows('SELECT FROM firm_access.identities')).length, 2);
+  await t.test('activation / distinct second membership', () => assert.notEqual(second.membershipId, winner.membershipId));
+  await t.test('activation / distinct firm identity', async () => assert.deepEqual((await db.query('SELECT identity_id, organization_id FROM firm_access.memberships WHERE id = $1',
+    [second.membershipId])).rows, [{ identity_id: existing, organization_id: a.organization_id }]));
+  await t.test('activation / two identities', async () => assert.equal((await rows('SELECT FROM firm_access.identities')).length, 2));
   return [winner, second] as const;
 }

@@ -25,9 +25,20 @@ function offline() {
 
 const stub = 'data:text/javascript,' + encodeURIComponent('(' + offline.toString() + ')()');
 const audience = 'https://sensitive-fixture.run.app';
+const scenarios = [
+  ['success', 'shell', 200],
+  ['configuration', 'configuration'],
+  ['bad-code', 'identity'],
+  ['not-ready', 'readiness', 202],
+  ['wrong-sample', 'sample', 201],
+];
+for (const phase of ['identity', 'readiness', 'sample', 'shell']) {
+  scenarios.push([phase + '-network', phase], [phase + '-http', phase, 403], [phase + '-invalid', phase, 200]);
+}
+
 for (const target of ['candidate', 'serving']) {
-  test(target + ' CLI emits only bounded smoke evidence', () => {
-    function run(scenario, phase, status) {
+  for (const [scenario, phase, status] of scenarios) {
+    test(target + ' CLI ' + scenario, async t => {
       const origin = target === 'serving' ? audience : 'https://candidate---sensitive-fixture.run.app';
       const result = spawnSync(process.execPath, ['--import', stub, 'deploy/staging-smoke/staging-smoke.mjs'], {
         encoding: 'utf8', timeout: 10000,
@@ -35,24 +46,14 @@ for (const target of ['candidate', 'serving']) {
           APP_ORIGIN: scenario === 'configuration' ? 'https://wrong.invalid' : origin },
       });
       const success = scenario === 'success';
-      assert.equal(result.status, success ? 0 : 1);
-      assert.equal(success ? result.stderr : result.stdout, '');
       const output = result.stdout + result.stderr;
-      assert.doesNotMatch(output, /sensitive|https?:|Bearer|Authorization|X-Private|Error|token/i);
+      await t.test('exit status', () => assert.equal(result.status, success ? 0 : 1));
+      await t.test('unused stream stays empty', () => assert.equal(success ? result.stderr : result.stdout, ''));
+      await t.test('no sensitive details', () => assert.doesNotMatch(output, /sensitive|https?:|Bearer|Authorization|X-Private|Error|token/i));
       const { elapsedMs, ...fields } = JSON.parse(output);
-      assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0);
-      assert.deepEqual(fields, { phase, outcome: success ? 'passed' : 'failed',
-        ...(status === undefined ? {} : { status }) });
-    }
-    run('success', 'shell', 200);
-    run('configuration', 'configuration');
-    run('bad-code', 'identity');
-    for (const phase of ['identity', 'readiness', 'sample', 'shell']) {
-      run(phase + '-network', phase);
-      run(phase + '-http', phase, 403);
-      run(phase + '-invalid', phase, 200);
-    }
-    run('not-ready', 'readiness', 202);
-    run('wrong-sample', 'sample', 201);
-  });
+      await t.test('elapsed milliseconds', () => assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0));
+      await t.test('exact bounded receipt', () => assert.deepEqual(fields, { phase, outcome: success ? 'passed' : 'failed',
+        ...(status === undefined ? {} : { status }) }));
+    });
+  }
 }

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { TestContext } from 'node:test';
 import { checkPanel } from './operator-panel.ts';
 import { checkInitialInvitation } from './initial-invitation.ts';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
@@ -28,7 +30,7 @@ async function activate(db: pg.Pool) {
 }
 
 // Only called after verifying the disposable Docker cluster's system identifier.
-async function checkAdminInvites(cluster: pg.Pool, connection: string) {
+async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: string) {
   await cluster.query('CREATE DATABASE invite_test');
   const url = new URL(connection);
   url.pathname = '/invite_test';
@@ -77,7 +79,7 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
     }
     await migrate(runner, 'onboarding');
     await migrate(runner);
-    await checkPanel(db, await checkInitialInvitation(db, login));
+    await checkPanel(t, db, await checkInitialInvitation(t, db, login));
     const {firm,token} = await activate(db);
     const other = await activate(db);
     const mail: string[] = [];
@@ -106,29 +108,31 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
       assert.equal((await api(issue,token,'null')).status,403);
       assert.equal((await api(issue,'')).status,403);
       assert.equal((await api({...issue,role:'administrator'})).status,400);
-      assert.equal(mail.length,0);
+      await t.test('admin-invites / no unauthorized mail', () => assert.equal(mail.length,0));
       for (const reply of await Promise.all([api(issue),api(issue)])) assert.equal(reply.status,200);
-      assert.deepEqual(mail,[issue.email]);
-      const {reference,expiresAt} = (await list()).offers[0];
+      await t.test('admin-invites / exact mailbox', () => assert.equal(isDeepStrictEqual(mail, [issue.email]), true));
+      const { offers } = await list();
+      assert.equal(offers?.length, 1, 'admin-invites / one offer before status checks');
+      const {reference,expiresAt} = offers[0];
       assert.deepEqual(await list(),{firm,offers:[{reference,expiresAt,email:issue.email,delivery:'sent'}]});
       assert.deepEqual(await (await api(undefined,other.token)).json(),{firm:other.firm,offers:[]});
-      for (const target of [reference, randomUUID()]) {
+      for (const [index, target] of [reference, randomUUID()].entries()) {
         const denied = await api({operation:'check',firm,reference:target,requestId:randomUUID()},other.token);
-        assert.equal(denied.status,409);
+        await t.test('admin-invites / conflict status ' + index, () => assert.equal(denied.status,409));
         assert.deepEqual(await denied.json(),{});
       }
       const evidence = await db.query(`SELECT organization_id, actor_id IS NOT NULL AS attributed,
         invitation_id, target_id FROM protected_audit.staff_issuance WHERE operation='check' AND outcome='denied'`);
-      assert.deepEqual(evidence.rows,Array(2).fill({
+      await t.test('admin-invites / scoped denial evidence', () => assert.deepEqual(evidence.rows,Array(2).fill({
         organization_id:other.firm,attributed:true,invitation_id:null,target_id:null,
-      }));
+      })));
       const cancel = {operation:'cancel',firm,reference,requestId:randomUUID()};
       assert.equal((await api(cancel)).status,200);
       assert.equal((await api(cancel)).status,200);
       assert.deepEqual(await list(),{firm,offers:[]});
       if (process.env.INVITE_BROWSER) {
         const {exercisePage} = await import('./invitation-page.ts');
-        await exercisePage(origin,token,other.token,mail);
+        await exercisePage(t, origin,token,other.token,mail);
       }
       await db.query('UPDATE firm_access.sessions SET revoked_at=now()');
       assert.equal((await api()).status,403);
