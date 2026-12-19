@@ -14,6 +14,7 @@ for (const workspace of ['apps/api', 'apps/web']) {
     ['pack', '--ignore-scripts', '--dry-run', '--json', '--workspace', workspace], { encoding: 'utf8' }));
   const files = pack.files.map(file => file.path);
   clean(files);
+  assert.ok(!files.some(file => file.includes('scripts/operator') || file.endsWith('initial-invitation.ts') || file.endsWith('operator-panel.ts')));
   assert.ok(!files.includes('src/staging-smoke.mjs'));
   console.log(workspace, files.length, 'package entries checked');
 }
@@ -31,7 +32,7 @@ function imageFiles(tag) {
   console.log(JSON.stringify(files));
 `], { encoding: 'utf8' }));
   clean(paths);
-  assert.ok(!paths.some(path => path.includes('/private/') || path.endsWith('/handoff.ts')));
+  assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
   return paths;
 }
 

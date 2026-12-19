@@ -81,7 +81,7 @@ npm run coverage -- smoke
 | Suite | Measured source | Existing runner |
 | --- | --- | --- |
 | Web | TS and TSX under `apps/web`, including private components | Vitest with Istanbul via `npm test --workspace apps/web` |
-| API unit | TS under `apps/api`, `deploy/database/src` and `scripts/operator` | Node with V8 via `env -u API_HOST npm test` |
+| API unit | TS under `apps/api` and `deploy/database/src` | Node with V8 via `env -u API_HOST npm test` |
 | PostgreSQL integration | Same server source, measured independently | Node with V8 via `npm run test:integration` |
 | Staging verifier | MJS under `deploy/staging-smoke` | Node with V8 over the two [offline tests](#release-checks) |
 

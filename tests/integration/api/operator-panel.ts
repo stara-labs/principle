@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import type { Pool } from 'pg';
+import { createOperatorServer, type Host, type Sender } from '../../../apps/api/src/operator-panel.ts';
+import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
+
+async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: string) {
+  const token = randomBytes(32).toString('base64url');
+  const digest = sessionDigest(token)!;
+  const viewer = randomBytes(32).toString('base64url');
+  const withoutMfa = randomBytes(32).toString('base64url');
+  const local = globalThis.fetch;
+  const cookie = '__Host-operator=' + token;
+  await db.query(`INSERT INTO firm_access.operator_sessions(digest,actor_id,mfa_at,expires_at)
+    VALUES ($1,$2,now(),now()+interval '5 minutes')`, [digest, actor]);
+  async function run<T>(send: Sender, action: (origin: string) => Promise<T>) {
+    const host: Host = {
+      origin: '', webRoot: fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)),
+      async resolve(key) { if (key.equals(sessionDigest(viewer)!)) return observer;
+        return key.equals(digest) || key.equals(sessionDigest(withoutMfa)!) ? operator : null; },
+      observer, send, denied() {},
+    };
+    const server = createOperatorServer(host);
+    server.listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      host.origin = 'http://127.0.0.1:' + address.port;
+      return await action(host.origin);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+  const path = '/internal/api/onboarding';
+  const submit = (id: string, send: Sender) => run(send, async origin => {
+    const { rows } = await operator.query('SELECT approval FROM firm_access.operator_queue($1)', [digest]);
+    const queue = await (await local(origin + path, { headers: { cookie } })).json();
+    const item = queue[rows.findIndex(row => row.approval === id)];
+    if (!item) return null;
+    const reply = await local(origin + path, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ key: item.key, email: item.email, confirm: item.replacement ? 'replace' : 'issue',
+        reason: 'initial_administrator_onboarding' }) });
+    if (reply.status !== 200) return null;
+    const receipt = await reply.json();
+    return { ...receipt, expiresAt: new Date(receipt.expiresAt) };
+  });
+  return { run, submit, token, digest, viewer, withoutMfa };
+}
+
+async function observeInitial(observer: Pool, observation: { attempt: string; verdict: string }) {
+  return (await observer.query('SELECT firm_access.observe_initial($1,$2) AS observed',
+    [observation.attempt, observation.verdict])).rows[0].observed;
+}
+
+
+async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./initial-invitation.ts').checkInitialInvitation>>) {
+  const { approve, verify, panel } = setup;
+  const first = await approve('Case+Admin@example.test');
+  await verify(first.approval, 'River CPA');
+  const deliveries: import('../../../apps/api/src/operator-panel.ts').Dispatch[] = [];
+  await panel.run(async offer => {
+    deliveries.push(offer);
+    return deliveries.length === 1 ? null : { attempt: offer.attempt, verdict: 'accepted' };
+  }, async origin => {
+    const path = origin + '/internal/onboarding';
+    const api = origin + '/internal/api/onboarding';
+    const cookie = '__Host-operator=' + panel.token;
+    const list = async () => (await fetch(api, { headers: { cookie } })).json();
+    const assignment = async () => (await list()).find((item: { organization: string }) => item.organization === 'River CPA');
+    const item = await assignment();
+    const body = { key: item.key, email: item.email, confirm: 'issue', reason: 'initial_administrator_onboarding' };
+    const post = (session: string, command = body, source = origin) => fetch(api, {
+      method: 'POST', headers: { cookie: session, origin: source, 'content-type': 'application/json' },
+      body: JSON.stringify(command),
+    });
+    for (const denied of ['', '__Host-operator=' + panel.viewer, '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
+      '__Host-operator=' + randomBytes(32).toString('base64url')]) {
+      assert.equal((await fetch(path, { headers: { cookie: denied } })).status, 403);
+      assert.equal((await post(denied)).status, 403);
+    }
+    assert.equal((await post(cookie, { ...body, email: 'Different@example.test' })).status, 403);
+    assert.equal((await post(cookie, { ...body, reason: '' })).status, 403);
+    assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403);
+    assert.equal((await fetch(origin + '/organization', { headers: { cookie } })).status, 404);
+    assert.equal(deliveries.length, 0);
+    if (process.env.INVITE_BROWSER) {
+      const { chromium } = await import(process.env.INVITE_BROWSER);
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 720 } });
+        page.setDefaultTimeout(8000);
+        await page.context().addCookies([{ name: '__Host-operator', value: panel.token, url: origin.replace('http:', 'https:'),
+          secure: true, httpOnly: true, sameSite: 'Strict' }]);
+        await page.goto(path);
+        const firm = page.locator('section').filter({ hasText: 'River CPA' });
+        const confirm = async (name: string, email: string) => {
+          const input = firm.getByLabel('Confirm exact work email');
+          await input.fill(email);
+          await input.press('Tab');
+          await page.keyboard.press('Space');
+          await page.keyboard.press('Tab');
+          const button = firm.getByRole('button', { name });
+          assert.ok(await button.evaluate((node: HTMLElement) => node === document.activeElement));
+          await page.keyboard.press('Enter');
+        };
+        await firm.getByText('Case+Admin@example.test').waitFor();
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.emulateMedia({ forcedColors: 'active' });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await confirm('Create firm and invite administrator', item.email);
+        await firm.getByText(/Delivery unconfirmed/).waitFor();
+        await page.reload();
+        await firm.getByText(/Support reference/).waitFor();
+        assert.equal(deliveries.length, 1);
+        const old = deliveries[0];
+        assert.equal(old.address, item.email);
+        const change = await approve('Corrected@example.test', first.partner, old.invitation);
+        await verify(change.approval, 'River CPA');
+        await page.getByRole('button', { name: 'Check status' }).press('Enter');
+        await firm.getByText('Corrected@example.test').waitFor();
+        await confirm('Cancel and reissue invitation', 'Corrected@example.test');
+        await firm.getByText('Accepted for delivery').waitFor();
+        assert.equal(deliveries.length, 2);
+        assert.equal(deliveries[1].firm, old.firm);
+        assert.equal(deliveries[1].address, 'Corrected@example.test');
+        assert.equal((await post(cookie)).status, 403);
+        assert.equal((await db.query('SELECT FROM firm_access.invitations WHERE id=$1 AND cancelled_at IS NOT NULL', [old.invitation])).rowCount, 1);
+        assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [old.firm])).rowCount, 0);
+        assert.equal((await db.query(`SELECT FROM protected_audit.events WHERE organization_id=$1
+          AND outcome IN ('created','replaced') AND reason='initial_administrator_onboarding'`, [old.firm])).rowCount, 2);
+      } finally { await browser.close(); }
+    }
+    await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [panel.digest]);
+    assert.equal((await post(cookie)).status, 403);
+    assert.equal((await fetch(api, { headers: { cookie } })).status, 403);
+  });
+}
+
+export { operatorFixture, observeInitial, checkPanel };

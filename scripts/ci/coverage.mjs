@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const server = ['apps/api/**/*.ts', 'deploy/database/src/**/*.ts', 'scripts/operator/**/*.ts'];
+const server = ['apps/api/**/*.ts', 'deploy/database/src/**/*.ts'];
 const suites = new Map([
   ['unit', { label: 'API unit', sources: server, command: ['npm', 'test'] }],
   ['integration', { label: 'PostgreSQL integration', sources: server, command: ['npm', 'run', 'test:integration'] }],

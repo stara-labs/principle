@@ -1,0 +1,106 @@
+import React, { useEffect, useRef, useState } from 'react';
+import styles from './OperatorPanel.module.css';
+
+type Case = {
+  key: string; organization: string; recipient: string; email: string; replacement: boolean;
+  firm: string | null; expiry: string | null; delivery: 'accepted' | 'unknown' | 'failed' | null;
+  reference: string | null; until: string;
+};
+const path = '/internal/api/onboarding';
+const statuses = {
+  accepted: 'Accepted for delivery',
+  unknown: 'Delivery unconfirmed. Check status before requesting a verified replacement.',
+  failed: 'Delivery failed. Request a verified replacement through the existing onboarding contact.',
+};
+
+function OperatorPanel() {
+  const [queue, setQueue] = useState<Case[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('Checking operator access…');
+  const active = useRef(false);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  async function refresh(entry?: Case, background = false) {
+    if (active.current) {
+      if (entry) setMessage('Checking status. Review the current assignment before confirming again.');
+      return;
+    }
+    active.current = true;
+    if (!background) setBusy(true);
+    if (!background) setMessage(entry ? 'Submitting invitation…' : 'Checking operator access…');
+    let uncertain = false;
+    const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origin' } as const;
+    try {
+      if (entry) {
+        try {
+          const result = await fetch(path, { ...options, method: 'POST', signal: AbortSignal.timeout(10000),
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: entry.key, email: entry.email, reason: 'initial_administrator_onboarding',
+              confirm: entry.replacement ? 'replace' : 'issue' }) });
+          uncertain = result.status !== 200;
+        } catch { uncertain = true; }
+      }
+      const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error();
+      const items: Case[] = await response.json();
+      setQueue(items);
+      const current = items.find(item => item.key === entry?.key);
+      if (!background) setMessage(uncertain || (entry && !current) ? 'Action unconfirmed. Check status before taking further action.'
+        : current?.delivery ? statuses[current.delivery] : items.length ? 'Verified assignments updated.' : 'No current verified assignments.');
+    } catch {
+      setQueue([]);
+      setMessage('Access or status unavailable. Sign in again through Principle and check status before retrying.');
+    } finally {
+      setBusy(false);
+      active.current = false;
+      if (entry) status.current?.focus();
+    }
+  }
+
+  useEffect(() => {
+    document.title = 'First administrator invitations | Principle';
+    const hide = () => { document.body.hidden = true; };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', restore);
+    void refresh();
+    const poll = window.setInterval(() => void refresh(undefined, true), 30000);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, []);
+
+  return <main className={styles.panel}>
+    <p>Principle · Internal operations</p>
+    <h1>First administrator invitations</h1>
+    <p>Use only verified assignments. If details change, request a new approval through the existing onboarding contact.</p>
+    <p ref={status} tabIndex={-1} role="status" aria-atomic="true">{message}</p>
+    <button disabled={busy} onClick={() => refresh()}>Check status</button>
+    {queue.map(item => <section key={item.key}>
+      <h2>{item.organization}</h2>
+      <p>{item.firm ? 'Firm ID ' + item.firm : 'New allowlisted firm'}</p>
+      <p>{item.recipient} · <bdi>{item.email}</bdi></p>
+      {item.delivery && item.expiry ? <>
+        <p>{statuses[item.delivery]}</p>
+        <p>{Date.parse(item.expiry) <= Date.now() ? 'Expired' : 'Expires'} {new Date(item.expiry).toUTCString()}</p>
+        <p>Support reference {item.reference}</p>
+      </> : <form onSubmit={event => {
+        event.preventDefault();
+        if (new FormData(event.currentTarget).get('email') === item.email) void refresh(item);
+      }}>
+        <p>Reason · Initial administrator onboarding</p>
+        {item.replacement && <p>Replacing the invitation cancels the previous link.</p>}
+        <label>Confirm exact work email
+          <input name="email" required autoComplete="off" spellCheck={false} onChange={event =>
+            event.target.setCustomValidity(event.target.value === item.email ? '' : 'Enter the exact verified address shown above.')} />
+        </label>
+        <label><input type="checkbox" required /> I verified this recipient through the existing firm contact.</label>
+        <button className={styles.primary} disabled={busy}>{item.replacement ? 'Cancel and reissue invitation' : 'Create firm and invite administrator'}</button>
+      </form>}
+    </section>)}
+  </main>;
+}
+
+export { OperatorPanel };

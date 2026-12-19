@@ -53,3 +53,7 @@
 !deploy/database/migrations/003-staff-invitations/staff-issue-audit.sql
 !deploy/database/migrations/003-staff-invitations/staff-issue.sql
 !deploy/database/migrations/004-initial-delivery.sql
+apps/api/src/operator-panel.ts
+apps/api/src/initial-invitation.ts
+!apps/web/src/OperatorPanel.tsx
+!apps/web/src/OperatorPanel.module.css

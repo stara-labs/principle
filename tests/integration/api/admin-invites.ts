@@ -1,3 +1,4 @@
+import { checkPanel } from './operator-panel.ts';
 import { checkInitialInvitation } from './initial-invitation.ts';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
@@ -76,7 +77,7 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
     }
     await migrate(runner, 'onboarding');
     await migrate(runner);
-    await checkInitialInvitation(db, login);
+    await checkPanel(db, await checkInitialInvitation(db, login));
     const {firm,token} = await activate(db);
     const other = await activate(db);
     const mail: string[] = [];

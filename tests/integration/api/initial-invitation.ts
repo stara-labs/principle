@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { issueInitial, observeInitial, type Dispatch, type Sender } from '../../../scripts/operator/initial-invitation.ts';
+import type { Dispatch, Sender } from '../../../apps/api/src/operator-panel.ts';
+import { operatorFixture, observeInitial } from './operator-panel.ts';
 
 type Login = (name: string) => Promise<pg.Pool>;
 
@@ -13,7 +14,7 @@ async function onboarding(db: pg.Pool, login: Login) {
   const actor = randomUUID();
   await db.query(`
     GRANT USAGE ON SCHEMA firm_access TO initial_operator, initial_observer;
-    GRANT EXECUTE ON FUNCTION firm_access.issue_initial(uuid) TO initial_operator;
+    GRANT EXECUTE ON FUNCTION firm_access.operator_queue(bytea), firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator;
     GRANT EXECUTE ON FUNCTION firm_access.observe_initial(uuid,text) TO initial_observer`);
   await db.query(`INSERT INTO firm_access.operators VALUES
     ('initial_operator'::regrole, 'initial_operator', $1, 'Synthetic Operator', 'operator@example.test')`, [actor]);
@@ -40,7 +41,8 @@ async function checkInitialInvitation(db: pg.Pool, login: Login) {
     mail.push(dispatch);
     return { attempt: dispatch.attempt, verdict: 'accepted' };
   };
-  const issue = (id: string, sender: Sender = send) => issueInitial(operator, observer, sender, id);
+  const panel = await operatorFixture(db, operator, observer, actor);
+  const issue = (id: string, sender: Sender = send) => panel.submit(id, sender);
   const { approval, partner } = await approve('Named+Admin@example.test');
   assert.equal(await issue(approval), null);
   assert.equal(await issue(randomUUID()), null);
@@ -52,7 +54,10 @@ async function checkInitialInvitation(db: pg.Pool, login: Login) {
   await db.query('UPDATE firm_access.initial_checks SET mfa_at=now() WHERE approval_id=$1', [approval]);
   await assert.rejects(operator.query('SELECT * FROM firm_access.provision($1)', [approval]), { code: '42501' });
   await assert.rejects(operator.query('SELECT * FROM protected_audit.initial_delivery'), { code: '42501' });
-  await assert.rejects(observer.query('SELECT * FROM firm_access.issue_initial($1)', [approval]), { code: '42501' });
+  await assert.rejects(observer.query('SELECT * FROM firm_access.operator_queue($1)', [panel.digest]), { code: '42501' });
+  await assert.rejects(operator.query('SELECT * FROM firm_access.operator_sessions'), { code: '42501' });
+  assert.equal((await operator.query("SELECT * FROM firm_access.panel_issue($1,$2,$2,'','')",
+    [panel.digest, approval])).rowCount, 0);
 
   await db.query('ALTER TABLE protected_audit.initial_delivery RENAME TO unavailable');
   assert.equal(await issue(approval), null);
@@ -117,7 +122,7 @@ async function checkInitialInvitation(db: pg.Pool, login: Login) {
   assert.equal(mail.length, 2);
   assert.ok((await db.query(`SELECT FROM firm_access.events WHERE actor_id=$1 AND outcome='failed'`, [actor])).rowCount);
   assert.ok((await db.query(`SELECT FROM firm_access.events WHERE actor_id=$1 AND outcome='denied'`, [actor])).rowCount);
-  return { operator, observer, approve, verify, send, mail };
+  return { operator, observer, approve, verify, send, mail, panel, issue };
 }
 
 export { checkInitialInvitation };
