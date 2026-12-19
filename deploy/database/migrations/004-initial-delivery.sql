@@ -190,3 +190,15 @@ REVOKE ALL ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) FROM P
 
 REVOKE ALL ON FUNCTION firm_access.operator_queue(bytea) FROM PUBLIC;
 RESET ROLE;
+
+-- The backend checks both the stable actor ID and verified work address
+-- against the individual database principal selected by the signed IAP subject.
+SET LOCAL ROLE principle_access_owner;
+CREATE FUNCTION firm_access.operator_binding(actor uuid, email text) RETURNS boolean
+LANGUAGE sql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM firm_access.operators o WHERE o.login_name=session_user
+    AND o.login_oid=(SELECT oid FROM pg_roles WHERE rolname=session_user)
+    AND o.actor_id=actor AND o.verified_email=email COLLATE "C")
+$$;
+REVOKE ALL ON FUNCTION firm_access.operator_binding(uuid,text) FROM PUBLIC;
+RESET ROLE;

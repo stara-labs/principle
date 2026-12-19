@@ -1,3 +1,5 @@
+import { generateKeyPair, SignJWT } from 'jose';
+import { principal } from '../../../apps/operator/server/service.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -9,7 +11,19 @@ import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: string) {
   const token = randomBytes(32).toString('base64url');
   const digest = sessionDigest(token)!;
-  const viewer = randomBytes(32).toString('base64url');
+  const keys = await generateKeyPair('ES256');
+  const subject = 'accounts.google.com:123456789012345';
+  const email = 'operator@example.test';
+  const audience = '/projects/819610010044/global/backendServices/123456';
+  const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
+    observerPassword: '', database: '', instance: '', project: '', delivery: '', origin: '' };
+  const sign = (sub: string, aud = audience, address = email) => new SignJWT({ email: address })
+    .setProtectedHeader({ alg: 'ES256' }).setSubject(sub).setIssuedAt().setExpirationTime('5m')
+    .setIssuer('https://cloud.google.com/iap').setAudience(aud).sign(keys.privateKey);
+  const assertion = await sign(subject);
+  const signed = { 'x-goog-iap-jwt-assertion': assertion };
+  const deniedIdentities = [await sign('accounts.google.com:987654321098765'), await sign(subject, 'other'),
+    await sign(subject, audience, 'other@example.test')];
   const withoutMfa = randomBytes(32).toString('base64url');
   const local = globalThis.fetch;
   const cookie = '__Host-operator=' + token;
@@ -18,8 +32,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   async function run<T>(send: Sender, action: (origin: string) => Promise<T>) {
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../apps/operator/web/dist/', import.meta.url)),
-      async resolve(key) { if (key.equals(sessionDigest(viewer)!)) return observer;
-        return key.equals(digest) || key.equals(sessionDigest(withoutMfa)!) ? operator : null; },
+      resolve: (_digest, jwt) => principal(config, new Map([[subject, operator]]), jwt, async () => keys.publicKey),
       observer, send, denied() {},
     };
     const server = createOperatorServer(host);
@@ -38,17 +51,17 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   const path = '/internal/api/onboarding';
   const submit = (id: string, send: Sender) => run(send, async origin => {
     const { rows } = await operator.query('SELECT approval FROM firm_access.operator_queue($1)', [digest]);
-    const queue = await (await local(origin + path, { headers: { cookie } })).json();
+    const queue = await (await local(origin + path, { headers: { cookie, ...signed } })).json();
     const item = queue[rows.findIndex(row => row.approval === id)];
     if (!item) return null;
-    const reply = await local(origin + path, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    const reply = await local(origin + path, { method: 'POST', headers: { cookie, ...signed, origin, 'content-type': 'application/json' },
       body: JSON.stringify({ key: item.key, email: item.email, confirm: item.replacement ? 'replace' : 'issue',
         reason: 'initial_administrator_onboarding' }) });
     if (reply.status !== 200) return null;
     const receipt = await reply.json();
     return { ...receipt, expiresAt: new Date(receipt.expiresAt) };
   });
-  return { run, submit, token, digest, viewer, withoutMfa };
+  return { run, submit, token, digest, signed, deniedIdentities, withoutMfa };
 }
 
 async function observeInitial(observer: Pool, observation: { attempt: string; verdict: string }) {
@@ -66,26 +79,33 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
     deliveries.push(offer);
     return deliveries.length === 1 ? null : { attempt: offer.attempt, verdict: 'accepted' };
   }, async origin => {
+    const { signed } = panel;
     const path = origin + '/internal/onboarding';
     const api = origin + '/internal/api/onboarding';
     const cookie = '__Host-operator=' + panel.token;
-    const list = async () => (await fetch(api, { headers: { cookie } })).json();
+    const list = async () => (await fetch(api, { headers: { cookie, ...signed } })).json();
     const assignment = async () => (await list()).find((item: { organization: string }) => item.organization === 'River CPA');
     const item = await assignment();
     const body = { key: item.key, email: item.email, confirm: 'issue', reason: 'initial_administrator_onboarding' };
     const post = (session: string, command = body, source = origin) => fetch(api, {
-      method: 'POST', headers: { cookie: session, origin: source, 'content-type': 'application/json' },
+      method: 'POST', headers: { ...signed, cookie: session, origin: source, 'content-type': 'application/json' },
       body: JSON.stringify(command),
     });
-    for (const denied of ['', '__Host-operator=' + panel.viewer, '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
+    for (const jwt of ['', ...panel.deniedIdentities]) {
+      const headers = { cookie, 'x-goog-iap-jwt-assertion': jwt };
+      assert.equal((await fetch(path, { headers })).status, 403);
+      assert.equal((await fetch(api, { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body) })).status, 403);
+    }
+    for (const denied of ['', '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
       '__Host-operator=' + randomBytes(32).toString('base64url')]) {
-      assert.equal((await fetch(path, { headers: { cookie: denied } })).status, 403);
+      assert.equal((await fetch(path, { headers: { ...signed, cookie: denied } })).status, 403);
       assert.equal((await post(denied)).status, 403);
     }
     assert.equal((await post(cookie, { ...body, email: 'Different@example.test' })).status, 403);
     assert.equal((await post(cookie, { ...body, reason: '' })).status, 403);
     assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403);
-    assert.equal((await fetch(origin + '/organization', { headers: { cookie } })).status, 404);
+    assert.equal((await fetch(origin + '/organization', { headers: { cookie, ...signed } })).status, 404);
     assert.equal(deliveries.length, 0);
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
@@ -98,7 +118,9 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         const start = Date.now();
         await page.clock.install({ time: new Date(start) });
         await page.clock.pauseAt(new Date(start + 1000));
+        await page.setExtraHTTPHeaders(signed);
         await page.goto(path);
+        await page.getByText('Staging · Synthetic delivery only').waitFor();
         const firm = page.locator('section').filter({ hasText: 'River CPA' });
         const confirm = async (name: string, email: string) => {
           const input = firm.getByLabel('Confirm exact work email');
@@ -132,12 +154,12 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         await status.filter({ hasText: 'Delivery unconfirmed' }).waitFor();
         assert.ok(await observeInitial(setup.observer, { attempt: deliveries[0].attempt, verdict: 'accepted' }));
         await page.clock.runFor(30000);
-        await status.filter({ hasText: 'Accepted for delivery' }).waitFor();
+        await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
         await page.route('**/internal/api/onboarding', (route: { abort(): Promise<void> }) => route.abort(), { times: 1 });
         await page.clock.runFor(30000);
         await status.filter({ hasText: 'Access or status unavailable' }).waitFor();
         await page.clock.runFor(30000);
-        await status.filter({ hasText: 'Accepted for delivery' }).waitFor();
+        await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
         await page.reload();
         await firm.getByText(/Support reference/).waitFor();
         assert.equal(deliveries.length, 1);
@@ -148,7 +170,7 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         await page.getByRole('button', { name: 'Check status' }).press('Enter');
         await firm.getByText('Corrected@example.test').waitFor();
         await confirm('Cancel and reissue invitation', 'Corrected@example.test');
-        await firm.getByText('Accepted for delivery').waitFor();
+        await firm.getByText('Accepted for test delivery').waitFor();
         assert.equal(deliveries.length, 2);
         assert.equal(deliveries[1].firm, old.firm);
         assert.equal(deliveries[1].address, 'Corrected@example.test');
@@ -161,7 +183,7 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         await db.query('UPDATE firm_access.operator_sessions SET expires_at=$1 WHERE digest=$2',
           [new Date(now + 35000), panel.digest]);
         await page.reload();
-        await firm.getByText('Accepted for delivery').waitFor();
+        await firm.getByText('Accepted for test delivery').waitFor();
         const held = Promise.withResolvers<void>();
         const received = Promise.withResolvers<void>();
         type Poll = { fetch(): Promise<unknown>; fulfill(options: { response: unknown }): Promise<void> };
@@ -182,7 +204,7 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
     }
     await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [panel.digest]);
     assert.equal((await post(cookie)).status, 403);
-    assert.equal((await fetch(api, { headers: { cookie } })).status, 403);
+    assert.equal((await fetch(api, { headers: { cookie, ...signed } })).status, 403);
   });
 }
 

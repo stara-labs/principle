@@ -105,8 +105,10 @@ jobs:
         run: |
           set -euo pipefail
           out="$(mktemp -d "$RUNNER_TEMP/operator.XXXXXX")"
-          docker build -f apps/operator/Dockerfile --output "type=local,dest=$out" .
+          docker build -f apps/operator/Dockerfile --target operator-artifacts --output "type=local,dest=$out" .
           node tests/ops/operator-artifact.mjs "$out"
+          docker build -f apps/operator/Dockerfile -t principle-operator:pr .
+          node tests/ops/operator-runtime.mjs principle-operator:pr
           echo "OPERATOR_WEB_ROOT=$out/web" >> "$GITHUB_ENV"
       - name: Start local stack
         id: local-stack

@@ -70,7 +70,7 @@ type Host = {
   origin: string;
   webRoot: string;
   // The internal identity host owns the per-principal pool mapping.
-  resolve(digest: Buffer): Promise<Pool | null>;
+  resolve(digest: Buffer, assertion?: string): Promise<Pool | null>;
   // Restricted diagnostics sink, never browser-controlled values.
   denied(): void;
   observer: Pool;
@@ -95,6 +95,7 @@ function createOperatorServer(host: Host) {
       if (site.origin !== host.origin || request.headers.host !== site.host ||
           !(site.protocol === 'https:' || (site.protocol === 'http:' && site.hostname === '127.0.0.1'))) return reply(403);
       const path = request.url ?? '';
+      if (path === '/health/ready' && request.method === 'GET') return reply(204);
       const get = request.method === 'GET';
       if (get && /^\/assets\/[\w.-]+$/.test(path)) {
         await serve(response, host.webRoot, path);
@@ -106,7 +107,8 @@ function createOperatorServer(host: Host) {
       const token = cookies?.length === 1 ? cookies[0].slice('__Host-operator='.length) : '';
       if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return reply(403);
       const digest = createHash('sha256').update(token).digest();
-      const operator = await host.resolve(digest);
+      const assertion = request.headers['x-goog-iap-jwt-assertion'];
+      const operator = await host.resolve(digest, typeof assertion === 'string' ? assertion : undefined);
       if (!operator) return reply(403);
       const { rows } = await operator.query('SELECT *, clock_timestamp() AS sampled FROM firm_access.operator_queue($1)', [digest]);
       if (page) {

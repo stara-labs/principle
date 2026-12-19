@@ -43,11 +43,11 @@ the [browser-enabled integration command](../../tests/integration/api/PRI-40.md#
 with disposable PostgreSQL, synthetic sessions and a mail sink.
 The customer and database images carry neither the operator UI nor its
 handler. The [isolated artifact build](../../apps/operator/Dockerfile)
-exports a browser bundle and a server factory. Only the shared style tokens
-and font license cross from the customer web tree. A dedicated internal
-identity host must provide authenticated connections, the trusted adapter
-and the internal origin, then bind the listener. There is no standalone
-provisioning executable or deployed operator service. The database tools
+builds a standalone non-root service and a separately inspectable web
+bundle. Only the shared style tokens and font license cross from the customer
+web tree. Follow the [deployment contract](operator-service.md) before
+enabling the listener. There is no provisioning executable or deployed
+operator service. The database tools
 retain schema installation only. The identity host, database owners and
 delivery adapter remain privileged trust boundaries. Restrict and monitor
 their access independently.

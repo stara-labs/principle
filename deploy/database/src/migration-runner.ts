@@ -10,7 +10,7 @@ const manifest = [
   ['001-synthetic-records', '321f767d7b05f89247cf4a4a8267abb64dc08e6c0cab7477fda8045d9e6aab55'],
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
-  ['004-initial-delivery', '00438d8c7a14c5ac15ed84f400f4b53bf12db0e09be53dfc463a00bbe0de786d'],
+  ['004-initial-delivery', 'e47cdaa994bfb706495a58f445f0d60d7655bf3bbfc878c8fc3e3cc2563f03e6'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -261,11 +261,11 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
     // The legacy primitive stays owner-only. No deployed role can submit
     // an approval outside the named, session-bound panel path.
     const panel = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='firm_access' AND p.proname IN ('provision','operator_queue','panel_issue')
+      WHERE n.nspname='firm_access' AND p.proname IN ('provision','operator_queue','panel_issue','operator_binding')
         AND p.proowner=n.nspowner AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
         AND (p.proname <> 'provision' OR NOT EXISTS (
           SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee<>p.proowner))`);
-    requireState(panel.rowCount === 3);
+    requireState(panel.rowCount === 4);
     const { rows: [check] } = await client.query(`
       SELECT count(*) = 4 AND bool_and(c.relowner = n.nspowner AND c.relkind = 'r'
         AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))

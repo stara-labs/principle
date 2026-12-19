@@ -10,7 +10,7 @@ for (const item of files) {
   if (item.isDirectory()) continue;
   assert.ok(item.isFile());
   const path = join(item.parentPath, item.name);
-  if (path === join(root, 'server/operator-panel.ts')) continue;
+  if (path === join(root, 'server/operator-panel.ts') || path === join(root, 'server/service.ts')) continue;
   if (path === join(root, 'web/Inter-OFL.txt') || path === join(root, 'web/index.html')) continue;
   assert.equal(item.parentPath, join(root, 'web/assets'));
   assert.match(item.name, /^[\w.-]+\.(js|css|woff2)$/);

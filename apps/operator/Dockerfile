@@ -15,3 +15,22 @@ FROM scratch AS operator-artifacts
 COPY --from=build /app/apps/operator/web/dist/ /web/
 COPY apps/web/public/Inter-OFL.txt /web/Inter-OFL.txt
 COPY apps/operator/server/operator-panel.ts /server/operator-panel.ts
+COPY apps/operator/server/service.ts /server/service.ts
+
+FROM node:24-alpine AS packages
+WORKDIR /operator
+COPY --from=build /app/package.json /app/package-lock.json ./
+COPY --from=build /app/apps/api/package.json apps/api/package.json
+COPY --from=build /app/apps/web/package.json apps/web/package.json
+COPY --from=build /app/deploy/database/package.json deploy/database/package.json
+RUN npm ci --ignore-scripts --workspace apps/api
+
+FROM node:24-alpine AS runtime
+WORKDIR /operator
+COPY --from=packages /operator/node_modules/ node_modules/
+RUN echo '{"type":"module","private":true}' > package.json
+COPY --from=operator-artifacts / /operator/
+ENV NODE_ENV=production
+USER node
+EXPOSE 8080
+ENTRYPOINT ["node", "server/service.ts"]

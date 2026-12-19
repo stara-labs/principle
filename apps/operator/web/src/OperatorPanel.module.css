@@ -31,3 +31,13 @@
   .panel .primary { border-color: ButtonText; }
   .panel :focus-visible { outline-color: Highlight; }
 }
+.environment {
+  position: sticky;
+  top: 0;
+  display: block;
+  padding: var(--principle-space-3);
+  background: var(--principle-color-surface-primary);
+  border: 1px solid currentColor;
+  z-index: 1;
+}
+.panel :is(input,button) { scroll-margin-block-start: 6rem; }

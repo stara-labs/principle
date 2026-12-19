@@ -9,7 +9,7 @@ type Case = {
 };
 const path = '/internal/api/onboarding';
 const statuses = {
-  accepted: 'Accepted for delivery',
+  accepted: 'Accepted for test delivery',
   unknown: 'Delivery unconfirmed. Check status before requesting a verified replacement.',
   failed: 'Delivery failed. Request a verified replacement through the existing onboarding contact.',
 };
@@ -107,6 +107,7 @@ function OperatorPanel() {
   }, []);
 
   return <main className={styles.panel}>
+    <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
     <p>Principle · Internal operations</p>
     <h1>First administrator invitations</h1>
     <p>Use only verified assignments. If details change, request a new approval through the existing onboarding contact.</p>

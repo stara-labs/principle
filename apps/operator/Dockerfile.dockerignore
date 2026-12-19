@@ -11,3 +11,4 @@
 !apps/operator/web/src/OperatorPanel.tsx
 !apps/operator/web/src/OperatorPanel.module.css
 !apps/operator/server/operator-panel.ts
+!apps/operator/server/service.ts
