@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Help } from './Organization';
 import { EntryFailure } from './EntryFailure';
 import styles from './EntryFailure.module.css';
 
@@ -14,7 +15,7 @@ function InitialActivation() {
   const [offer] = useState(() => window.location.hash.slice(1).split('/'));
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
-  const [state, setState] = useState<'ready' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain' | 'complete'>('ready');
+  const [state, setState] = useState<'ready' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
   const heading = useRef<HTMLHeadingElement>(null);
   const submitting = useRef(false);
   useLayoutEffect(() => {
@@ -44,7 +45,10 @@ function InitialActivation() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ firm: offer[0], invitation: offer[1], token }),
       });
-      if (confirming) return setState(result.status === 204 ? 'complete' : 'uncertain');
+      if (confirming) {
+        if (result.status === 204) return window.location.replace('/organization');
+        return setState('uncertain');
+      }
       if (result.status !== 200) return setState('invitation');
       const data = await result.json();
       if (typeof data?.name !== 'string' || !data.name) return setState('invitation');
@@ -73,19 +77,17 @@ function InitialActivation() {
       <h1 ref={heading} tabIndex={-1}>Join {name} as Organization Administrator?</h1>
       <p>This pilot uses synthetic data only. If this is not your firm, close this page and contact Principle.</p>
       <button type="button" onClick={activate}>Accept invitation</button>
+      <Help />
     </main>;
   }
   if (state === 'uncertain') {
     return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>We couldn’t confirm setup</h1>
       <p>Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p></main>;
   }
-  if (state === 'complete') {
-    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>Administrator setup complete</h1>
-      <p>Your session has started. This pilot uses synthetic data only.</p></main>;
-  }
   return <main className={styles.entry}>
     <h1 ref={heading} tabIndex={-1}>Set up administrator access</h1>
     <p>Use the invited work email. Set up your authenticator app or use your existing authenticator to continue.</p>
+    <Help />
     <button type="button" disabled={state === 'busy'} onClick={activate}>Verify work email</button>
     <p role="status">{state === 'busy' ? 'Verifying access…' : ''}</p>
   </main>;

@@ -78,9 +78,6 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
     await migrate(runner, 'onboarding');
     await migrate(runner);
     const onboarding = await checkInitialInvitation(db, login);
-    await checkInitialActivation(db, login, onboarding);
-    const {firm,token} = await activate(db);
-    const other = await activate(db);
     const mail: string[] = [];
     const deps = {origin:'', issuer, observer, async send(email:string, reference:string, action:string) {
       mail.push(email);
@@ -89,6 +86,10 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
       const accepted = await acceptStaffHandoff(sender,email,reference,action);
       return email === 'lost@example.test' ? 'unknown' as const : accepted;
     }};
+    await checkInitialActivation(db, login, onboarding, { ...deps });
+    assert.deepEqual(mail.splice(0), process.env.INVITE_BROWSER ? ['team@example.test', 'team@example.test'] : []);
+    const {firm,token} = await activate(db);
+    const other = await activate(db);
     const server = createApiServer(undefined,fileURLToPath(new URL('../../../apps/web/dist/',import.meta.url)),deps);
     server.listen(0,loopback);
     try {

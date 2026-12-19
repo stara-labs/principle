@@ -12,6 +12,7 @@ const manifest = [
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
   ['004-initial-delivery', '33db22464bf470d502dcf658fe99bb363133af974b56b3f0bf78cec8b0e626d4'],
   ['005-initial-confirmation', 'c0504c39bedb6df90a339684e2f886fdd096c50a25402e99f6a920d6785c2108'],
+  ['006-organization-entry', 'f560e6c2b66d2d2bfa9d423adba793edf7fe2bad13bf6eedf4de3a1348162d60'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -232,6 +233,10 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label'`);
   requireState(label.rowCount === (installed >= 5 ? 1 : 0));
+  const entryFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname,p.proname) IN (('firm_access','organization_entry'),('firm_access','end_session'),
+      ('protected_audit','record_entry'))`;
+  requireState((await client.query(entryFunctions)).rowCount === (installed >= 6 ? 3 : 0));
   const versions = Math.max(staff === 'onboarding' ? manifest.length : staff ? 3 : 2, installed);
   // Never record or validate 003 using a package missing the reviewed SQL.
   requireState(versions <= migrations.length);
@@ -261,6 +266,11 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   requireState(await inspect(client) === 'tracked');
   await checkHistory(client, versions);
   if (versions >= 3) await verifyInvitationAccess(client);
+  if (versions >= 6) {
+    const entry = await client.query(entryFunctions + ` AND p.proowner=n.nspowner
+      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(entry.rowCount === 3);
+  }
   if (versions >= 5) {
     const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label' AND p.proowner = n.nspowner

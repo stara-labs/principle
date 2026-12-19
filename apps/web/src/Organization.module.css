@@ -1,0 +1,38 @@
+.home {
+  composes: theme from './Theme.module.css';
+  margin: 8vh auto;
+  max-inline-size: 36rem;
+  padding: var(--principle-space-4);
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-supporting);
+  overflow-wrap: anywhere;
+}
+.home h1 { margin: 0; font: var(--principle-type-section-title); }
+.home p { margin: var(--principle-space-3) 0; }
+.home .role { margin-top: var(--principle-space-related-text); color: var(--principle-color-text-muted); }
+.primary, .secondary, .home summary {
+  display: block;
+  cursor: pointer;
+  font: var(--principle-type-control-label);
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-block-size: var(--principle-control-compact);
+  margin-block: var(--principle-space-3);
+}
+.home summary { display: list-item; }
+.primary {
+  color: var(--principle-color-text-inverse);
+  background: var(--principle-color-interaction);
+  border-radius: var(--principle-radius-control);
+  padding-inline: var(--principle-button-padding-inline);
+}
+.primary:hover { background: var(--principle-color-interaction-hover); }
+.secondary { text-decoration: underline; }
+.home :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .primary { border: 1px solid ButtonText; }
+  .home :focus-visible { outline-color: Highlight; }
+}
