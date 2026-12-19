@@ -191,7 +191,7 @@ SQL
   reject
   job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 5 ]]
+  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
   reject
   echo 'Verified tooling-only staff upgrade, digest, rerun and shared-job refusal.'
 fi

@@ -13,7 +13,7 @@ const outcomes = {
   failed: 'Sending failed. Resend before expiry or replace the invitation.',
 };
 
-function Invitations() {
+function Invitations({ expectedFirm, onDenied }: { expectedFirm?: string; onDenied?: () => void }) {
   const [list, setList] = useState<List>();
   const [message, setMessage] = useState('Loading invitations…');
   const [busy, setBusy] = useState(true);
@@ -55,9 +55,16 @@ function Invitations() {
     }
     try {
       const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      if (response.status === 403) uncertain = undefined;
+      if (response.status === 403) {
+        uncertain = undefined;
+        onDenied?.();
+      }
       if (!response.ok) throw new Error();
       const current: List = await response.json();
+      if (expectedFirm && current.firm !== expectedFirm) {
+        onDenied?.();
+        return;
+      }
       setList(current);
       if (affected && command?.operation !== 'cancel') {
         const offer = current.offers.find(item => item.reference === affected);
@@ -108,9 +115,10 @@ function Invitations() {
     </form>;
   }
 
-  return <main className={theme.theme + ' ' + styles.page}>
+  const Container = expectedFirm ? 'div' : 'main';
+  return <Container className={theme.theme + ' ' + styles.page}>
     <section>
-      <h1>Staff invitations</h1>
+      {expectedFirm ? <h2>Staff invitations</h2> : <h1>Staff invitations</h1>}
       <p>Invite a Firm Member using their individual work email. Check the exact spelling before sending.</p>
       <p role="status" aria-atomic="true">{busy ? 'Updating invitations…' : message}</p>
       {list && retry && <div>
@@ -155,7 +163,7 @@ function Invitations() {
         })}
       </fieldset>}
     </section>
-  </main>;
+  </Container>;
 }
 
 export { Invitations };

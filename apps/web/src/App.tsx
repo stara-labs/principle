@@ -1,3 +1,4 @@
+import { Organization } from './Organization';
 import { InitialActivation } from './InitialActivation';
 import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
@@ -35,6 +36,7 @@ export default function App() {
     document.title = `${previewName} | Principle synthetic preview`;
     return () => { document.title = previousTitle; };
   }, [path]);
+  if (path === '/organization') return <Organization />;
   if (path === '/activate') return <InitialActivation />;
   if (path === '/admin/invitations') return <Invitations />;
   if (path === '/preview/cpa') {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import SessionCountdown from '../../../../apps/web/private/SessionCountdown';
+import { SessionCountdown } from '../../../../apps/web/src/SessionCountdown';
 
 type Result = Awaited<ReturnType<React.ComponentProps<typeof SessionCountdown>['source']['read']>>;
 const calls: { kind: string; resolve: (value: Result) => void }[] = [];

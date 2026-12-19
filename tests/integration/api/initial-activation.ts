@@ -4,13 +4,21 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SignJWT } from 'jose';
 import type pg from 'pg';
+import { organization } from '../../../apps/api/src/organization.ts';
+import type { Invitations } from '../../../apps/api/src/invitations.ts';
 import { initialActivation } from '../../../apps/api/src/initial-activation.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 import { issueInitial, observeInitial, type Dispatch } from '../../../scripts/operator/initial-invitation.ts';
 import { certificate } from '../fixtures/identity/certificate.ts';
 import type { checkInitialInvitation, Login } from './initial-invitation.ts';
 
-async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<ReturnType<typeof checkInitialInvitation>>) {
+async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<ReturnType<typeof checkInitialInvitation>>, staff: Invitations) {
+  const home = await login('organization_reader');
+  await db.query(`
+    GRANT USAGE ON SCHEMA firm_access TO organization_reader;
+    GRANT EXECUTE ON FUNCTION firm_access.organization_entry(bytea), firm_access.end_session(bytea,uuid),
+      firm_access.session_time(bytea,uuid), firm_access.continue_session(bytea,uuid) TO organization_reader`);
+  await assert.rejects(home.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   const service = await login('initial_verifier');
   await db.query(`
     GRANT USAGE ON SCHEMA firm_access TO initial_verifier;
@@ -48,19 +56,20 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
   let duringRead: (() => Promise<void>) | undefined;
   let disabled = false;
   let origin = '';
-  const server = createApiServer(undefined, fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), undefined,
+  const server = createApiServer(undefined, fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), staff,
     (request, response) => initialActivation(origin, service, async key => {
       await duringRead?.();
       return {
       ...key, email, disabled, emailVerified: true, validAfterSeconds: now - 60,
       };
-    }, event => events.push(event))(request, response));
+    }, event => events.push(event))(request, response),
+    (request, response) => organization(origin, home, event => events.push(event))(request, response));
   server.listen(0, loopback);
   try {
     await once(server, 'listening');
     const address = server.address();
     assert.ok(address && typeof address === 'object');
-    origin = 'http://' + loopback + ':' + address.port;
+    origin = staff.origin = 'http://' + loopback + ':' + address.port;
     const post = (offer: Dispatch, token: string, path = 'activation') => local(origin + '/api/initial/' + path, {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ token, invitation: offer.invitation, firm: offer.firm }),
@@ -111,12 +120,33 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
     }
     await denied(north, valid);
 
+    const handle = race.find(reply => reply.status === 204)!.headers.get('set-cookie')!.split(';')[0];
+    const access = (action: string, member = '', cookie = handle, source = origin) =>
+      local(origin + '/api/organization/' + action, {
+        method: 'POST', headers: { origin: source, cookie, 'content-type': 'application/json', 'x-principle-member': member },
+      });
+    assert.equal((await access('entry', '', '')).status, 403);
+    assert.equal((await access('entry', '', handle, 'https://other.example.test')).status, 403);
+    await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_entry');
+    assert.equal((await access('entry')).status, 503);
+    await db.query('ALTER TABLE protected_audit.unavailable_entry RENAME TO events');
+    const entry = await access('entry');
+    assert.equal(entry.status, 200);
+    assert.equal(entry.headers.get('cache-control'), 'private, no-store');
+    const { member, ...view } = await entry.json();
+    assert.deepEqual(view, { name: 'North Example', firm: north.firm, role: 'administrator' });
+    assert.equal((await access('logout', south.firm)).status, 403);
+    assert.equal((await access('time', member)).status, 200);
+    assert.equal((await db.query(`SELECT FROM protected_audit.events
+      WHERE organization_id=$1 AND actor_id=$2 AND outcome='entered'`, [north.firm, member])).rowCount, 1);
+
     const proof = await sign('south');
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
       const browser = await chromium.launch();
       try {
-        const page = await browser.newPage({ viewport: { width: 320, height: 720 } });
+        const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+        const page = await context.newPage();
         page.setDefaultTimeout(10000);
         await page.addInitScript((token: string) => {
           let first = true;
@@ -138,12 +168,46 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
         await page.getByRole('heading', { name: 'Join South Example as Organization Administrator?' }).waitFor();
         assert.equal((await page.context().cookies()).length, 0);
         await button('Accept invitation').press('Enter');
-        await page.getByText('Administrator setup complete').waitFor();
+        await page.locator('h1:focus').filter({ hasText: 'South Example' }).waitFor();
+        assert.ok(page.url() === origin + '/organization');
+        await page.getByText('Organization Administrator', { exact: true }).waitFor();
+        await page.getByText(/Use synthetic data only/).waitFor();
+        assert.equal(await page.getByText('North Example').count(), 0);
         const cookies = await page.context().cookies();
         assert.equal(cookies.length, 1);
         const cookie = cookies[0];
         assert.ok(cookie.name === '__Host-principle' && cookie.httpOnly && cookie.secure &&
           cookie.sameSite === 'Strict' && cookie.path === '/');
+        await page.locator('summary').press('Enter');
+        await page.getByText(/Lost access/).waitFor();
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.emulateMedia({ forcedColors: 'active' });
+        await button('Invite a Firm Member').press('Enter');
+        await page.getByLabel('Work email', { exact: true }).fill('team@example.test');
+        await button('Send invitation').press('Enter');
+        await page.getByText('team@example.test', { exact: true }).waitFor();
+        assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations
+          WHERE organization_id=$1 AND work_email='team@example.test'`, [south.firm])).rowCount, 1);
+        await button('Back to organization').press('Enter');
+        const away = await context.newPage();
+        await away.goto(origin + '/organization');
+        await away.getByText('South Example').waitFor();
+        await away.goto(origin + '/activate');
+        const second = await context.newPage();
+        await second.goto(origin + '/organization');
+        await second.getByText('South Example').waitFor();
+        await button('Sign out').press('Enter');
+        await page.getByText('You signed out').waitFor();
+        await second.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+        assert.equal((await page.context().cookies()).length, 0);
+        assert.equal((await access('entry', '', cookie.name + '=' + cookie.value)).status, 403);
+        await away.goBack();
+        await away.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+        assert.equal(await away.getByText('South Example').count(), 0);
+        await page.reload();
+        await page.getByText('We couldn’t verify access').waitFor();
+        assert.equal(await page.getByText('South Example').count(), 0);
       } finally {
         await browser.close();
       }
@@ -158,6 +222,15 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
         AND s.idle_until-s.started_at=interval '1 hour' AND s.hard_until-s.started_at=interval '8 hours'
         AND s.organization_id IN ($1,$2)`, [north.firm, south.firm]);
     assert.equal(rows.rowCount, 2);
+    await db.query("UPDATE firm_access.sessions SET idle_until=now()+interval '2 minutes' WHERE membership_id=$1", [member]);
+    const continued = await access('continue', member);
+    assert.equal(continued.status, 200);
+    assert.ok((await continued.json()).remainingMs > 3_500_000);
+    await db.query('UPDATE firm_access.memberships SET active=false WHERE id=$1', [member]);
+    await db.query('UPDATE firm_access.memberships SET active=true WHERE id=$1', [member]);
+    assert.equal((await access('entry')).status, 403);
+    assert.equal((await access('continue', member)).status, 503);
+    assert.equal((await access('logout', member)).status, 204);
   } finally {
     keys.mock.restore();
     server.close();

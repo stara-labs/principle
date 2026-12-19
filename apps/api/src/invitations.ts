@@ -100,5 +100,5 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
   }
 }
 
-export { invitations };
+export { credential, invitations };
 export type { Invitations };
