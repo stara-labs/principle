@@ -1,3 +1,4 @@
+import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -142,12 +143,15 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     assert.equal(entry.status, 200, 'organization / authorized entry before member lookup');
     await t.test('organization / private response', () => assert.equal(entry.headers.get('cache-control'), 'private, no-store'));
     const { member, ...view } = await entry.json();
+    const binding = await db.query(`SELECT FROM firm_access.sessions
+      WHERE organization_id=$1 AND membership_id::text=$2 AND token_hash=$3`,
+      [north.firm, member, sessionDigest(handle.split('=')[1])]);
+    assert.equal(binding.rowCount, 1, 'organization / member belongs to the activated firm and session');
     await t.test('organization / exact firm and role', () => assert.deepEqual(view, { name: 'North Example', firm: north.firm, role: 'administrator' }));
     await t.test('organization / foreign logout denied', async () => assert.equal((await access('logout', south.firm)).status, 403));
     await t.test('organization / own clock available', async () => assert.equal((await access('time', member)).status, 200));
     await t.test('organization / one protected entry', async () => assert.equal((await db.query(`SELECT FROM protected_audit.events
       WHERE organization_id=$1 AND actor_id=$2 AND outcome='entered'`, [north.firm, member])).rowCount, 1));
-
 
     const proof = await sign('south');
     let southCookie = '';
