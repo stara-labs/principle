@@ -3,7 +3,7 @@ import '@fontsource-variable/inter';
 import styles from './SessionCountdown.module.css';
 
 type Snapshot = Awaited<ReturnType<typeof import('../../api/src/request-guard').sessionTime>>;
-type Source = Readonly<{ read(): Promise<Snapshot>; continueSession(): Promise<Snapshot> }>;
+type Source = Readonly<{ unavailable?(): void; read(): Promise<Snapshot>; continueSession(): Promise<Snapshot> }>;
 const warningMs = 5 * 60_000;
 const messages = {
   quiet: '',
@@ -27,7 +27,7 @@ function keepPosition(button: HTMLButtonElement | null) {
 
 // One stable source per session. Unmount on invalidation or session change.
 // Only the server can renew or authorize.
-export default function SessionCountdown({ source }: { source: Source }) {
+function SessionCountdown({ source }: { source: Source }) {
   const [view, setView] = useState<View>({ state: 'quiet' });
   const resume = useRef<() => void>(() => {});
 
@@ -78,6 +78,7 @@ export default function SessionCountdown({ source }: { source: Source }) {
         snapshot = null;
         setView({ state: write ? 'checking' : 'unavailable' });
         if (write) void request(false);
+        else source.unavailable?.();
         return;
       }
       // Count transport time against the display, never add it to server time.
@@ -122,3 +123,5 @@ export default function SessionCountdown({ source }: { source: Source }) {
     </div>
   );
 }
+
+export { SessionCountdown };

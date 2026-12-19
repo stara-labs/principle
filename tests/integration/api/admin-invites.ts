@@ -81,9 +81,6 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     await migrate(runner, 'onboarding');
     await migrate(runner);
     const onboarding = await checkInitialInvitation(t, db, login);
-    await checkInitialActivation(t, db, login, onboarding);
-    const {firm,token} = await activate(db);
-    const other = await activate(db);
     const mail: string[] = [];
     const deps = {origin:'', issuer, observer, async send(email:string, reference:string, action:string) {
       mail.push(email);
@@ -92,6 +89,10 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       const accepted = await acceptStaffHandoff(sender,email,reference,action);
       return email === 'lost@example.test' ? 'unknown' as const : accepted;
     }};
+    await checkInitialActivation(t, db, login, onboarding, { ...deps });
+    assert.equal(isDeepStrictEqual(mail.splice(0), process.env.INVITE_BROWSER ? ['team@example.test', 'team@example.test'] : []), true, "landing / exact issue and resend deliveries");
+    const {firm,token} = await activate(db);
+    const other = await activate(db);
     await checkPanel(t, db, onboarding);
     const server = createApiServer(undefined,fileURLToPath(new URL('../../../apps/web/dist/',import.meta.url)),deps);
     server.listen(0,loopback);

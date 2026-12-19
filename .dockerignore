@@ -60,4 +60,10 @@
 
 apps/api/src/identity.ts
 apps/api/src/initial-activation.ts
+!deploy/database/migrations/006-organization-entry.sql
+!apps/web/src/Organization.tsx
+!apps/web/src/Organization.module.css
+!apps/web/src/SessionCountdown.tsx
+!apps/web/src/SessionCountdown.module.css
+apps/api/src/organization.ts
 apps/operator/
