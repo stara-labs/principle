@@ -93,7 +93,7 @@ test('stalled metadata times out and a late successful result is closed', async 
 
 test('cold preflight retries transient networking, but not password or certificate errors', async (t) => {
   const release = t.mock.fn();
-  const connect = t.mock.method(pg.Pool.prototype, 'connect', async () => {
+  const connect = t.mock.method(pg.Pool.prototype, 'connect', async (): Promise<{ release: typeof release }> => {
     throw Object.assign(new Error('raw network error'), { code: 'ENETUNREACH' });
   });
   connect.mock.mockImplementationOnce(async () => ({ release }), 1);

@@ -69,6 +69,9 @@ Every change to `main` goes through a PR. The
 draft may have no run until retargeted. Repeat review and verification on the
 integrated head. Never push directly to `main` or bypass missing, pending or failed checks.
 
+See the [control evidence matrix](testing.md#control-evidence) for pre-pilot gates
+and sign-off responsibilities.
+
 **Human decision**
 
 Present the reviewed SHA, evidence and residual risk. Wait for

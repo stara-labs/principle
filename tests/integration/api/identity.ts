@@ -79,11 +79,13 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     assert.deepEqual(await verify(valid), expected);
     const observe = (read: AccountReader) => verifyFirstAdmin(reader, a.organization_id, a.id, valid, read);
     for (const changes of [
-      { disabled: true }, { disabled: undefined }, { validAfterSeconds: now - 5 },
+      { disabled: true }, { validAfterSeconds: now - 5 },
       { validAfterSeconds: claims.auth_time }, { validAfterSeconds: NaN }, { validAfterSeconds: -1 },
       { tenant: 'tenant-b' }, { project: 'other-project' }, { subject: 'another-subject' },
       { email: 'changed@work.example' }, { emailVerified: false },
     ]) assert.equal(await observe(async () => ({ ...account, ...changes })), null);
+    // @ts-expect-error The reader contract requires a boolean. Reject a malformed runtime reply too.
+    assert.equal(await observe(async () => ({ ...account, disabled: undefined })), null);
     assert.equal(await observe(async () => null), null);
     assert.equal(await observe(async () => { throw new Error('unavailable'); }), null);
     let aborted = false;

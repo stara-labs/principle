@@ -25,35 +25,70 @@ observations. A fixture-only result cannot establish live behavior.
 
 ## Control evidence
 
-This snapshot covers the repository's scripts, tests and [PR checks](../../.github/workflows/pr-checks.yml).
-Work performed elsewhere is unknown. The last column describes **proposed evidence**
-for a specific revision and environment. Tool choice, cadence, owners and new minimum
-thresholds remain open. This guide adds no gates or authorization for live testing.
+Engineering produces evidence and links it to the exact revision in Linear.
+Independent QA checks results and Security verifies security evidence. John retains
+technical release sign-off. Product acceptance remains separate and unchanged.
+Keep sensitive findings restricted and link only a sanitized disposition publicly.
 
-| Control | What we can verify here | What a reviewer could repeat or inspect |
+| Control | Current status | Evidence to review |
 | --- | --- | --- |
-| Linting | CI checks infrastructure formatting. No JavaScript or TypeScript lint step is configured. | Versioned rules, file scope, exclusions, invocation and diagnostics. Show that a known violation fails and the correction passes. |
-| Type checking | CI builds the web app and runs tests. There is no standalone TypeScript check. | Compiler version, configuration, included workspaces and results for a known type error and its fix. |
-| Performance | [PostgreSQL tests](../../tests/integration/api/postgres.test.ts) time blocked requests and outages. Browser smoke verifies behavior. Neither establishes a typical journey's latency baseline. | Repeat a defined journey with fixed data and resources. Compare median and tail latency across runs against a recorded baseline and agreed budget. |
-| Pressure and load | A four-connection pool test checks queueing. Sustained capacity and recovery under load remain unverified. | Record request mix, concurrency, ramp, duration and recovery period with throughput, latency percentiles, errors and resource saturation. |
-| Penetration testing | [Role isolation](../../tests/ops/staging-db-roles.test.sh) and [authorization tests](../../tests/integration/api/request-guard.ts) check specific permissions. Independent assessment status is unknown. | Authorized scope, assessor independence, examined build, dated findings, remediation and retest disposition. Keep sensitive details restricted and share only sanitized status. |
-| Code coverage and minimums | Test counts are available. No measured coverage report or minimum is configured in PR checks. | Versioned file scope and exclusions, line and branch totals including untested files, uncovered paths and a comparison with approved minimums once set. Demonstrate failure below each enforced minimum. |
-| Mutation testing | No mutation run or score appears in PR checks. Test sensitivity to changed logic is unmeasured here. | Repeat a fixed set of mutations against a passing suite. Report detected, surviving and uncovered mutations, justify exclusions and rerun after strengthening tests. |
+| Lint and types | Required on every PR through `npm run check` | Successful lint and standalone type checks. When changing these gates, verify that a known violation and type error each fail. |
+| Code coverage | Report lines and branches for each suite on PRs. No percentage minimum yet. | [Suite totals](#coverage-reports), scope and gaps. Set minimums after baseline evidence. |
+| Performance | Pre-pilot release gate. [Database deadline tests](../../tests/integration/api/postgres.test.ts) and browser smoke cover limited behavior. Journey budgets remain open. | Agreed budgets and repeated measurements of median and tail latency on fixed journeys, data and resources. |
+| Pressure and load | Pre-pilot release gate. A four-connection queue test leaves sustained capacity unverified. | Repeatable workload, concurrency, ramp, duration, throughput, latency, errors, saturation and recovery against agreed limits. |
+| Penetration testing | Independent authorized assessment required before pilot. [Role isolation](../../tests/ops/staging-db-roles.test.sh) and [authorization tests](../../tests/integration/api/request-guard.ts) alone cannot qualify a release. | Restricted scope approval, independent assessor, build, date, findings, remediation and retest disposition. |
+| Mutation testing | Start with non-blocking reports for authentication, invitations and sessions. No runner configured here. | Fixed mutation set, passing baseline, detected, surviving and uncovered mutations, justified exclusions and retest results. |
+
+The pre-pilot gates require evidence beyond this repository's PR workflow. External
+results are unknown until verified. This guide authorizes no live testing. Choose
+remaining tools, cadence and numerical thresholds after baseline review.
 
 ## Repository checks
 
-Run affected checks from the repository root with Node 24. Use a local Docker
-daemon for integration and release tests. Match the
-[CI commands](../../.github/workflows/pr-checks.yml) locally. The
-[bootstrap fixture](../../tests/bootstrap/README.md) checks the merge gate only.
+From the repository root with Node 24, install once after checkout or a lockfile
+change. Then run the same fast check used by [PR CI](../../.github/workflows/pr-checks.yml).
 
 ```sh
 npm ci --ignore-scripts
-env -u API_HOST npm test
-npm run build --workspace apps/web
-npm test --workspace apps/web
-npm run test:integration
+npm run check
 ```
+
+[ESLint](../../eslint.config.mjs) applies recommended JavaScript and typescript-eslint
+rules with zero warnings allowed. The generated web build is excluded.
+[Strict TypeScript](../../tsconfig.json) runs separately via `tsc --noEmit` across
+the applications, deployment code, scripts and tests. Infrastructure keeps its
+existing OpenTofu formatting checks. The [bootstrap fixture](../../tests/bootstrap/README.md)
+checks the merge gate only.
+
+### Coverage reports
+
+Run the affected suites with the same wrappers as CI. Each prints its own line
+and branch counts, denominators and percentages in the console and GitHub job
+summary. Collection and tests must succeed. There is no combined score or percentage gate.
+
+```sh
+node --test tests/ops/coverage.test.mjs
+npm run build --workspace apps/web
+npm run coverage -- web
+env -u API_HOST npm run coverage -- unit
+npm run coverage -- integration
+npm run coverage -- smoke
+```
+
+| Suite | Measured source | Existing runner |
+| --- | --- | --- |
+| Web | TS and TSX under `apps/web`, including private components | Vitest with V8 via `npm test --workspace apps/web` |
+| API unit | TS under `apps/api` and `deploy/database/src` | Node with c8 via `env -u API_HOST npm test` |
+| PostgreSQL integration | Same server source, measured independently | Node with c8 via `npm run test:integration` |
+| Staging verifier | MJS under `deploy/staging-smoke` | Node with c8 over the two [offline tests](#release-checks) |
+
+The [collector](../../scripts/ci/coverage.mjs) includes unexecuted source files.
+V8 branch totals can vary with loaded code. Child processes with isolated environments
+may contribute no measurements. Tests, fixtures, generated output, declarations
+and dependencies are outside the application scope. SQL, styles, infrastructure
+and shell scripts need separate checks. The marker and browser acceptance runs
+are outside these suites. Raw reports are temporary. Only fixed labels and numeric
+totals reach the summary.
 
 The API tests use ephemeral loopback ports. The startup test runs
 the Node entry point directly so the test owns the server process. To verify the npm

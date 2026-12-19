@@ -157,6 +157,14 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
   const name = `principle-api-test-${randomUUID()}`;
   const endpoint = `${loopback}:${await selectFixturePort()}`;
   const password = randomUUID();
+  async function removeFixture() {
+    try {
+      await docker('rm', '--force', '--volumes', name);
+    } catch (error) {
+      const { stderr } = error as { stderr?: string };
+      if (stderr?.trim() !== `Error response from daemon: No such container: ${name}`) throw error;
+    }
+  }
   try {
     await dockerCommand([
       ...dockerOptions, 'create', '--name', name, '--publish', `${endpoint}:5432`,
@@ -194,7 +202,8 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
             return {
               stream() {
                 const socket = new Socket();
-                socket.connect = () => Socket.prototype.connect.call(socket, {
+                const connect = socket.connect.bind(socket);
+                socket.connect = () => connect({
                   host: loopback, port: Number(endpoint.split(':')[1]),
                 });
                 return socket;
@@ -438,11 +447,6 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       await pool.end();
     }
   } finally {
-    try {
-      await docker('rm', '--force', '--volumes', name);
-    } catch (error) {
-      const { stderr } = error as { stderr?: string };
-      if (stderr?.trim() !== `Error response from daemon: No such container: ${name}`) throw error;
-    }
+    await removeFixture();
   }
 });

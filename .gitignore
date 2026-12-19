@@ -11,3 +11,6 @@ node_modules/
 
 # Local harness project configuration
 /stara.json
+
+# Local web build
+/apps/web/dist/

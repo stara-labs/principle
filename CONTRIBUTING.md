@@ -13,7 +13,8 @@ and how to prove it before changing files. Use this guide for both human and age
 
 ## Tests
 
-Choose checks from the [impact and evidence guide](docs/engineering/testing.md).
+Run [`npm run check`](docs/engineering/testing.md#repository-checks) and choose affected
+[coverage suites](docs/engineering/testing.md#coverage-reports).
 The [PR workflow](.github/workflows/pr-checks.yml) defines what GitHub runs.
 Use synthetic data in tests and staging. Keep secrets, real tax data, private partner
 materials and restricted reference content out of the repository, logs and evidence.

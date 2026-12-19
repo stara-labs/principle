@@ -47,9 +47,9 @@ and the relevant standards and rendered examples. Record the reference revision,
 local observations and unresolved discrepancies. Keep Principle domain and permission
 decisions with Principle. Reviewers check design conformance and accessibility.
 
-## Proposed TypeScript convention
+## TypeScript exports
 
-**For review by John.** For new or touched TypeScript modules, group explicit named
+For new or materially touched TypeScript modules, group explicit named
 value and type exports at the bottom so readers can see the public surface together.
 
 ```ts
@@ -63,10 +63,10 @@ export { displayLabel };
 export type { Label };
 ```
 
-This is a proposal. It requires no source rewrite or changes to existing import
-contracts. Tool selection is deferred. The current [PR workflow](../../.github/workflows/pr-checks.yml)
-has no dedicated JavaScript or TypeScript lint or formatting check and no standalone
-TypeScript type check. It does run `tofu fmt -check` for infrastructure.
+Review this convention manually. Preserve required framework defaults and existing
+external contracts. Avoid rewrites solely to move exports. No custom lint rule or
+formatter enforces this layout.
 
+Run [the same lint and type checks as CI](testing.md#repository-checks).
 Record changes to established conventions in [decisions](../decisions/) and update
 the relevant guide in the same PR.

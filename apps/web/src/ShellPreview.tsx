@@ -157,7 +157,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       data-single-region={singleRegion || undefined}
       style={canResize ? { '--context-width': `${actualWidth}px` } as CSSProperties : undefined}
       onFocusCapture={(event) => {
-        focusedRegion.current = event.target === navToggle.current ? 'navigation-toggle'
+        focusedRegion.current = navToggle.current?.isSameNode(event.target) ? 'navigation-toggle'
           : event.target.closest('aside') ? 'context'
           : event.target.closest('main') ? 'workspace'
           : event.target.closest('nav') ? 'navigation' : undefined;
