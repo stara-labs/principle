@@ -22,6 +22,12 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     await db.query('GRANT EXECUTE ON FUNCTION firm_access.' + fn + ' TO initial_operator');
   }
   await assert.rejects(verifyPrincipal(operator, actor, 'other@example.test'));
+  await db.query('GRANT SELECT(actor_id) ON firm_access.operator_sessions TO initial_operator');
+  try {
+    await assert.rejects(verifyPrincipal(operator, actor, email), /configuration unavailable/, 'startup rejects direct operator session access');
+  } finally {
+    await db.query('REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM initial_operator');
+  }
   const audience = '/projects/819610010044/global/backendServices/123456';
   const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
     observerPassword: '', database: '', instance: '', project: '', delivery: '', origin: '' };
