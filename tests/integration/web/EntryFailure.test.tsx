@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import EntryFailure from '../../../apps/web/private/EntryFailure';
+import { EntryFailure } from '../../../apps/web/src/EntryFailure';
 
 afterEach(() => {
   vi.unstubAllGlobals();
