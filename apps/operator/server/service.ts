@@ -75,6 +75,17 @@ async function principal(config: Settings, principals: Map<string, pg.Pool>, ass
   return check?.rows[0]?.valid === true && db ? db : null;
 }
 
+async function verifyPrincipal(db: pg.Pool, actor: string, email: string) {
+  const check = await db.query(`SELECT firm_access.operator_binding($1,$2)
+    AND has_function_privilege('firm_access.operator_queue(bytea)','execute')
+    AND has_function_privilege('firm_access.panel_issue(bytea,uuid,uuid,text,text)','execute')
+    AND NOT has_function_privilege('firm_access.provision(uuid)','execute')
+    AND NOT has_function_privilege('firm_access.observe_initial(uuid,text)','execute')
+    AND NOT has_table_privilege('firm_access.operator_sessions','SELECT,INSERT,UPDATE,DELETE') AS valid`,
+    [actor, email]);
+  requireValid(check.rows[0]?.valid === true);
+}
+
 async function start() {
   requireValid(process.argv.length === 2);
   const port = Number(process.env.PORT ?? '8080');
@@ -92,8 +103,7 @@ async function start() {
   const principals = new Map<string, pg.Pool>();
   for (const binding of config.operators) {
     const db = pool(binding.user, binding.password);
-    const check = await db.query('SELECT firm_access.operator_binding($1,$2) AS valid', [binding.actor, binding.email]);
-    requireValid(check.rows[0]?.valid === true);
+    await verifyPrincipal(db, binding.actor, binding.email);
     principals.set(binding.subject, db);
   }
   const ready = await observer.query(`SELECT
@@ -114,4 +124,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   start().catch(() => { console.error('operator.startup.unavailable'); process.exit(1); });
 }
 
-export { principal, settings, syntheticSink };
+export { principal, settings, syntheticSink, verifyPrincipal };

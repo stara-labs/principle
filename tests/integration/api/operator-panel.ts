@@ -1,5 +1,5 @@
 import { generateKeyPair, SignJWT } from 'jose';
-import { principal } from '../../../apps/operator/server/service.ts';
+import { principal, verifyPrincipal } from '../../../apps/operator/server/service.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -14,6 +14,13 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   const keys = await generateKeyPair('ES256');
   const subject = 'accounts.google.com:123456789012345';
   const email = 'operator@example.test';
+  await verifyPrincipal(operator, actor, email);
+  for (const fn of ['operator_queue(bytea)', 'panel_issue(bytea,uuid,uuid,text,text)']) {
+    await db.query('REVOKE EXECUTE ON FUNCTION firm_access.' + fn + ' FROM initial_operator');
+    await assert.rejects(verifyPrincipal(operator, actor, email));
+    await db.query('GRANT EXECUTE ON FUNCTION firm_access.' + fn + ' TO initial_operator');
+  }
+  await assert.rejects(verifyPrincipal(operator, actor, 'other@example.test'));
   const audience = '/projects/819610010044/global/backendServices/123456';
   const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
     observerPassword: '', database: '', instance: '', project: '', delivery: '', origin: '' };

@@ -28,7 +28,7 @@ Manager version at `/var/run/operator/config.json`. Its JSON fields are:
 | project, instance, database | `principle-staging-202611`, `principle-staging-202611:us-central1:principle-staging-app`, `principle_staging` |
 | audience | `/projects/819610010044/global/backendServices/` followed by the numeric ID of the dedicated admin backend |
 | delivery | `synthetic-sink`. Only exact approved addresses ending in `@example.test` may reach the restricted database test sink. No outbound mail. |
-| operators | One or two individual entries with subject (Google IAP `accounts.google.com:` ID), email (verified work account), actor (stable UUID), user (backend role `principle_staging_operator_primary` or `principle_staging_operator_backup`) and password |
+| operators | One or two individual entries with subject (Google IAP `accounts.google.com:` ID), email (verified `@stara.co` work account), actor (stable UUID), user (backend role `principle_staging_operator_primary` or `principle_staging_operator_backup`) and password |
 | observerPassword | Separate credential for `principle_staging_operator_observer`. Use unique generated passwords of 24–256 printable non-space ASCII characters. |
 
 Verify the signed IAP JWT on each protected request against Google's ES256
