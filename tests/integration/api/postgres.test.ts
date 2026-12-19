@@ -1,3 +1,4 @@
+import { checkAdminInvites } from './admin-invites.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -186,9 +187,14 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       assert.match(expectedSystemId, /^\d+$/);
       const { rows: [identity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
       assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
+      await checkAdminInvites(pool, connectionString);
       await checkProvisioning(pool, connectionString);
       await checkFirmAccess(pool, connectionString);
       await checkRetention(pool);
+      // The legacy tests install untracked definitions in this same disposable
+      // database. Move them aside before testing a clean deployment ledger.
+      await pool.query('ALTER SCHEMA firm_access RENAME TO fixture_access');
+      await pool.query('ALTER SCHEMA protected_audit RENAME TO fixture_audit');
       await pool.query('DROP TABLE public.fixture_records');
 
       // Exercise the private-mode login against real PostgreSQL with an empty

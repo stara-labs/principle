@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
-import { continueSession, sessionTime, withFirmAccess } from '../../../apps/api/private/request-guard.ts';
+import { continueSession, sessionTime, withFirmAccess } from '../../../apps/api/src/request-guard.ts';
 
 const hour = 3_600_000;
 

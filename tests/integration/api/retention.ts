@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 export async function checkRetention(db: pg.Pool) {
-  const migration = await readFile(new URL('../../../apps/api/private/retention.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/retention.sql', import.meta.url), 'utf8');
   const [firm, other, actor, releaseActor, first, second, core, detail, old, young, exact, foreign] =
     Array.from({ length: 12 }, () => randomUUID());
   const client = await db.connect();

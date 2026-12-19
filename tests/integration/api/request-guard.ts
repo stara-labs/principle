@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { checkStaffIssue } from './staff-issue.ts';
 import { checkSessionTime } from './session-time.ts';
-import { withFirmAccess } from '../../../apps/api/private/request-guard.ts';
+import { withFirmAccess } from '../../../apps/api/src/request-guard.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
@@ -15,7 +15,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
   const url = new URL(connection);
   url.username = 'request_reader';
   url.password = randomUUID();
-  const migration = await readFile(new URL('../../../apps/api/private/request-guard.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/request-guard.sql', import.meta.url), 'utf8');
   await db.query(`
     SET ROLE access_owner;
     ${migration}

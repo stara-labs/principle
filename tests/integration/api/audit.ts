@@ -5,7 +5,7 @@ import pg from 'pg';
 
 // Runs after the private firm-access migration in the disposable cluster.
 export async function checkAudit(db: pg.Pool, connectionString: string) {
-  const migration = await readFile(new URL('../../../apps/api/private/audit.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/audit.sql', import.meta.url), 'utf8');
   const login = (name: string) => {
     const url = new URL(connectionString);
     url.username = name;

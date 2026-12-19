@@ -98,7 +98,9 @@ jobs:
           docker build --target database-tools -t "$PRI20_APP_IMAGE-tools" .
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/migration-runner.test.sh
       - name: Verify application packages and offline staging smoke command
-        run: node tests/ops/app-boundary.mjs principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
+        env:
+          PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
+        run: node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$PRI20_APP_IMAGE-tools"
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10
@@ -118,6 +120,7 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
           ./node_modules/.bin/playwright install --with-deps chromium
           cd "$GITHUB_WORKSPACE"
+          INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" npm run test:integration
           PRI20_APP_IMAGE="principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}" node --test "$smoke_dir/local-stack.test.mjs"
           node --test "$smoke_dir/local-stack.test.mjs"
       - name: Capture local stack diagnostics

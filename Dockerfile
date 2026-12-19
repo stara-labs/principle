@@ -7,10 +7,26 @@ COPY deploy/database/package.json deploy/database/package.json
 
 FROM workspace AS database-files
 COPY apps/api/src/database-connection.ts apps/api/src/
-COPY deploy/database/ deploy/database/
+COPY deploy/database/src/ deploy/database/src/
+COPY deploy/database/migrations/001-synthetic-records.sql deploy/database/migrations/002-readiness-bridge.sql deploy/database/migrations/
 RUN chmod -R a+rX deploy/database apps/api
 
 FROM database-files AS database-tools
+COPY deploy/database/migrations/003-staff-invitations/activation-audit.sql \
+    deploy/database/migrations/003-staff-invitations/activation.sql \
+    deploy/database/migrations/003-staff-invitations/audit.sql \
+    deploy/database/migrations/003-staff-invitations/firm-access.sql \
+    deploy/database/migrations/003-staff-invitations/identity.sql \
+    deploy/database/migrations/003-staff-invitations/install.sql \
+    deploy/database/migrations/003-staff-invitations/request-guard.sql \
+    deploy/database/migrations/003-staff-invitations/retention.sql \
+    deploy/database/migrations/003-staff-invitations/staff-issue-audit.sql \
+    deploy/database/migrations/003-staff-invitations/staff-issue.sql \
+    deploy/database/migrations/003-staff-invitations/
+# Set directory traversal separately. Some builders propagate COPY --chmod
+# to the destination directory as well as to the input files.
+RUN chmod 0755 deploy/database/migrations/003-staff-invitations && \
+    chmod 0444 deploy/database/migrations/003-staff-invitations/*.sql
 ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev --workspace deploy/database
 WORKDIR /app/deploy/database

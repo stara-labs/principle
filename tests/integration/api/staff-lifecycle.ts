@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import {
   cancelStaffInvitation, correctStaffInvitation, issueStaffInvitation, resendStaffInvitation,
-} from '../../../apps/api/private/staff-issue.ts';
+} from '../../../apps/api/src/staff-issue.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 

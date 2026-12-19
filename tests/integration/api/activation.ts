@@ -9,7 +9,7 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   readAccount: AccountReader, issuedAt: number,
   a: { id: string; organization_id: string; work_email: string },
   b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
-  const migration = await readFile(new URL('../../../apps/api/private/activation.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation.sql', import.meta.url), 'utf8');
   const firm = b.organization_id;
   const invite = b.invitation_id;
   const accept = (token = other, org = firm, id = invite) => activateFirstAdmin(service, org, id, token, readAccount);
@@ -30,7 +30,7 @@ export async function checkActivation(db: pg.Pool, operator: pg.Pool, service: p
   await db.query('GRANT EXECUTE ON FUNCTION ' + command + ' TO identity_reader');
   await denied(); // No protected writer yet.
   await empty();
-  const audit = await readFile(new URL('../../../apps/api/private/activation-audit.sql', import.meta.url), 'utf8');
+  const audit = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql', import.meta.url), 'utf8');
   await db.query(`
     GRANT SELECT (organization_id, id, identity_id, invitation_id, active, role)
       ON firm_access.memberships TO audit_owner;

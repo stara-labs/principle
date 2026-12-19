@@ -19,12 +19,40 @@ for (const workspace of ['apps/api', 'apps/web']) {
 }
 
 const args = ['run', '--rm', '--pull', 'never', '--network', 'none', image, 'node'];
-const files = JSON.parse(execFileSync('docker', [...args, '-e', `
+function imageFiles(tag) {
+  const paths = JSON.parse(execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', tag, 'node', '-e', `
   const fs = require('node:fs');
-  console.log(JSON.stringify(fs.readdirSync('/app', { recursive: true })
-    .filter(path => !path.split('/').includes('node_modules'))));
+  const files = fs.readdirSync('/app', { recursive: true })
+    .filter(path => !path.split('/').includes('node_modules'));
+  if (process.getuid() === 0) process.exit(1);
+  for (const path of files.filter(path => path.endsWith('.sql'))) {
+    if (!fs.readFileSync('/app/' + path).length) process.exit(1);
+  }
+  console.log(JSON.stringify(files));
 `], { encoding: 'utf8' }));
-clean(files);
+  clean(paths);
+  assert.ok(!paths.some(path => path.includes('/private/') || path.endsWith('/handoff.ts')));
+  return paths;
+}
+
+const files = imageFiles(image);
+const base = ['001-synthetic-records.sql', '002-readiness-bridge.sql'];
+function migrations(paths) {
+  return paths.filter(path => path.endsWith('.sql')).map(path => path.replace(/^deploy\/database\/migrations\//, '')).sort();
+}
+assert.deepEqual(migrations(files), base);
+for (const module of ['invitations', 'request-guard', 'staff-issue']) {
+  assert.ok(files.includes('apps/api/src/' + module + '.ts'));
+}
+if (process.argv[3]) {
+  const tools = imageFiles(process.argv[3]);
+  const parts = ['activation-audit', 'activation', 'audit', 'firm-access', 'identity',
+    'install', 'request-guard', 'retention', 'staff-issue-audit', 'staff-issue'];
+  assert.deepEqual(migrations(tools), [...base, ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
+  assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
+  // npm workspace metadata is shared by every installation target.
+  assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);
+}
 assert.ok(files.includes('apps/api/src/server.ts') && files.includes('apps/web/dist/index.html'));
 
 // A skipped main guard or missing module must fail this check.

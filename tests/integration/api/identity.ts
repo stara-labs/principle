@@ -13,7 +13,7 @@ import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/
 type Invitation = { id: string; organization_id: string; work_email: string };
 
 export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: string, a: Invitation) {
-  const migration = await readFile(new URL('../../../apps/api/private/identity.sql', import.meta.url), 'utf8');
+  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/identity.sql', import.meta.url), 'utf8');
   const url = new URL(connection);
   url.username = 'identity_reader';
   url.password = randomUUID();

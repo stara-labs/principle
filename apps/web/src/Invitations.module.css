@@ -1,0 +1,43 @@
+.page {
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-supporting);
+  overflow-wrap: anywhere;
+  min-height: 100vh;
+  padding: var(--principle-space-4);
+}
+.page section { max-width: 36rem; margin: auto; }
+.page h1 { font: 500 .9375rem/1.25rem var(--principle-font); margin: 0; }
+.page :is(h2,h3,legend) { font: var(--principle-type-section-title); padding: 0; margin: 0; }
+.page p { color: var(--principle-color-text-muted); margin: var(--principle-space-related-text) 0; }
+.page [role=status] { margin-top: var(--principle-space-3); color: inherit; }
+.page fieldset { margin: var(--principle-space-4) 0; border: none; min-width: 0; padding: 0; }
+.page form { display: flex; align-items: end; flex-wrap: wrap; margin: 8px 0 16px; gap: 8px; }
+.page label { flex: 1 1 14rem; min-width: 0; font: var(--principle-type-control-label); }
+.page article { border-top: 1px solid var(--principle-color-text-muted); margin-top: 12px; padding-top: 12px; }
+.page :is(button,input) {
+  min-height: var(--principle-control-compact);
+  font: var(--principle-type-control-label);
+  padding: 4px var(--principle-button-padding-inline);
+  margin: 6px 6px 0 0;
+  border: 1px solid var(--principle-color-text-muted);
+  border-radius: var(--principle-radius-control);
+  background: transparent;
+  color: inherit;
+}
+.page input, .page form button, .page .destructive { min-height: 32px; }
+.page .destructive {
+  color: var(--principle-color-failure);
+  background: var(--principle-color-failure-subtle);
+  border-color: currentColor;
+}
+.page input { display: block; width: 100%; box-sizing: border-box; }
+.page .primary { background: var(--principle-color-interaction); color: var(--principle-color-text-inverse); border-color: transparent; }
+.page button:enabled:hover { cursor: pointer; border-color: var(--principle-color-interaction-hover); }
+.page .primary:enabled:hover { background: var(--principle-color-interaction-hover); }
+.page :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+.page button:disabled { opacity: .65; }
+@media (forced-colors: active) {
+  .page button, .page .destructive { border-color: ButtonText; }
+  .page :focus-visible { outline-color: Highlight; }
+}

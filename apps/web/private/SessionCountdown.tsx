@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import styles from './SessionCountdown.module.css';
 
-type Snapshot = Awaited<ReturnType<typeof import('../../api/private/request-guard').sessionTime>>;
+type Snapshot = Awaited<ReturnType<typeof import('../../api/src/request-guard').sessionTime>>;
 type Source = Readonly<{ read(): Promise<Snapshot>; continueSession(): Promise<Snapshot> }>;
 const warningMs = 5 * 60_000;
 const messages = {
