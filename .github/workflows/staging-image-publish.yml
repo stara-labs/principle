@@ -173,6 +173,7 @@ jobs:
     env:
       EXPECTED_SHA: ${{ github.sha }}
       REGION: us-central1
+      MIGRATION_DIGEST: ${{ vars.STAGING_MIGRATION_DIGEST }}
       PROVIDER: ${{ vars.STAGING_MAIN_RELEASE_WIF_PROVIDER }}
       SERVICE_ACCOUNT: stage-main-release@principle-staging-202611.iam.gserviceaccount.com
       DIGEST: ${{ needs.publish.outputs.digest }}

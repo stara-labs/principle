@@ -52,7 +52,24 @@ if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
   bash "$(dirname "$0")/verify-staging-edge.sh" || exit 1
 fi
 advance migration-image
-gcloud run jobs update "$migrate" "${flags[@]}" --image "$DIGEST" >/dev/null
+# Only an approved infrastructure cutover can change the migration image.
+# Before cutover, preserve the existing frozen 002 job. A tools job always
+# requires its own exact pin, even when rolling back a customer revision.
+job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json)" || exit 1
+image="$(jq -er '
+  .spec.template.spec.template.spec |
+  select(.serviceAccountName == "stage-app-migration@principle-staging-202611.iam.gserviceaccount.com") |
+  .containers | select(length == 1) | .[0] |
+  select(.command == ["sh","-c"] and .args == ["node src/migrate.ts migrate && node src/migrate.ts seed"]) |
+  .image
+' <<<"$job")" || exit 1
+if [[ -n "${MIGRATION_DIGEST:-}" ]]; then
+  [[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
+  [[ "$image" == "$MIGRATION_DIGEST" ]] || exit 1
+else
+  # Frozen at main 75efdf23, protected staging run 50551930381.
+  [[ "$image" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:4cd8cc11fe7971b2b91d3dd1703b3f17eef8e321723dcb64b8a3297bf2fefb79" ]] || exit 1
+fi
 advance migration
 gcloud run jobs execute "$migrate" "${flags[@]}" --wait >/dev/null
 migration=confirmed
