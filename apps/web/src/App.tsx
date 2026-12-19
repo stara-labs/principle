@@ -1,4 +1,3 @@
-import { OperatorPanel } from './OperatorPanel';
 import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
 import ShellPreview from './ShellPreview';
@@ -27,7 +26,6 @@ type ViewState =
 
 export default function App() {
   const path = window.location.pathname;
-  const operator = path === '/internal/onboarding';
   useEffect(() => {
     const previewName = path === '/preview/cpa' ? 'CPA workspace'
       : path === '/preview/client' ? 'Client workspace' : undefined;
@@ -37,7 +35,6 @@ export default function App() {
     return () => { document.title = previousTitle; };
   }, [path]);
   if (path === '/admin/invitations') return <Invitations />;
-  if (operator) return <OperatorPanel />;
   if (path === '/preview/cpa') {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
   }

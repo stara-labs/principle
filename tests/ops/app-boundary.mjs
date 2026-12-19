@@ -29,6 +29,14 @@ function imageFiles(tag) {
   for (const path of files.filter(path => path.endsWith('.sql'))) {
     if (!fs.readFileSync('/app/' + path).length) process.exit(1);
   }
+  for (const path of files) {
+    if (path.startsWith('apps/operator/')) process.exit(1);
+    if (['.js','.html','.ts'].some(ext => path.endsWith(ext))) {
+      const code = fs.readFileSync('/app/' + path, 'utf8');
+      if (code.includes('/internal/api/onboarding') || code.includes('createOperatorServer')
+          || code.includes('__Host-operator=') || code.includes('First administrator invitations')) process.exit(1);
+    }
+  }
   console.log(JSON.stringify(files));
 `], { encoding: 'utf8' }));
   clean(paths);

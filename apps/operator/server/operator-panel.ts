@@ -1,8 +1,20 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { Pool } from 'pg';
-import { sessionDigest } from './request-guard.ts';
-import { serveWebFile } from './server.ts';
+import { readFile } from 'node:fs/promises';
+import { join, extname } from 'node:path';
+import type { ServerResponse } from 'node:http';
+
+const media = new Map([
+  ['.js', 'text/javascript'], ['.css', 'text/css'], ['.woff2', 'font/woff2'],
+]);
+
+async function serve(response: ServerResponse, root: string, path: string) {
+  const type = path === 'index.html' ? 'text/html' : media.get(extname(path));
+  if (!type) return response.writeHead(404).end();
+  const bytes = await readFile(join(root, path));
+  response.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length }).end(bytes);
+}
 
 type Dispatch = Readonly<{ address: string; firm: string; invitation: string; attempt: string; expiresAt: Date }>;
 type Observation = Readonly<{ attempt: string; verdict: 'accepted' | 'failed' }>;
@@ -85,19 +97,20 @@ function createOperatorServer(host: Host) {
       const path = request.url ?? '';
       const get = request.method === 'GET';
       if (get && /^\/assets\/[\w.-]+$/.test(path)) {
-        if (!await serveWebFile(response, host.webRoot, path, false)) reply(404);
+        await serve(response, host.webRoot, path);
         return;
       }
       const page = get && path === '/internal/onboarding';
       if (!page && path !== '/internal/api/onboarding') return reply(404);
       const cookies = request.headers.cookie?.split(';').map(c => c.trim()).filter(c => c.startsWith('__Host-operator='));
-      const digest = sessionDigest(cookies?.length === 1 ? cookies[0].slice('__Host-operator='.length) : null);
-      if (!digest) return reply(403);
+      const token = cookies?.length === 1 ? cookies[0].slice('__Host-operator='.length) : '';
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return reply(403);
+      const digest = createHash('sha256').update(token).digest();
       const operator = await host.resolve(digest);
       if (!operator) return reply(403);
       const { rows } = await operator.query('SELECT *, clock_timestamp() AS sampled FROM firm_access.operator_queue($1)', [digest]);
       if (page) {
-        if (!await serveWebFile(response, host.webRoot, '/', false)) reply(404);
+        await serve(response, host.webRoot, 'index.html');
         return;
       }
       const fingerprint = (row: typeof rows[number]) => createHash('sha256').update(JSON.stringify([

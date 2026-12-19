@@ -1,5 +1,5 @@
 .panel {
-  composes: theme from './Theme.module.css';
+  composes: theme from '../../../web/src/Theme.module.css';
   margin: 6vh auto;
   padding: var(--principle-space-4);
   max-inline-size: 36rem;

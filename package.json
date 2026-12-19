@@ -8,6 +8,7 @@
   "scripts": {
     "test": "npm test --workspace apps/api",
     "test:integration": "node --test tests/integration/api/postgres.test.ts",
+    "build:operator": "vite build apps/operator/web",
     "check": "eslint --max-warnings 0 . && tsc --noEmit",
     "coverage": "node scripts/ci/coverage.mjs"
   },

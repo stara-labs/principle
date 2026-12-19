@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import type { Dispatch, Sender } from '../../../apps/api/src/operator-panel.ts';
+import type { Dispatch, Sender } from '../../../apps/operator/server/operator-panel.ts';
 import { operatorFixture, observeInitial } from './operator-panel.ts';
 
 type Login = (name: string) => Promise<pg.Pool>;

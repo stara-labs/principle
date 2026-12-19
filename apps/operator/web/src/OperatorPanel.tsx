@@ -1,3 +1,4 @@
+import '@fontsource-variable/inter';
 import React, { useEffect, useRef, useState } from 'react';
 import styles from './OperatorPanel.module.css';
 

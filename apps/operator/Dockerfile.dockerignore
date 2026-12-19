@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!apps/api/package.json
+!apps/web/package.json
+!deploy/database/package.json
+!apps/web/src/Theme.module.css
+!apps/web/public/Inter-OFL.txt
+!apps/operator/web/index.html
+!apps/operator/web/src/main.tsx
+!apps/operator/web/src/OperatorPanel.tsx
+!apps/operator/web/src/OperatorPanel.module.css
+!apps/operator/server/operator-panel.ts

@@ -28,7 +28,7 @@ They receive no shell, database credentials, firm membership or record access.
 
 ### Host and evidence
 
-The [isolated server](../../apps/api/src/operator-panel.ts) checks the
+The [isolated server](../../apps/operator/server/operator-panel.ts) checks the
 host-only credential against a current, individually bound MFA session and
 the provisioning allowlist for each request. Only the trusted identity
 service may establish or revoke sessions. The backend maps each principal
@@ -37,11 +37,17 @@ the assigned queue and session-checked confirmation. A separate trusted
 observer records delivery. Neither the viewer nor firm sign-in is accepted.
 No general provisioning grant or session writer ships with the panel.
 
+Build the internal UI separately with `npm run build:operator`.
 The [browser exercise](../../tests/integration/api/operator-panel.ts) uses
 the [browser-enabled integration command](../../tests/integration/api/PRI-40.md#integrated-administrator-path)
 with disposable PostgreSQL, synthetic sessions and a mail sink.
-The production CLI starts no panel. The shared image includes inactive web
-assets. Neither server image contains the panel handler. The database tools
+The customer and database images carry neither the operator UI nor its
+handler. The [isolated artifact build](../../apps/operator/Dockerfile)
+exports a browser bundle and a server factory. Only the shared style tokens
+and font license cross from the customer web tree. A dedicated internal
+identity host must provide authenticated connections, the trusted adapter
+and the internal origin, then bind the listener. There is no standalone
+provisioning executable or deployed operator service. The database tools
 retain schema installation only. The identity host, database owners and
 delivery adapter remain privileged trust boundaries. Restrict and monitor
 their access independently.

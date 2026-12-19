@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
-import { createOperatorServer, type Host, type Sender } from '../../../apps/api/src/operator-panel.ts';
+import { createOperatorServer, type Host, type Sender } from '../../../apps/operator/server/operator-panel.ts';
 import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 
 async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: string) {
@@ -17,7 +17,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     VALUES ($1,$2,now(),now()+interval '5 minutes')`, [digest, actor]);
   async function run<T>(send: Sender, action: (origin: string) => Promise<T>) {
     const host: Host = {
-      origin: '', webRoot: fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)),
+      origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../apps/operator/web/dist/', import.meta.url)),
       async resolve(key) { if (key.equals(sessionDigest(viewer)!)) return observer;
         return key.equals(digest) || key.equals(sessionDigest(withoutMfa)!) ? operator : null; },
       observer, send, denied() {},
@@ -61,7 +61,7 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
   const { approve, verify, panel } = setup;
   const first = await approve('Case+Admin@example.test');
   await verify(first.approval, 'River CPA');
-  const deliveries: import('../../../apps/api/src/operator-panel.ts').Dispatch[] = [];
+  const deliveries: import('../../../apps/operator/server/operator-panel.ts').Dispatch[] = [];
   await panel.run(async offer => {
     deliveries.push(offer);
     return deliveries.length === 1 ? null : { attempt: offer.attempt, verdict: 'accepted' };
