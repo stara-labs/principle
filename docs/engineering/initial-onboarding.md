@@ -82,9 +82,8 @@ durable failure evidence, production monitoring and operator recovery.
 
 Run the [browser-enabled integration command](../../tests/integration/api/PRI-40.md#integrated-administrator-path)
 for the actual HTTP, PostgreSQL and keyboard journey. The sink is synthetic.
-Repeat on the same approved candidate under PRI-44/66 for real provider
-MFA enrollment, current-account propagation, secure host behavior,
-non-Google delivery, assistive technology and uncoached usability.
+The disposable exercise leaves provider MFA enrollment, current-account
+propagation, secure host behavior and the candidate checks below open.
 
 The host must supply fresh sign-in and dispose of ended sessions before launch.
 Migration 005 locks the handoff on consumption so late failure cannot pass
@@ -122,9 +121,15 @@ that restoring a revoked membership cannot renew its session.
 * PRI-52 protects successful provisioning, activation and entry. Denial and
   logout signals here are bounded callbacks. Durable monitoring, failure
   attribution and retention operations still require qualification.
-* PRI-44 and PRI-66 require the exact approved candidate, including an
-  uncoached partner walkthrough, real assistive technology, return sign-in,
-  provider and mailbox verification. No live qualification is implied.
+* Under PRI-32 and PRI-44, internal reviewers run an uncoached walkthrough
+  on the exact candidate with two synthetic firms and a fresh invitation to
+  a non-Google work mailbox. Check administrator and member entry, return
+  sign-in and recovery using a keyboard and a real screen reader in a
+  supported desktop browser.
+* PRI-66 independently verifies access controls on that same candidate.
+  PRI-42 requires explicit human release authorization before external
+  exposure. Collect design partner feedback only during separately
+  authorized onboarding. Preflight requires no partner participation.
 
 Only the loopback test supplies a dedicated entry login and the optional
 handlers. The serving image includes inactive browser assets, excludes the
