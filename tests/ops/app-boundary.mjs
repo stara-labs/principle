@@ -45,7 +45,8 @@ if (process.argv[3]) {
     'install', 'request-guard', 'retention', 'staff-issue-audit', 'staff-issue'];
   assert.deepEqual(migrations(tools), [...base, ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
   assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
-  assert.ok(!tools.some(path => path.startsWith('apps/web/')));
+  // npm workspace metadata is shared by every installation target.
+  assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);
 }
 assert.ok(files.includes('apps/api/src/server.ts') && files.includes('apps/web/dist/index.html'));
 
