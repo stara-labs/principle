@@ -19,7 +19,7 @@ function message(reason: string) {
 }
 
 // Only render after access has been denied. The host owns session disposal and fresh sign-in.
-export default function EntryFailure({ reason, startSignIn }: { reason: string; startSignIn: () => void }) {
+function EntryFailure({ reason, startSignIn }: { reason: string; startSignIn: () => void }) {
   const instructionId = useId();
   const contactId = useId();
   const invitation = reason === 'invitation';
@@ -42,3 +42,5 @@ export default function EntryFailure({ reason, startSignIn }: { reason: string; 
     </main>
   );
 }
+
+export { EntryFailure };

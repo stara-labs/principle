@@ -65,7 +65,7 @@ evidence. A hidden button or generic error alone cannot demonstrate denial.
 | Stolen, fixed or persistent session · M / Critical | Issue a fresh handle after successful activation. Reject pre-sign-in handles. Require protected browser transport. Check URLs, storage and diagnostics for leaks. Test logout and expiry with a clock at one hour idle and eight hours total. Polling cannot refresh idle. Continue cannot extend the hard limit. Replay after suspension, removal or freeze fails on the next protected request and after restoration. | Correlate invalid use without logging the token. Revoke compromised sessions. Escalate any failed cutoff immediately. | Domain · 51, 58, 61, 63–65 → 66, 69 |
 | Identity or delivery outage · M / High | Simulate provider, mail and authorization-store failures separately. No fail-open entry, MFA bypass, duplicate offer or session extension. Existing sessions continue only within normal deadlines while current authorization remains verifiable. Retry after recovery and recheck revocation. | Alert on service degradation. Pause affected entry, offer neutral recovery and reconcile delivery before retry. | Platform · 27, 40, 47, 59 → 66, 69 |
 
-Before enabling the [private verifier](../../../apps/api/private/README.md),
+Before enabling the [private verifier](../../engineering/firm-access-and-audit.md#first-administrator-identity-pri-57),
 present an otherwise valid, unexpired provider token after revocation and,
 separately, after disabling the account. Require denial of activation and
 new session issuance in both cases. Verify the invitation remains unconsumed

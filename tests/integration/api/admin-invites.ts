@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import { checkPanel } from './operator-panel.ts';
+import { checkInitialActivation } from './initial-activation.ts';
 import { checkInitialInvitation } from './initial-invitation.ts';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
@@ -79,7 +80,8 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     }
     await migrate(runner, 'onboarding');
     await migrate(runner);
-    await checkPanel(t, db, await checkInitialInvitation(t, db, login));
+    const onboarding = await checkInitialInvitation(t, db, login);
+    await checkInitialActivation(t, db, login, onboarding);
     const {firm,token} = await activate(db);
     const other = await activate(db);
     const mail: string[] = [];
@@ -90,6 +92,7 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       const accepted = await acceptStaffHandoff(sender,email,reference,action);
       return email === 'lost@example.test' ? 'unknown' as const : accepted;
     }};
+    await checkPanel(t, db, onboarding);
     const server = createApiServer(undefined,fileURLToPath(new URL('../../../apps/web/dist/',import.meta.url)),deps);
     server.listen(0,loopback);
     try {

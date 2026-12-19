@@ -1,11 +1,13 @@
-# Initial firm provisioning (PRI-36)
+# Firm access and audit contracts
 
-**Disabled in every environment.** The [version 003 inputs](../../../deploy/database/migrations/003-staff-invitations/)
+## Initial firm provisioning (PRI-36)
+
+**Disabled in every environment.** The [version 003 inputs](../../deploy/database/migrations/003-staff-invitations/)
 are packaged only in the database tooling target. The serving image retains
 the default 001/002 job and has no staff route registration. The
-[disposable proof](../../../tests/integration/api/PRI-40.md) uses synthetic identities
-and separate database principals. The private identity verifier stays here.
-The separate [test exercises](../../../docs/decisions/pri-56-test-isolation.md)
+[disposable proof](../../tests/integration/api/PRI-40.md) uses synthetic identities
+and separate database principals. The identity verifier is a source-only dependency of the opt-in activation handler.
+The separate [test exercises](../decisions/pri-56-test-isolation.md)
 are never application dependencies. Run `npm run test:integration` from the root.
 
 ## Persistence contract
@@ -17,7 +19,7 @@ a conservative format filter, never evidence of identity or firm affiliation.
 Only that authority may register approvals or retire them. Keep their IDs,
 partner, predecessor, name and address immutable. There is no user-supplied
 address, role, operator identity or domain authorization in the persistence layer.
-Use the [internal panel](../../../docs/engineering/initial-onboarding.md) for operator actions.
+Use the [internal panel](initial-onboarding.md) for operator actions.
 
 Under READ COMMITTED, the owner-only provisioning routine uses the individual
 session login and an active operator mapping. It locks the approval then the
@@ -60,7 +62,7 @@ Membership, session, firm data access or emergency powers are created.
 
 ## Protected provisioning audit (PRI-52, first review)
 
-[Pending audit migration](../../../deploy/database/migrations/003-staff-invitations/audit.sql) is exercised in the [disposable test](../../../tests/integration/api/audit.ts)
+[Pending audit migration](../../deploy/database/migrations/003-staff-invitations/audit.sql) is exercised in the [disposable test](../../tests/integration/api/audit.ts)
 after firm-access.sql. Its separate non-login owner needs column-level reads
 for attribution, an Organization reference and installation-only database
 CREATE and receipt TRIGGER privileges. See the test for exact grants and
@@ -98,8 +100,8 @@ Before closing PRI-52 or enabling this path:
 
 ## Audit expiry and case holds (PRI-52, second review)
 
-[retention.sql](../../../deploy/database/migrations/003-staff-invitations/retention.sql) is disabled. The [disposable PostgreSQL 17
-suite](../../../tests/integration/api/retention.ts) installs it as the audit
+[retention.sql](../../deploy/database/migrations/003-staff-invitations/retention.sql) is disabled. The [disposable PostgreSQL 17
+suite](../../tests/integration/api/retention.ts) installs it as the audit
 owner after audit.sql and staff-issue-audit.sql. No jobs, grants, application routes or live migration.
 
 - `protected_audit.purge(firm)` uses the calling statement's start time
@@ -144,7 +146,7 @@ other stores. Full producer and independent qualification gates remain open.
 
 ## First administrator identity (PRI-57)
 
-[verifyFirstAdmin](identity.ts) is a private server call. It takes a database
+[verifyFirstAdmin](../../apps/api/src/identity.ts) is a private server call. It takes a database
 pool, Organization and invitation IDs, and a Google Cloud Identity Platform ID
 token, and a trusted server account reader. It returns null on failure or a transient firm and invitation reference
 with issuer, tenant and subject. Never log the input or expose the result as
@@ -175,7 +177,7 @@ remote account through SQL commit or revoke existing sessions. Before enabling
 this path, qualify provider propagation and the race between lookup and commit
 under PRI-66, including revocation during activation and subsequent access.
 
-Install [identity.sql](../../../deploy/database/migrations/003-staff-invitations/identity.sql) only after firm-access.sql in the disposable
+Install [identity.sql](../../deploy/database/migrations/003-staff-invitations/identity.sql) only after firm-access.sql in the disposable
 suite. It grants nothing by default. Verification alone needs schema usage and execute
 on initial_context only. That function can reveal the invited address, so
 restrict it to the trusted service. The integration test requires OpenSSL,
@@ -184,7 +186,8 @@ response. A synthetic reader supplies account state. No live adapter is installe
 Run `npm run test:integration` with Node 24 and local Docker.
 
 No HTTP route, login, tenant setup, startup migration or image change enables
-this path. The private verifier's jose dependency is development-only.
+this path. The customer API lists jose as a development dependency. The isolated
+operator image also uses it at runtime for IAP verification.
 Before enablement, qualify live tenant configuration, mailbox verification,
 revocation and disabled-account checks, certificate caching and rotation,
 service permissions and protected failure evidence. Disable invocation and
@@ -195,9 +198,9 @@ invitation or establish continuing authorization.
 
 ## Initial Administrator activation (PRI-58)
 
-Disabled everywhere. The [disposable exercise](../../../tests/integration/api/activation.ts)
-loads [activation.sql](../../../deploy/database/migrations/003-staff-invitations/activation.sql) as the access owner after identity.sql and
-[activation-audit.sql](../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql) as the protected owner after audit.sql
+Disabled everywhere. The [disposable exercise](../../tests/integration/api/activation.ts)
+loads [activation.sql](../../deploy/database/migrations/003-staff-invitations/activation.sql) as the access owner after identity.sql and
+[activation-audit.sql](../../deploy/database/migrations/003-staff-invitations/activation-audit.sql) as the protected owner after audit.sql
 and activation.sql. Version 003 includes these definitions without granting
 activation to staff command roles. Review installation order and privileges before use.
 
@@ -236,12 +239,12 @@ and preserve consumed invitations and evidence on rollback.
 
 ## Protected request guard (PRI-61)
 
-Disabled. The [disposable HTTP exercise](../../../tests/integration/api/request-guard.ts)
-loads [request-guard.sql](../../../deploy/database/migrations/003-staff-invitations/request-guard.sql) after activation.sql as the access
+Disabled. The [disposable HTTP exercise](../../tests/integration/api/request-guard.ts)
+loads [request-guard.sql](../../deploy/database/migrations/003-staff-invitations/request-guard.sql) after activation.sql as the access
 owner. No route, login, grant or startup migration is registered. The test
 header is a fixture detail. The existing public sample is unrelated to firms.
 
-Use [withFirmAccess](../src/request-guard.ts) for each protected operation. Supply a
+Use [withFirmAccess](../../apps/api/src/request-guard.ts) for each protected operation. Supply a
 dedicated request pool, the opaque session token, a server-selected capability,
 the requested target ID and a trusted server callback.
 The request role needs schema usage and execution of `request_context(bytea, text, uuid)` only
@@ -272,7 +275,7 @@ from the browser.
 The trusted feature selects one fixed operation per handler. Never dispatch
 a callback based on a capability supplied by the browser. A target selects
 a resource and cannot establish authority. The guard checks the following
-[PRI-30](../../../docs/discovery/pri-30/README.md) rows before calling feature code.
+[PRI-30](../discovery/pri-30/README.md) rows before calling feature code.
 
 | Capability | Required target | Current roles | Maximum fields for a future response |
 | --- | --- | --- | --- |
@@ -335,7 +338,7 @@ returned Organization and Membership for scope and attribution. Never cache
 a result or treat an earlier successful check as permission to write.
 An empty result means deny. Fail closed on errors and keep responses neutral.
 
-The [PRI-30 matrix](../../../docs/discovery/pri-30/README.md) uses a valid
+The [PRI-30 matrix](../discovery/pri-30/README.md) uses a valid
 administrator session for staff issuance, resend and cancellation. This check supplies no evidence of
 fresh authentication. It covers neither sensitive actions nor first-admin
 provisioning. The read guard cannot select these operations.
@@ -430,7 +433,7 @@ denial writer failure. A total database outage or aborted outer transaction
 cannot preserve that record. Check committed state after recovery and never
 infer success from silence.
 
-[PRI-29](../../../docs/discovery/pri-29/README.md) and the existing core
+[PRI-29](../discovery/pri-29/README.md) and the existing core
 retention functions govern firm-scoped staff receipts, failures and confirmations.
 Each has its own two-year UTC cutoff and exact case holds. Confirmation copies
 the original restricted attribution so the earlier receipt can expire.
@@ -440,5 +443,5 @@ and holds, operational recovery during total store loss, and retention for
 operational rows. Do not let a firm purge unscoped events. Disable invocation
 and preserve evidence on rollback.
 
-See the [acceptance checks](../../../tests/integration/api/PRI-40.md) for
+See the [acceptance checks](../../tests/integration/api/PRI-40.md) for
 scope, reproduction and downstream link and walkthrough qualification.

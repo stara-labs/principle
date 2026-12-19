@@ -4,9 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
-import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
+import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
-export async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
+async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
   readAccount: AccountReader, issuedAt: number,
   a: { id: string; organization_id: string; work_email: string },
   b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
@@ -172,3 +172,5 @@ export async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.
   await t.test('activation / two identities', async () => assert.equal((await rows('SELECT FROM firm_access.identities')).length, 2));
   return [winner, second] as const;
 }
+
+export { checkActivation };

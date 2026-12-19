@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mock } from 'node:test';
 import type pg from 'pg';
-import { activateFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
+import { activateFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
 // A new firm shares its recipient and provider subject with existing firms.
 // Only the disposable database owner inspects the durable result.
-export async function checkActivationHandoff(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
+async function checkActivationHandoff(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
   account: NonNullable<Awaited<ReturnType<AccountReader>>>, token: string, passwordOnly: string) {
   const approval = randomUUID();
   await db.query(`INSERT INTO firm_access.approvals (id, partner_id, administrator_name, work_email)
@@ -91,3 +91,5 @@ export async function checkActivationHandoff(t: TestContext, db: pg.Pool, operat
   assert.equal((await provision()).outcome, 'denied');
   assert.deepEqual(await reconcile(), receipt);
 }
+
+export { checkActivationHandoff };
