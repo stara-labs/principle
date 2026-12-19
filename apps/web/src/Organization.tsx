@@ -27,6 +27,7 @@ function Organization() {
   const [scope, setScope] = useState<Scope>();
   const [status, setStatus] = useState<Status>('checking');
   const [invite, setInvite] = useState(false);
+  const [pending, setPending] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ending = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -76,11 +77,11 @@ function Organization() {
   }, []);
 
   async function end() {
-    if (!scope || ending.current) return;
+    if (ending.current) return;
     ending.current = true;
     setStatus('ending');
     try {
-      const response = await request('logout', scope.member);
+      const response = await request('logout', scope?.member);
       if (response.status !== 204) return setStatus('uncertain');
       setScope(undefined);
       setStatus('ended');
@@ -100,7 +101,7 @@ function Organization() {
       <h1 tabIndex={-1} ref={heading}>{title}</h1>
       {status === 'uncertain' && <p>Your session may still be active. Try signing out again.</p>}
       {status === 'unavailable' && <p>Sign in again with your invited work email or ask your onboarding contact for help.</p>}
-      {scope && status !== 'ending' && logout}
+      {(status === 'unavailable' || status === 'uncertain') && logout}
       {(status === 'ended' || status === 'unavailable') && window.principleIdentity?.startSignIn &&
         <button className={styles.primary} type="button" onClick={() => window.principleIdentity?.startSignIn?.()}>Back to sign-in</button>}
       <Help />
@@ -115,7 +116,10 @@ function Organization() {
     <button type="button" className={invite ? styles.secondary : styles.primary} onClick={() => setInvite(!invite)}>
       {invite ? 'Back to organization' : 'Invite a Firm Member'}
     </button>
-    {invite && <Invitations expectedFirm={scope.firm} onDenied={unavailable} />}
+    {(invite || pending) && <div hidden={!invite}>
+      <Invitations expectedFirm={scope.firm} onDenied={unavailable} retain={setPending} />
+    </div>}
+    {!invite && pending && <p role="status">Reopen invitations to check the pending action before sending again.</p>}
     {logout}
     <Help />
   </main>;

@@ -123,7 +123,7 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
     const handle = race.find(reply => reply.status === 204)!.headers.get('set-cookie')!.split(';')[0];
     const access = (action: string, member = '', cookie = handle, source = origin) =>
       local(origin + '/api/organization/' + action, {
-        method: 'POST', headers: { origin: source, cookie, 'content-type': 'application/json', 'x-principle-member': member },
+        method: 'POST', headers: { origin: source, cookie, 'content-type': 'application/json', ...(member ? { 'x-principle-member': member } : {}) },
       });
     assert.equal((await access('entry', '', '')).status, 403);
     assert.equal((await access('entry', '', handle, 'https://other.example.test')).status, 403);
@@ -141,6 +141,7 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
       WHERE organization_id=$1 AND actor_id=$2 AND outcome='entered'`, [north.firm, member])).rowCount, 1);
 
     const proof = await sign('south');
+    let southCookie = '';
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
       const browser = await chromium.launch();
@@ -189,7 +190,24 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
         await page.getByText('team@example.test', { exact: true }).waitFor();
         assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations
           WHERE organization_id=$1 AND work_email='team@example.test'`, [south.firm])).rowCount, 1);
+        // A committed response may be lost. Closing and reopening the
+        // panel must keep the original action until explicit resolution.
+        type LostReply = { fetch(): Promise<{ status(): number }>; abort(): Promise<void> };
+        let committed = 0;
+        await page.route('**/api/admin/invitations', async (route: LostReply) => {
+          committed = (await route.fetch()).status();
+          await route.abort();
+        }, { times: 1 });
+        await button('Resend').press('Enter');
+        await button('Retry resend').waitFor();
+        assert.equal(committed, 200);
         await button('Back to organization').press('Enter');
+        await page.getByText(/Reopen invitations/).waitFor();
+        await button('Invite a Firm Member').press('Enter');
+        await button('Retry resend').press('Enter');
+        await page.locator('fieldset:enabled').waitFor();
+        await button('Back to organization').press('Enter');
+        assert.equal((await context.request.get(origin + '/admin/invitations')).status(), 404);
         const away = await context.newPage();
         await away.goto(origin + '/organization');
         await away.getByText('South Example').waitFor();
@@ -197,9 +215,12 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
         const second = await context.newPage();
         await second.goto(origin + '/organization');
         await second.getByText('South Example').waitFor();
+        await second.getByRole('button', { name: 'Invite a Firm Member' }).press('Enter');
+        await second.getByText('team@example.test', { exact: true }).waitFor();
         await button('Sign out').press('Enter');
         await page.getByText('You signed out').waitFor();
         await second.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+        assert.equal(await second.getByText('team@example.test', { exact: true }).count(), 0);
         assert.equal((await page.context().cookies()).length, 0);
         assert.equal((await access('entry', '', cookie.name + '=' + cookie.value)).status, 403);
         await away.goBack();
@@ -212,7 +233,9 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
         await browser.close();
       }
     } else {
-      assert.equal((await post(south, proof)).status, 204);
+      const result = await post(south, proof);
+      assert.equal(result.status, 204);
+      southCookie = result.headers.get('set-cookie')!.split(';')[0];
     }
     assert.equal(events.filter(event => event === 'activation.committed').length, 2);
     const rows = await db.query(`SELECT FROM firm_access.sessions s
@@ -231,6 +254,11 @@ async function checkInitialActivation(db: pg.Pool, login: Login, setup: Awaited<
     assert.equal((await access('entry')).status, 403);
     assert.equal((await access('continue', member)).status, 503);
     assert.equal((await access('logout', member)).status, 204);
+    if (!process.env.INVITE_BROWSER) {
+      const reply = await access('logout', '', southCookie);
+      assert.equal(reply.status, 204);
+      assert.equal((await access('entry', '', southCookie)).status, 403);
+    }
   } finally {
     keys.mock.restore();
     server.close();

@@ -12,7 +12,7 @@ const manifest = [
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
   ['004-initial-delivery', '33db22464bf470d502dcf658fe99bb363133af974b56b3f0bf78cec8b0e626d4'],
   ['005-initial-confirmation', 'c0504c39bedb6df90a339684e2f886fdd096c50a25402e99f6a920d6785c2108'],
-  ['006-organization-entry', '5db8c11c669f001335f50e5a179e408956fbb14898e8b325740e23b13d40f75e'],
+  ['006-organization-entry', 'f560e6c2b66d2d2bfa9d423adba793edf7fe2bad13bf6eedf4de3a1348162d60'],
 ] as const;
 
 function requireState(valid: boolean) {

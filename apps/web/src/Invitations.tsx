@@ -13,12 +13,18 @@ const outcomes = {
   failed: 'Sending failed. Resend before expiry or replace the invitation.',
 };
 
-function Invitations({ expectedFirm, onDenied }: { expectedFirm?: string; onDenied?: () => void }) {
+function Invitations({ expectedFirm, onDenied, retain }: {
+  expectedFirm?: string;
+  onDenied?: () => void;
+  retain?: (pending: boolean) => void;
+}) {
   const [list, setList] = useState<List>();
   const [message, setMessage] = useState('Loading invitations…');
   const [busy, setBusy] = useState(true);
   const [retry, setRetry] = useState<Command>();
   const [edit, setEdit] = useState<Action>();
+  // Keep the original action ID through panel changes until resolved or dismissed.
+  useLayoutEffect(() => { retain?.(busy || !!retry); }, [busy, retry, retain]);
   const reload = useRef<HTMLButtonElement>(null);
   const active = useRef(false);
   const restore = useRef(false);

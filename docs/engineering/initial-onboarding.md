@@ -101,6 +101,8 @@ A failed protected entry receipt prevents disclosure. The new event uses
 the existing core retention, hold and restricted historical-email controls.
 The browser receives the role, label and scope IDs. No session handle enters
 JavaScript. The invitation panel reuses PRI-40 and rejects a different firm.
+The standalone staff page is disabled in this host. An unconfirmed resend
+keeps its request ID across panel toggles until resolved or dismissed.
 
 Repeat the browser command above with fresh PostgreSQL 17. Follow the prompts
 by keyboard. Confirm the approved name, role and synthetic boundary, open
@@ -110,8 +112,8 @@ the disposable owner. The test also interrupts receipt storage and checks
 that restoring a revoked membership cannot renew its session.
 
 * PRI-38 covers fresh sign-in, accessible support and verified recovery.
-  The host still needs an approved sign-in destination and session disposal
-  on a new visit with an old cookie. Help uses the established onboarding
+  The host still needs an approved sign-in destination. Explicit sign-out
+  can retire the presented cookie even after a failed initial entry read. Help uses the established onboarding
   contact. There is no self-service override.
 * PRI-51 supplies the countdown, read-only time checks and idle-only Continue.
   A failed read removes protected content. A lost continuation result triggers

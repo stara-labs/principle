@@ -47,10 +47,13 @@ END
 $$;
 -- A logout can only retire the presented handle, even during an audit outage.
 CREATE FUNCTION firm_access.end_session(digest bytea, expected uuid)
-RETURNS boolean LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+  IF digest IS NULL THEN RETURN false; END IF;
+  -- A failed initial read has no membership to echo. Explicit logout
+  -- still retires only this browser's current credential.
   UPDATE firm_access.sessions SET revoked_at=clock_timestamp()
-    WHERE token_hash=digest AND membership_id=expected AND revoked_at IS NULL;
+    WHERE token_hash=digest AND (expected IS NULL OR membership_id=expected) AND revoked_at IS NULL;
   RETURN NOT EXISTS (SELECT FROM firm_access.sessions WHERE token_hash=digest AND revoked_at IS NULL);
 END
 $$;

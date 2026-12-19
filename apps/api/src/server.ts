@@ -87,7 +87,7 @@ function createApiServer(
       if (await serveWebFile(response, webRoot, '/', false)) return;
     }
     if (staff && request.url === '/api/admin/invitations') return invitations(request, response, staff);
-    if (staff && webRoot && request.url === '/admin/invitations') {
+    if (staff && !organization && webRoot && request.url === '/admin/invitations') {
       return invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false));
     }
     if (get && request.url === '/health') {

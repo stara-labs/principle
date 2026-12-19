@@ -87,7 +87,7 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
       return email === 'lost@example.test' ? 'unknown' as const : accepted;
     }};
     await checkInitialActivation(db, login, onboarding, { ...deps });
-    assert.deepEqual(mail.splice(0), process.env.INVITE_BROWSER ? ['team@example.test'] : []);
+    assert.deepEqual(mail.splice(0), process.env.INVITE_BROWSER ? ['team@example.test', 'team@example.test'] : []);
     const {firm,token} = await activate(db);
     const other = await activate(db);
     const server = createApiServer(undefined,fileURLToPath(new URL('../../../apps/web/dist/',import.meta.url)),deps);
