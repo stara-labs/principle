@@ -95,7 +95,7 @@ function createOperatorServer(host: Host) {
       if (!digest) return reply(403);
       const operator = await host.resolve(digest);
       if (!operator) return reply(403);
-      const { rows } = await operator.query('SELECT * FROM firm_access.operator_queue($1)', [digest]);
+      const { rows } = await operator.query('SELECT *, clock_timestamp() AS sampled FROM firm_access.operator_queue($1)', [digest]);
       if (page) {
         if (!await serveWebFile(response, host.webRoot, '/', false)) reply(404);
         return;
@@ -106,7 +106,7 @@ function createOperatorServer(host: Host) {
       if (get) return reply(200, rows.map(row => ({
         key: fingerprint(row), organization: row.organization, recipient: row.recipient, email: row.email,
         replacement: row.replacement, firm: row.firm, expiry: row.expiry, delivery: row.delivery,
-        reference: row.reference, until: row.until_at,
+        reference: row.reference, until: row.until_at, remaining: row.until_at.getTime() - row.sampled.getTime(),
       })));
       if (request.method !== 'POST' || request.headers.origin !== host.origin ||
           request.headers['content-type'] !== 'application/json') return reply(403);

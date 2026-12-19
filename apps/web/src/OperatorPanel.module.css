@@ -12,7 +12,7 @@
 .panel p { color: var(--principle-color-text-muted); margin: var(--principle-space-related-text) 0; }
 .panel :is(label,button,section,[role=status]) { display: block; margin-top: var(--principle-space-3); }
 .panel section { border-top: 1px solid var(--principle-color-text-muted); padding-top: var(--principle-space-4); }
-.panel :is(button,input:not([type=checkbox])) {
+.panel :where(button,input:not([type=checkbox])) {
   color: inherit;
   background: transparent;
   font: var(--principle-type-control-label);

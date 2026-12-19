@@ -95,6 +95,9 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         page.setDefaultTimeout(8000);
         await page.context().addCookies([{ name: '__Host-operator', value: panel.token, url: origin.replace('http:', 'https:'),
           secure: true, httpOnly: true, sameSite: 'Strict' }]);
+        const start = Date.now();
+        await page.clock.install({ time: new Date(start) });
+        await page.clock.pauseAt(new Date(start + 1000));
         await page.goto(path);
         const firm = page.locator('section').filter({ hasText: 'River CPA' });
         const confirm = async (name: string, email: string) => {
@@ -109,10 +112,32 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         };
         await firm.getByText('Case+Admin@example.test').waitFor();
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const primary = firm.getByRole('button');
+        for (const colorScheme of ['light', 'dark']) {
+          await page.emulateMedia({ colorScheme });
+          await page.mouse.move(0, 0);
+          const colors = () => primary.evaluate((node: HTMLElement) =>
+            [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
+          const light = colorScheme === 'light';
+          const label = light ? 'rgb(255, 255, 255)' : 'rgb(23, 23, 27)';
+          assert.deepEqual(await colors(), [light ? 'rgb(90, 85, 214)' : 'rgb(150, 146, 245)', label]);
+          await primary.hover();
+          assert.deepEqual(await colors(), [light ? 'rgb(78, 73, 197)' : 'rgb(171, 168, 250)', label]);
+        }
         await page.emulateMedia({ forcedColors: 'active' });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await confirm('Create firm and invite administrator', item.email);
         await firm.getByText(/Delivery unconfirmed/).waitFor();
+        const status = page.getByRole('status');
+        await status.filter({ hasText: 'Delivery unconfirmed' }).waitFor();
+        assert.ok(await observeInitial(setup.observer, { attempt: deliveries[0].attempt, verdict: 'accepted' }));
+        await page.clock.runFor(30000);
+        await status.filter({ hasText: 'Accepted for delivery' }).waitFor();
+        await page.route('**/internal/api/onboarding', (route: { abort(): Promise<void> }) => route.abort(), { times: 1 });
+        await page.clock.runFor(30000);
+        await status.filter({ hasText: 'Access or status unavailable' }).waitFor();
+        await page.clock.runFor(30000);
+        await status.filter({ hasText: 'Accepted for delivery' }).waitFor();
         await page.reload();
         await firm.getByText(/Support reference/).waitFor();
         assert.equal(deliveries.length, 1);
@@ -132,6 +157,27 @@ async function checkPanel(db: Pool, setup: Awaited<ReturnType<typeof import('./i
         assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [old.firm])).rowCount, 0);
         assert.equal((await db.query(`SELECT FROM protected_audit.events WHERE organization_id=$1
           AND outcome IN ('created','replaced') AND reason='initial_administrator_onboarding'`, [old.firm])).rowCount, 2);
+        const now = await page.evaluate(() => Date.now());
+        await db.query('UPDATE firm_access.operator_sessions SET expires_at=$1 WHERE digest=$2',
+          [new Date(now + 35000), panel.digest]);
+        await page.reload();
+        await firm.getByText('Accepted for delivery').waitFor();
+        const held = Promise.withResolvers<void>();
+        const received = Promise.withResolvers<void>();
+        type Poll = { fetch(): Promise<unknown>; fulfill(options: { response: unknown }): Promise<void> };
+        await page.route('**/internal/api/onboarding', async (route: Poll) => {
+          const response = await route.fetch();
+          received.resolve();
+          await held.promise;
+          await route.fulfill({ response });
+        }, { times: 1 });
+        await page.clock.runFor(30000);
+        await received.promise;
+        await page.clock.runFor(6000);
+        await firm.waitFor({ state: 'detached' });
+        held.resolve();
+        await status.filter({ hasText: 'No current verified assignments' }).waitFor();
+        assert.equal(await firm.count(), 0);
       } finally { await browser.close(); }
     }
     await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [panel.digest]);

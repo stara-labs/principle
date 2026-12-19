@@ -4,7 +4,7 @@ import styles from './OperatorPanel.module.css';
 type Case = {
   key: string; organization: string; recipient: string; email: string; replacement: boolean;
   firm: string | null; expiry: string | null; delivery: 'accepted' | 'unknown' | 'failed' | null;
-  reference: string | null; until: string;
+  reference: string | null; until: string; remaining: number; limit: number;
 };
 const path = '/internal/api/onboarding';
 const statuses = {
@@ -18,6 +18,9 @@ function OperatorPanel() {
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('Checking operator access…');
   const active = useRef(false);
+  const generation = useRef(0);
+  const tracked = useRef('');
+  const valid = (item: Case) => Date.parse(item.until) > Date.now() && item.limit > performance.now();
   const status = useRef<HTMLParagraphElement>(null);
 
   async function refresh(entry?: Case, background = false) {
@@ -25,6 +28,9 @@ function OperatorPanel() {
       if (entry) setMessage('Checking status. Review the current assignment before confirming again.');
       return;
     }
+    if (document.hidden || (entry && !valid(entry))) return;
+    const id = ++generation.current;
+    if (entry) tracked.current = entry.key;
     active.current = true;
     if (!background) setBusy(true);
     if (!background) setMessage(entry ? 'Submitting invitation…' : 'Checking operator access…');
@@ -40,24 +46,49 @@ function OperatorPanel() {
           uncertain = result.status !== 200;
         } catch { uncertain = true; }
       }
+      if (id !== generation.current) return;
+      const sent = performance.now();
       const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error();
-      const items: Case[] = await response.json();
+      const data: Case[] = await response.json();
+      if (id !== generation.current || document.hidden) return;
+      const items = data.map(item => ({ ...item, limit: sent + item.remaining })).filter(valid);
       setQueue(items);
-      const current = items.find(item => item.key === entry?.key);
-      if (!background) setMessage(uncertain || (entry && !current) ? 'Action unconfirmed. Check status before taking further action.'
+      const current = items.find(item => item.key === tracked.current);
+      setMessage((uncertain && !current?.delivery) || (entry && !current) ? 'Action unconfirmed. Check status before taking further action.'
         : current?.delivery ? statuses[current.delivery] : items.length ? 'Verified assignments updated.' : 'No current verified assignments.');
     } catch {
+      if (id !== generation.current) return;
       setQueue([]);
       setMessage('Access or status unavailable. Sign in again through Principle and check status before retrying.');
     } finally {
-      setBusy(false);
-      active.current = false;
-      if (entry) status.current?.focus();
+      if (id === generation.current) {
+        setBusy(false);
+        active.current = false;
+        if (entry) status.current?.focus();
+      }
     }
   }
 
   useEffect(() => {
+    if (!queue.length) return;
+    const delay = Math.min(...queue.map(item => Math.min(Date.parse(item.until) - Date.now(), item.limit - performance.now())));
+    const timer = window.setTimeout(() => {
+      setQueue(previous => previous.filter(valid));
+      setMessage('Assignment window ended. Check current access.');
+    }, Math.max(0, Math.ceil(delay)));
+    return () => window.clearTimeout(timer);
+  }, [queue]);
+
+  useEffect(() => {
+    const visibility = () => {
+      generation.current++;
+      active.current = false;
+      setQueue([]);
+      setMessage('Checking operator access…');
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener('visibilitychange', visibility);
     document.title = 'First administrator invitations | Principle';
     const hide = () => { document.body.hidden = true; };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
@@ -66,6 +97,8 @@ function OperatorPanel() {
     void refresh();
     const poll = window.setInterval(() => void refresh(undefined, true), 30000);
     return () => {
+      generation.current++;
+      document.removeEventListener('visibilitychange', visibility);
       window.clearInterval(poll);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', restore);
