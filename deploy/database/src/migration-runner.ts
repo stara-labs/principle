@@ -10,7 +10,7 @@ const manifest = [
   ['001-synthetic-records', '321f767d7b05f89247cf4a4a8267abb64dc08e6c0cab7477fda8045d9e6aab55'],
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
-  ['004-initial-delivery', 'a527f3a6292b212414040b5330220ab1320c87b21613d7c9c1eaa8561d8bed37'],
+  ['004-initial-delivery', '33db22464bf470d502dcf658fe99bb363133af974b56b3f0bf78cec8b0e626d4'],
 ] as const;
 
 function requireState(valid: boolean) {

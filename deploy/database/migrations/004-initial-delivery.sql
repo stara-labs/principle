@@ -52,14 +52,24 @@ CREATE FUNCTION protected_audit.record_initial_delivery() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_RELID <> 'firm_access.initial_handoffs'::regclass THEN RAISE EXCEPTION 'invalid source'; END IF;
-  INSERT INTO protected_audit.initial_delivery
-    (receipt_id, reference, evidence_id, verified_at, lifetime_minutes, outcome)
-  SELECT e.receipt_id, NEW.reference, c.evidence_id, c.verified_at, f.lifetime_minutes, NEW.delivery
-    FROM protected_audit.events e
-    JOIN firm_access.events f ON f.id = e.receipt_id
-    JOIN firm_access.invitations i ON i.id = e.invitation_id AND i.organization_id = e.organization_id
-    JOIN firm_access.initial_checks c ON c.approval_id = i.approval_id AND c.actor_id = e.actor_id
-    WHERE i.id = NEW.invitation_id AND e.outcome IN ('created','replaced');
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO protected_audit.initial_delivery
+      (receipt_id, reference, evidence_id, verified_at, lifetime_minutes, outcome)
+    SELECT e.receipt_id, NEW.reference, c.evidence_id, c.verified_at, f.lifetime_minutes, NEW.delivery
+      FROM protected_audit.events e
+      JOIN firm_access.events f ON f.id = e.receipt_id
+      JOIN firm_access.invitations i ON i.id = e.invitation_id AND i.organization_id = e.organization_id
+      JOIN firm_access.initial_checks c ON c.approval_id = i.approval_id AND c.actor_id = e.actor_id
+      WHERE i.id = NEW.invitation_id AND e.outcome IN ('created','replaced');
+  ELSE
+    -- The original verification can be refreshed before a late reply.
+    INSERT INTO protected_audit.initial_delivery
+      (receipt_id, reference, evidence_id, verified_at, lifetime_minutes, outcome)
+    SELECT d.receipt_id, d.reference, d.evidence_id, d.verified_at, d.lifetime_minutes, NEW.delivery
+      FROM protected_audit.initial_delivery d
+      JOIN protected_audit.events e USING (receipt_id)
+      WHERE d.reference = NEW.reference AND d.outcome = 'unknown' AND e.invitation_id = NEW.invitation_id;
+  END IF;
   IF NOT FOUND THEN RAISE EXCEPTION 'missing provisioning receipt'; END IF;
   RETURN NULL;
 END
@@ -103,11 +113,11 @@ BEGIN
       INSERT INTO firm_access.initial_handoffs(invitation_id) VALUES (offer.id) RETURNING * INTO STRICT handoff;
       attempt := handoff.attempt;
       address := offer.work_email;
-      firm := offer.organization_id;
       invitation := offer.id;
     ELSE
       SELECT * INTO STRICT handoff FROM firm_access.initial_handoffs WHERE invitation_id = offer.id;
     END IF;
+    firm := offer.organization_id;
     status := handoff.delivery;
     reference := handoff.reference;
     expires_at := offer.expires_at;

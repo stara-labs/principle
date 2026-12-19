@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 type Dispatch = Readonly<{ address: string; firm: string; invitation: string; attempt: string; expiresAt: Date }>;
 type Observation = Readonly<{ attempt: string; verdict: 'accepted' | 'failed' }>;
 type Sender = (dispatch: Dispatch, signal: AbortSignal) => Promise<Observation | null>;
-type Receipt = Readonly<{ reference: string; expiresAt: Date; status: 'unknown' | 'accepted' | 'failed' }>;
+type Receipt = Readonly<{ firm: string; reference: string; expiresAt: Date; status: 'unknown' | 'accepted' | 'failed' }>;
 
 // An independent adapter may reconcile a durable, exact-attempt observation
 // after restart. No operator or recipient input may supply that observation.
@@ -25,7 +25,7 @@ async function issueInitial(operator: Pool, observer: Pool, send: Sender, approv
     const { rows: [row] } = await operator.query('SELECT * FROM firm_access.issue_initial($1)', [id]);
     if (!row) return null;
     const { reference, expires_at: expiresAt, status, attempt, address, firm, invitation } = row;
-    if (!attempt) return { reference, expiresAt, status };
+    if (!attempt) return { firm, reference, expiresAt, status };
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -34,14 +34,14 @@ async function issueInitial(operator: Pool, observer: Pool, send: Sender, approv
       });
       const evidence = await Promise.race([timeout, send({ address, firm, invitation, attempt, expiresAt }, controller.signal)]);
       if (evidence && evidence.attempt === attempt && await observeInitial(observer, evidence)) {
-        return { reference, expiresAt, status: evidence.verdict };
+        return { firm, reference, expiresAt, status: evidence.verdict };
       }
     } catch {
       // Never echo sender diagnostics or infer failure after an ambiguous send.
     } finally {
       clearTimeout(timer);
     }
-    return { reference, expiresAt, status: 'unknown' };
+    return { firm, reference, expiresAt, status: 'unknown' };
   } catch {
     // A lost commit response must be retried with the same approval only.
     return null;

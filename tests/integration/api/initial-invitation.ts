@@ -57,17 +57,19 @@ async function checkInitialInvitation(db: pg.Pool, login: Login) {
   await db.query('ALTER TABLE protected_audit.initial_delivery RENAME TO unavailable');
   assert.equal(await issue(approval), null);
   await db.query('ALTER TABLE protected_audit.unavailable RENAME TO initial_delivery');
+  assert.equal((await db.query(`SELECT FROM firm_access.events
+    WHERE actor_id=$1 AND approval_id=$2 AND outcome='failed'`, [actor, approval])).rowCount, 1);
   assert.equal((await db.query('SELECT FROM firm_access.organizations WHERE partner_id=$1', [partner])).rowCount, 0);
   assert.equal(mail.length, 0);
   const results = await Promise.all([issue(approval), issue(approval)]);
   const original = mail[0];
   assert.equal(mail.length, 1);
   assert.equal(original.address, 'Named+Admin@example.test');
-  assert.ok(results.every(result => result && result.reference === results[0]?.reference
+  assert.ok(results.every(result => result && result.firm === original.firm && result.reference === results[0]?.reference
     && result.expiresAt.getTime() === original.expiresAt.getTime()));
   const receipt = await issue(approval);
-  assert.ok(receipt && receipt.status === 'accepted');
-  assert.deepEqual(Object.keys(receipt).sort(), ['expiresAt', 'reference', 'status']);
+  assert.ok(receipt && receipt.status === 'accepted' && receipt.firm === original.firm);
+  assert.deepEqual(Object.keys(receipt).sort(), ['expiresAt', 'firm', 'reference', 'status']);
   assert.equal(mail.length, 1);
   assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [original.firm])).rowCount, 0);
 
@@ -90,16 +92,20 @@ async function checkInitialInvitation(db: pg.Pool, login: Login) {
     WHERE id=$1 AND cancelled_at IS NOT NULL AND work_email=$2`, [original.invitation, original.address])).rowCount, 1);
   assert.equal(await observeInitial(observer, { attempt: randomUUID(), verdict: 'accepted' }), false);
   assert.equal((await issue(change.approval))?.status, 'unknown');
+  const snapshot = await db.query(`SELECT evidence_id, verified_at FROM protected_audit.initial_delivery
+    WHERE reference=$1`, [unknown?.reference]);
+  await db.query(`UPDATE firm_access.initial_checks SET evidence_id=gen_random_uuid(), verified_at=now()
+    WHERE approval_id=$1`, [change.approval]);
   for (let i = 0; i < 2; i++) {
     assert.ok(await observeInitial(observer, { attempt: replacement.attempt, verdict: 'accepted' }));
   }
   assert.equal((await issue(change.approval))?.status, 'accepted');
   assert.equal(mail.length, 2);
-  const evidence = await db.query(`SELECT e.actor_id, e.outcome, d.lifetime_minutes, d.outcome AS delivery
+  const evidence = await db.query(`SELECT e.actor_id, e.outcome, d.evidence_id, d.verified_at, d.lifetime_minutes, d.outcome AS delivery
     FROM protected_audit.initial_delivery d JOIN protected_audit.events e USING (receipt_id)
     WHERE d.reference=$1 ORDER BY d.outcome`, [unknown?.reference]);
   assert.deepEqual(evidence.rows, ['accepted','unknown'].map(delivery =>
-    ({ actor_id: actor, outcome: 'replaced', lifetime_minutes: 10, delivery })));
+    ({ ...snapshot.rows[0], actor_id: actor, outcome: 'replaced', lifetime_minutes: 10, delivery })));
   await db.query(`UPDATE firm_access.invitations SET issued_at=now()-interval '11 minutes',
     expires_at=now()-interval '1 minute' WHERE id=$1`, [replacement.invitation]);
   assert.equal(await issue(change.approval), null);
