@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { view } from './dom';
 import { describe, expect, it, vi } from 'vitest';
-import SessionCountdown from '../../../apps/web/private/SessionCountdown';
+import { SessionCountdown } from '../../../apps/web/src/SessionCountdown';
 
 const idle = { remainingMs: 60_000, deadline: 'idle' } as const;
 const absolute = { remainingMs: 120_000, deadline: 'absolute' } as const;

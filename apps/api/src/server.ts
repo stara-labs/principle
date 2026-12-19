@@ -73,18 +73,21 @@ function createApiServer(
   webRoot?: string,
   staff?: Invitations,
   activation?: ActivationHandler,
+  organization?: ActivationHandler,
 ) {
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
     if (activation && (request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
-    if (activation && get && webRoot && request.url === '/activate') {
+    if (organization && staff && request.url?.startsWith('/api/organization/')) return organization(request, response);
+    if (get && webRoot && ((activation && request.url === '/activate') ||
+        (organization && staff && request.url === '/organization'))) {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
       if (await serveWebFile(response, webRoot, '/', false)) return;
     }
     if (staff && request.url === '/api/admin/invitations') return invitations(request, response, staff);
-    if (staff && webRoot && request.url === '/admin/invitations') {
+    if (staff && !organization && webRoot && request.url === '/admin/invitations') {
       return invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false));
     }
     if (get && request.url === '/health') {

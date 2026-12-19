@@ -5,6 +5,8 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SignJWT } from 'jose';
 import type pg from 'pg';
+import { organization } from '../../../apps/api/src/organization.ts';
+import type { Invitations } from '../../../apps/api/src/invitations.ts';
 import { initialActivation } from '../../../apps/api/src/initial-activation.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 import { observeInitial } from './operator-panel.ts';
@@ -12,7 +14,13 @@ import type { Dispatch } from '../../../apps/operator/server/operator-panel.ts';
 import { certificate } from '../fixtures/identity/certificate.ts';
 import type { checkInitialInvitation, Login } from './initial-invitation.ts';
 
-async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login, setup: Awaited<ReturnType<typeof checkInitialInvitation>>) {
+async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login, setup: Awaited<ReturnType<typeof checkInitialInvitation>>, staff: Invitations) {
+  const home = await login('organization_reader');
+  await db.query(`
+    GRANT USAGE ON SCHEMA firm_access TO organization_reader;
+    GRANT EXECUTE ON FUNCTION firm_access.organization_entry(bytea), firm_access.end_session(bytea,uuid),
+      firm_access.session_time(bytea,uuid), firm_access.continue_session(bytea,uuid) TO organization_reader`);
+  await assert.rejects(home.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   const service = await login('initial_verifier');
   await db.query(`
     GRANT USAGE ON SCHEMA firm_access TO initial_verifier;
@@ -48,13 +56,14 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
   let duringRead: (() => Promise<void>) | undefined;
   let disabled = false;
   let origin = '';
-  const server = createApiServer(undefined, fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), undefined,
+  const server = createApiServer(undefined, fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), staff,
     (request, response) => initialActivation(origin, service, async key => {
       await duringRead?.();
       return {
       ...key, email, disabled, emailVerified: true, validAfterSeconds: now - 60,
       };
-    }, event => events.push(event))(request, response));
+    }, event => events.push(event))(request, response),
+    (request, response) => organization(origin, home, event => events.push(event))(request, response));
   const keys = mock.method(globalThis, 'fetch', async (url: string) => {
     assert.equal(url === 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com', true, 'certificate request destination');
     return Response.json({ fixture: cert });
@@ -64,7 +73,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     await once(server, 'listening');
     const address = server.address();
     assert.ok(address && typeof address === 'object', 'activation listener bound');
-    origin = 'http://' + loopback + ':' + address.port;
+    origin = staff.origin = 'http://' + loopback + ':' + address.port;
     const post = (offer: Dispatch, token: string, path = 'activation') => local(origin + '/api/initial/' + path, {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ token, invitation: offer.invitation, firm: offer.firm }),
@@ -116,12 +125,38 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     }
     await denied('replay', north, valid);
 
+    const handle = race.find(reply => reply.status === 204)!.headers.get('set-cookie')!.split(';')[0];
+    const access = (action: string, member = '', cookie = handle, source = origin) =>
+      local(origin + '/api/organization/' + action, {
+        method: 'POST', headers: { origin: source, cookie, 'content-type': 'application/json', ...(member ? { 'x-principle-member': member } : {}) },
+      });
+    await t.test('organization / missing session denied', async () => assert.equal((await access('entry', '', '')).status, 403));
+    await t.test('organization / foreign origin denied', async () => assert.equal((await access('entry', '', handle, 'https://other.example.test')).status, 403));
+    await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_entry');
+    try {
+      assert.equal((await access('entry')).status, 503, 'entry requires protected audit');
+    } finally {
+      await db.query('ALTER TABLE protected_audit.unavailable_entry RENAME TO events');
+    }
+    const entry = await access('entry');
+    assert.equal(entry.status, 200, 'organization / authorized entry before member lookup');
+    await t.test('organization / private response', () => assert.equal(entry.headers.get('cache-control'), 'private, no-store'));
+    const { member, ...view } = await entry.json();
+    await t.test('organization / exact firm and role', () => assert.deepEqual(view, { name: 'North Example', firm: north.firm, role: 'administrator' }));
+    await t.test('organization / foreign logout denied', async () => assert.equal((await access('logout', south.firm)).status, 403));
+    await t.test('organization / own clock available', async () => assert.equal((await access('time', member)).status, 200));
+    await t.test('organization / one protected entry', async () => assert.equal((await db.query(`SELECT FROM protected_audit.events
+      WHERE organization_id=$1 AND actor_id=$2 AND outcome='entered'`, [north.firm, member])).rowCount, 1));
+
+
     const proof = await sign('south');
+    let southCookie = '';
     if (process.env.INVITE_BROWSER) {
       const { chromium } = await import(process.env.INVITE_BROWSER);
       const browser = await chromium.launch();
       try {
-        const page = await browser.newPage({ viewport: { width: 320, height: 720 } });
+        const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
+        const page = await context.newPage();
         page.setDefaultTimeout(10000);
         await page.addInitScript((token: string) => {
           let first = true;
@@ -143,7 +178,11 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await page.getByRole('heading', { name: 'Join South Example as Organization Administrator?' }).waitFor();
         assert.equal((await page.context().cookies()).length, 0, 'no session before acceptance');
         await button('Accept invitation').press('Enter');
-        await page.getByText('Administrator setup complete').waitFor();
+        await page.locator('h1:focus').filter({ hasText: 'South Example' }).waitFor();
+        await t.test('organization / organization URL', () => assert.ok(page.url() === origin + '/organization'));
+        await page.getByText('Organization Administrator', { exact: true }).waitFor();
+        await page.getByText(/Use synthetic data only/).waitFor();
+        await t.test('organization / other firm hidden', async () => assert.equal(await page.getByText('North Example').count(), 0));
         const cookies = await page.context().cookies();
         assert.equal(cookies.length, 1, 'activation / exactly one session cookie');
         const cookie = cookies[0];
@@ -152,11 +191,80 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await t.test('cookie / secure', () => assert.equal(cookie.secure, true));
         await t.test('cookie / same site', () => assert.equal(cookie.sameSite, 'Strict'));
         await t.test('cookie / root path', () => assert.equal(cookie.path, '/'));
+        await page.locator('summary').press('Enter');
+        await page.getByText(/Lost access/).waitFor();
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await t.test('organization / fits at double text size', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
+        await page.emulateMedia({ forcedColors: 'active' });
+        await button('Invite a Firm Member').press('Enter');
+        await page.getByLabel('Work email', { exact: true }).fill('team@example.test');
+        await button('Send invitation').press('Enter');
+        await page.getByText('team@example.test', { exact: true }).waitFor();
+        await t.test('organization / one same-firm invitation', async () => assert.equal((await db.query(`SELECT FROM firm_access.staff_invitations
+          WHERE organization_id=$1 AND work_email='team@example.test'`, [south.firm])).rowCount, 1));
+
+        // A committed response may be lost. Closing and reopening the
+        // panel must keep the original action until explicit resolution.
+        type LostReply = {
+          request(): { method(): string };
+          fallback(): Promise<void>;
+          fetch(): Promise<{ status(): number }>;
+          abort(): Promise<void>;
+        };
+        const lost = async (route: LostReply) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          const response = await route.fetch();
+          committed = response.status();
+          await route.abort();
+        };
+        let committed = 0;
+        const endpoint = '**/api/admin/invitations';
+        await page.route(endpoint, lost);
+        await page.locator('fieldset:enabled').waitFor();
+        const failed = page.waitForEvent('requestfailed', {
+          predicate: (request: { method(): string; url(): string }) =>
+            request.method() === 'POST' && request.url() === origin + '/api/admin/invitations',
+        });
+        await Promise.all([failed, button('Resend').click()]);
+        await page.unroute(endpoint, lost);
+        assert.equal(committed, 200, 'organization / resend committed before lost reply');
+        await button('Retry resend').waitFor();
+        await button('Back to organization').press('Enter');
+        await page.getByText(/Reopen invitations/).waitFor();
+        await button('Invite a Firm Member').press('Enter');
+        await button('Retry resend').press('Enter');
+        await page.locator('fieldset:enabled').waitFor();
+        await button('Back to organization').press('Enter');
+        await t.test('organization / no standalone invitation route', async () => assert.equal((await context.request.get(origin + '/admin/invitations')).status(), 404));
+        const away = await context.newPage();
+        await away.goto(origin + '/organization');
+        await away.getByText('South Example').waitFor();
+        await away.goto(origin + '/activate');
+        const second = await context.newPage();
+        await second.goto(origin + '/organization');
+        await second.getByText('South Example').waitFor();
+        await second.getByRole('button', { name: 'Invite a Firm Member' }).press('Enter');
+        await second.getByText('team@example.test', { exact: true }).waitFor();
+        await button('Sign out').press('Enter');
+        await page.getByText('You signed out').waitFor();
+        await second.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+        await t.test('organization / second tab clears address', async () => assert.equal(await second.getByText('team@example.test', { exact: true }).count(), 0));
+        await t.test('organization / logout clears cookies', async () => assert.equal((await page.context().cookies()).length, 0));
+        await t.test('organization / old cookie denied', async () => assert.equal((await access('entry', '', cookie.name + '=' + cookie.value)).status, 403));
+        await away.goBack();
+        await away.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+        await t.test('organization / away tab clears firm', async () => assert.equal(await away.getByText('South Example').count(), 0));
+        await page.reload();
+        await page.getByText('We couldn’t verify access').waitFor();
+        await t.test('organization / home clears firm', async () => assert.equal(await page.getByText('South Example').count(), 0));
       } finally {
         await browser.close();
       }
     } else {
-      assert.equal((await post(south, proof)).status, 204, 'second firm activation');
+      const result = await post(south, proof);
+      assert.equal(result.status, 204, 'organization / second session created');
+      assert.ok(result.headers.has('set-cookie'), 'second session cookie required');
+      southCookie = result.headers.get('set-cookie')!.split(';')[0];
     }
     await t.test('activation / two commits', () => assert.equal(events.filter(event => event === 'activation.committed').length, 2));
     const rows = await db.query(`SELECT FROM firm_access.sessions s
@@ -166,6 +274,20 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         AND s.idle_until-s.started_at=interval '1 hour' AND s.hard_until-s.started_at=interval '8 hours'
         AND s.organization_id IN ($1,$2)`, [north.firm, south.firm]);
     await t.test('activation / scoped audited administrator sessions', () => assert.equal(rows.rowCount, 2));
+    await db.query("UPDATE firm_access.sessions SET idle_until=now()+interval '2 minutes' WHERE membership_id=$1", [member]);
+    const continued = await access('continue', member);
+    assert.equal(continued.status, 200, 'organization / Continue response before remaining time');
+    await t.test('organization / idle time refreshed', async () => assert.ok((await continued.json()).remainingMs > 3_500_000));
+    await db.query('UPDATE firm_access.memberships SET active=false WHERE id=$1', [member]);
+    await db.query('UPDATE firm_access.memberships SET active=true WHERE id=$1', [member]);
+    await t.test('organization / suspension ends entry', async () => assert.equal((await access('entry')).status, 403));
+    await t.test('organization / no continuation after suspension', async () => assert.equal((await access('continue', member)).status, 503));
+    assert.equal((await access('logout', member)).status, 204, 'organization / first logout');
+    if (!process.env.INVITE_BROWSER) {
+      const reply = await access('logout', '', southCookie);
+      assert.equal(reply.status, 204, 'organization / second logout');
+      await t.test('organization / second session closed', async () => assert.equal((await access('entry', '', southCookie)).status, 403));
+    }
   } finally {
     keys.mock.restore();
     const closed = server[Symbol.asyncDispose]();
