@@ -1,0 +1,112 @@
+# Internal staging admin · PRI-84
+
+This root depends on [the dedicated service](../../docs/engineering/operator-service.md)
+and staging network, database and private services access. It manages only
+`principle-staging-202611`. Keep `admin.principle.tax` entirely separate.
+No production credentials, data, audit records, IAM or delivery adapter belong here.
+The operator uses only the [web panel](../../docs/engineering/initial-onboarding.md).
+
+## Check without a cloud account
+
+From this directory, using OpenTofu 1.13.10 and the committed provider lock:
+
+```sh
+tofu fmt -check -recursive
+tofu init -backend=false -input=false -lockfile=readonly
+tofu validate
+tofu test
+```
+
+Run the offline release stubs with Bash 5 on Ubuntu, matching CI. Ensure
+`bash` on PATH also resolves to Bash 5 for child scripts. On macOS Bash 3.2,
+a failed conditional can continue past a missing version check under `set -e`.
+Keep the unpinned scenario as a hard failure on that shell.
+
+PR checks run these mock plans, [release stubs](../../tests/ops/staging-admin-release.test.sh)
+and [sink checks](../../tests/ops/operator-sink.sql) in disposable PostgreSQL.
+They cannot establish effective cloud permissions, DNS, real identity or delivery.
+
+## Ordered qualification gates
+
+Require separate owner approval for each live change. No apply in CI.
+
+1. Review the isolated state prefix and access to it. Bootstrap with release
+   unset and no operators. Reserve the IPv4 address, IAP backend and certificate,
+   registry, empty secret and isolated service accounts. There is no workload,
+   federation or runtime access yet. A DNS owner separately verifies and approves
+   the A record for `admin.staging.principle.tax`. Verify the managed certificate,
+   Google-managed IAP client and service agent. Reject inherited or broad access.
+2. Hold the database upgrade until the shared 002 job and rollback path are
+   replaced by compatible tooling. Rehearse restore. Install through 004 or the
+   later integrated onboarding version using migration-only authority, then
+   have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
+   on that staging instance. Require isolated database permissions, no inherited
+   privileges and private connectivity. Register approved actor UUIDs against
+   the exact backend role OID, login and verified email. Only the approved
+   identity service can register a revocable MFA session. The trusted approval
+   process must supply verified firm and recipient evidence. Neither exists in
+   this infrastructure. Keep access off until both are qualified.
+3. Provision distinct backend credentials for the observer and each authorized
+   principal outside OpenTofu. Leave unused roles NOLOGIN. Pin the dedicated
+   secret version per the service contract using the numeric backend ID output.
+   Keep only authorized versions enabled. The runtime can read the dedicated
+   secret. Treat both the runtime and anyone able to replace its image as
+   privileged. No human operator receives those credentials. Test only with
+   synthetic firms. The database sink records an attempt and timestamp after
+   checking the exact pending offer. No external mail leaves staging. Unknown
+   outcomes require protected review against receipts before resolution. Never
+   retry a send automatically. Maintain restricted receipts with the staging
+   evidence and its approved retention and purge process.
+4. Bootstrap a separately reviewed staging image by digest. Set release.image
+   and release.version, initially without users. Verify direct URL disabled,
+   only IAP invoker, restricted environment and instance access, fail-closed
+   identity, negative role checks, and effective inherited policies. Admit
+   only approved individual Stara users matching the server bindings. Qualify
+   real IAP plus MFA, denied requests and synthetic delivery behind the edge.
+5. After approval, protect GitHub environment `staging-admin-auto` with the
+   main-only branch policy and no bypass. Keep the dedicated federation pool
+   exclusive to this provider. Set enable_release_identity and separately
+   set the protected environment variable `STAGING_ADMIN_CONFIG_VERSION`
+   to the approved numeric `release.version`. Enable the repository variable
+   `STAGING_ADMIN_RELEASE_ENABLED=true` only after review.
+   [Automatic delivery](../../.github/workflows/staging-admin.yml) runs on a
+   new main push. It checks the packaged web tree in Chromium, transfers the
+   checked image by artifact ID and hash to an isolated OIDC job, pushes a
+   unique immutable tag, and verifies the no-traffic revision, digest, service
+   account and startup readiness before shifting traffic. The revision must
+   mount `staging-admin-config` at `/var/run/operator/config.json` using the
+   exact approved numeric version. Missing or inconsistent metadata stops
+   promotion. The workflow never reads the secret payload.
+   Repeat the protected browser walkthrough for release qualification.
+
+## Credential cutover and rollback rehearsal
+
+Require separate approval for the rehearsal and each actual cutover. Use
+staging only. The process reads configuration once at startup. A warm pool
+can hide invalid credentials. Keeping a Secret Manager version enabled does
+not restore a rotated PostgreSQL password.
+
+1. Pause image-only releases, drain or stop queued and active runs, and
+   restrict access. Record the current traffic and approved recovery image,
+   compatible schema and credential plan. Stop on uncertainty.
+2. Under database and secret owner control, prepare valid credentials and a
+   pinned configuration. Update the protected version expectation separately.
+   Keep values outside logs, workflow inputs and state. Do not assume
+   OpenTofu configuration changes preserve the serving traffic split.
+3. Before admitting users, verify the actual candidate revision, immutable
+   digest, runtime identity and mounted numeric version. Force a cold start
+   and verify fresh database connections for every required principal.
+   Exercise the protected panel with named IAP and MFA, a synthetic assignment
+   and test receipt. Check denied access and protected audit evidence.
+4. Rehearse recovery with a known-good image, still-valid credentials and
+   compatible schema. If needed create a new revision of that image with a
+   new authorized pin. Never restore suspect credentials. Repeat the cold
+   start and protected checks before authorizing traffic. Read back the
+   actual traffic after any change or interruption. Use forward schema
+   repair. Never downgrade the ledger or repeat provisioning.
+5. Record revision, digest, numeric version, traffic and verification receipt
+   in the restricted release record. Resume automation only when the approved
+   pin matches serving configuration and recovery has been qualified.
+
+Offline tests exercise the metadata guard only. Live rotation, cold starts
+and the protected walkthrough require separate qualification.

@@ -75,6 +75,13 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
           tofu test
+      - name: Validate isolated admin deployment without credentials
+        run: |
+          tofu -chdir=infra/staging-admin fmt -check -recursive
+          tofu -chdir=infra/staging-admin init -backend=false -input=false -lockfile=readonly
+          tofu -chdir=infra/staging-admin validate
+          tofu -chdir=infra/staging-admin test
+          bash tests/ops/staging-admin-release.test.sh
       - name: Build and verify the marker without cloud credentials
         shell: bash
         run: |

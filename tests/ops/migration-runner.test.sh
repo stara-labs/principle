@@ -135,6 +135,9 @@ docker exec "$app" node --input-type=module -e '
   if (!(await fetch(origin + "/health/ready")).ok ||
       (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
 '
+# Close the disposable app pool before the staging sink test renames this database.
+docker rm -f "$app" >/dev/null
+app=''
 # Mutate only a temporary copy inside a disposable container.
 if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$PRI20_APP_IMAGE" sh -ec '
   cp -R /app/deploy /app/apps /tmp/
@@ -194,5 +197,11 @@ SQL
   job "$DATABASE_TOOLS_IMAGE" migrate
   [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
   reject
+  # Both databases exist only in this network-isolated disposable container.
+  sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO legacy_test'
+  sql -d postgres -c 'ALTER DATABASE staff_upgrade RENAME TO principle_staging'
+  sql < infra/staging-admin/bootstrap.sql
+  sql < tests/ops/operator-sink.sql
+  echo 'Verified staging-only receipt and backend grants.'
   echo 'Verified tooling-only staff upgrade, digest, rerun and shared-job refusal.'
 fi
