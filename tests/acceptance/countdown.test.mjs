@@ -61,21 +61,30 @@ test('keyboard continuation with reordered server responses', async t => {
       await page.getByRole('timer').filter({ hasText: '1:00' }).waitFor();
       await t.test('poll only reads', async () => assert.deepEqual(await calls(), ['read', 'read']));
       await page.keyboard.press('Tab');
-      await t.test('visible focus', async () => assert.ok(await button.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle === 'solid')));
+      await t.test('visible focus', async () => assert.ok(await button.evaluate(el => el.matches(':focus-visible'))));
+      await t.test('focus outline', async () => assert.equal(await button.evaluate(el => getComputedStyle(el).outlineStyle), 'solid'));
       await t.test('button height', async () => assert.equal(await button.evaluate(el => el.offsetHeight), 28));
       await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-      await t.test('text scaling', async () => assert.ok(await button.evaluate(el => getComputedStyle(el).fontSize === '24px' &&
-        el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)));
+      const scaled = await button.evaluate(el => ({
+        size: getComputedStyle(el).fontSize, fits: el.scrollWidth <= el.clientWidth,
+        viewport: document.documentElement.scrollWidth <= innerWidth,
+      }));
+      await t.test('text scaling', () => assert.equal(scaled.size, '24px'));
+      await t.test('scaled label fits', () => assert.ok(scaled.fits));
+      await t.test('scaled page fits', () => assert.ok(scaled.viewport));
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.emulateMedia({ forcedColors: 'active' });
       await page.evaluate(() => { document.body.style.zoom = '200%'; });
-      await t.test('forced colors layout', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      await t.test('forced colors page width', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
+      await t.test('zoomed status fits', async () => assert.ok(await page.evaluate(() =>
         document.querySelector('[role=status]').parentElement.getBoundingClientRect().right <= innerWidth)));
       const width = await button.evaluate(el => el.offsetWidth);
       await page.keyboard.press(outcome === 'continued' ? 'Space' : 'Enter');
       await status.filter({ hasText: 'Continuing' }).waitFor();
       await t.test('pending action disabled', async () => assert.ok(await button.isDisabled()));
-      await t.test('stable pending action', async () => assert.ok(await button.evaluate((el, width) => el.offsetWidth === width && document.activeElement === el, width)));
+      const pending = await button.evaluate(el => ({ width: el.offsetWidth, focus: document.activeElement === el }));
+      await t.test('stable pending width', () => assert.equal(pending.width, width));
+      await t.test('pending action keeps focus', () => assert.ok(pending.focus));
       await page.keyboard.press('Enter');
       await t.test('one write', async () => assert.deepEqual(await calls(), ['read', 'read', 'write']));
       if (outcome === 'uncertain') {

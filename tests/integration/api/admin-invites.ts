@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import { checkPanel } from './operator-panel.ts';
 import { checkInitialInvitation } from './initial-invitation.ts';
@@ -109,7 +110,7 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       assert.equal((await api({...issue,role:'administrator'})).status,400);
       await t.test('admin-invites / no unauthorized mail', () => assert.equal(mail.length,0));
       for (const reply of await Promise.all([api(issue),api(issue)])) assert.equal(reply.status,200);
-      await t.test('admin-invites / exact mailbox', () => assert.deepEqual(mail,[issue.email]));
+      await t.test('admin-invites / exact mailbox', () => assert.equal(isDeepStrictEqual(mail, [issue.email]), true));
       const {reference,expiresAt} = (await list()).offers[0];
       assert.deepEqual(await list(),{firm,offers:[{reference,expiresAt,email:issue.email,delivery:'sent'}]});
       assert.deepEqual(await (await api(undefined,other.token)).json(),{firm:other.firm,offers:[]});

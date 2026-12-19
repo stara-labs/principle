@@ -64,18 +64,20 @@ test('entry recovery', async t => {
         await page.locator('h1').focus();
         await page.addStyleTag({ content: 'html { font-size: 200% }' });
         await t.test('text scaling', async () => assert.equal(await page.locator('button').evaluate(el => getComputedStyle(el).fontSize), '24px'));
-        await t.test('scaled layout', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        await t.test('scaled width', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
+        await t.test('scaled height', async () => assert.ok(await page.evaluate(() =>
           [...document.querySelectorAll('main *')].every(el => el.scrollHeight <= el.clientHeight))));
         const action = page.locator('button');
         const label = await action.textContent();
         await action.evaluate(el => { el.textContent = 'Return to the start of the sign-in process'; });
-        await t.test('long label fits', async () => assert.ok(await action.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)));
+        await t.test('long label width', async () => assert.ok(await action.evaluate(el => el.scrollWidth <= el.clientWidth)));
+        await t.test('long label height', async () => assert.ok(await action.evaluate(el => el.scrollHeight <= el.clientHeight)));
         await action.evaluate((el, text) => { el.textContent = text; }, label);
         await page.emulateMedia({ forcedColors: 'active' });
         await page.keyboard.press('Tab');
         await t.test('forced colors focus', async () => assert.equal(await page.locator('button:focus').count(), 1));
-        await t.test('forced colors outline', async () => assert.ok(await page.locator('button').evaluate(el =>
-          matchMedia('(forced-colors: active)').matches && getComputedStyle(el).outlineStyle === 'solid')));
+        await t.test('forced colors active', async () => assert.ok(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)));
+        await t.test('forced colors outline', async () => assert.equal(await action.evaluate(el => getComputedStyle(el).outlineStyle), 'solid'));
         await page.keyboard.press('Enter');
         await page.emulateMedia({ forcedColors: 'none' });
         await page.getByText('Fresh sign-in fixture').waitFor({ timeout: 2000 });

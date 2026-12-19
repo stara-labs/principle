@@ -16,7 +16,7 @@ for (const path of git('ls-tree', '-r', '--name-only', revision, 'tests').split(
       if (/^(test|it|t\.test)$|^it\.each\(/.test(name)) {
         const current = { count: 0 };
         declarations++;
-        ts.forEachChild(node, child => visit(child, current));
+        ts.forEachChild(node, child => visit(child, current, loop));
         if (current.count > 1) multiple++;
         return;
       }

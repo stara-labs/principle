@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -99,7 +100,7 @@ export async function checkStaffIssue(t: TestContext, db: pg.Pool, connection: s
     assert.ok(left && right);
     await t.test('staff-issue / stable reference', () => assert.equal(left.reference, right.reference));
     await t.test('staff-issue / original expiry', () => assert.deepEqual(left.expiresAt, right.expiresAt));
-    await t.test('staff-issue / one delivery', () => assert.deepEqual(sent, [address]));
+    await t.test('staff-issue / one delivery', () => assert.equal(isDeepStrictEqual(sent, [address]), true));
     const status = await issue(id);
     await t.test('staff-issue / safe status', () => assert.deepEqual(status, { reference: left.reference, expiresAt: left.expiresAt, delivery: 'sent' }));
     assert.equal(await issue(id, 'new@firm.example'), null);

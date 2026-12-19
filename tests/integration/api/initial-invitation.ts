@@ -70,7 +70,7 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
   const results = await Promise.all([issue(approval), issue(approval)]);
   const original = mail[0];
   await t.test('initial-invitation / one initial delivery', () => assert.equal(mail.length, 1));
-  await t.test('initial-invitation / exact recipient', () => assert.equal(original.address, 'Named+Admin@example.test'));
+  await t.test('initial-invitation / exact recipient', () => assert.equal((original.address) === 'Named+Admin@example.test', true));
   assert.ok(results.every(result => result && result.firm === original.firm && result.reference === results[0]?.reference
     && result.expiresAt.getTime() === original.expiresAt.getTime()));
   const receipt = await issue(approval);
@@ -91,7 +91,7 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
   assert.equal(await issue(approval), null);
   await t.test('initial-invitation / one replacement', () => assert.equal(mail.length, 2));
   const replacement = mail[1];
-  await t.test('initial-invitation / corrected address', () => assert.equal(replacement.address, 'changed@example.test'));
+  await t.test('initial-invitation / corrected address', () => assert.equal((replacement.address) === 'changed@example.test', true));
   await t.test('initial-invitation / same firm', () => assert.equal(replacement.firm, original.firm));
   await t.test('initial-invitation / new invitation', () => assert.notEqual(replacement.invitation, original.invitation));
   assert.equal((await db.query(`SELECT FROM firm_access.invitations

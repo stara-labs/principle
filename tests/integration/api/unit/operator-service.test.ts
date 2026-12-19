@@ -46,10 +46,10 @@ async function deliver(address: string) {
   return { verdict: result?.verdict, calls };
 }
 
-for (const [address, verdict, count] of [
-  ['person@other.test', 'failed', 0],
-  ['person@example.test', 'accepted', 1],
+for (const [label, address, verdict, count] of [
+  ['outside sink', 'person@other.test', 'failed', 0],
+  ['synthetic sink', 'person@example.test', 'accepted', 1],
 ] as const) {
-  test(address + ' returns ' + verdict, async () => assert.equal((await deliver(address)).verdict, verdict));
-  test(address + ' makes ' + count + ' sink calls', async () => assert.equal((await deliver(address)).calls, count));
+  test(label + ' returns ' + verdict, async () => assert.equal((await deliver(address)).verdict, verdict));
+  test(label + ' makes ' + count + ' sink calls', async () => assert.equal((await deliver(address)).calls, count));
 }

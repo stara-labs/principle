@@ -172,7 +172,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
         await firm.getByText(/Support reference/).waitFor();
         await t.test('operator-panel / one initial send', () => assert.equal(deliveries.length, 1));
         const old = deliveries[0];
-        await t.test('operator-panel / approved mailbox', () => assert.equal(old.address, item.email));
+        await t.test('operator-panel / approved mailbox', () => assert.equal((old.address) === item.email, true));
         const change = await approve('Corrected@example.test', first.partner, old.invitation);
         await verify(change.approval, 'River CPA');
         await page.getByRole('button', { name: 'Check status' }).press('Enter');
@@ -181,7 +181,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: Awaited<ReturnType<ty
         await firm.getByText('Accepted for test delivery').waitFor();
         await t.test('operator-panel / one correction', () => assert.equal(deliveries.length, 2));
         await t.test('operator-panel / stable firm', () => assert.equal(deliveries[1].firm, old.firm));
-        await t.test('operator-panel / corrected mailbox', () => assert.equal(deliveries[1].address, 'Corrected@example.test'));
+        await t.test('operator-panel / corrected mailbox', () => assert.equal((deliveries[1].address) === 'Corrected@example.test', true));
         await t.test('operator-panel / stale command denied', async () => assert.equal((await post(cookie)).status, 403));
         await t.test('operator-panel / old invitation cancelled', async () => assert.equal((await db.query('SELECT FROM firm_access.invitations WHERE id=$1 AND cancelled_at IS NOT NULL', [old.invitation])).rowCount, 1));
         await t.test('operator-panel / no membership', async () => assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [old.firm])).rowCount, 0));

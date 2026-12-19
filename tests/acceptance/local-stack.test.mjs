@@ -207,13 +207,16 @@ async function assertStyledShell(t, page, theme) {
       fontLoaded: faces.some((face) => face.family.replaceAll('"', '') === 'Inter Variable' && face.status === 'loaded'),
     };
   });
-  await t.test(`${theme}: Principle frame tokens loaded`, () => assert.ok(actual.navToken > 0 && actual.contextToken > 0));
+  await t.test(`${theme}: navigation token`, () => assert.ok(actual.navToken > 0));
+  await t.test(`${theme}: context token`, () => assert.ok(actual.contextToken > 0));
   await t.test(`${theme}: rendered navigation width`, () => assert.equal(actual.nav, actual.navToken));
   await t.test(`${theme}: rendered context width`, () => assert.equal(actual.context, actual.contextToken));
-  await t.test(`${theme}: shell has navigation width and content spacing`, () => assert.ok(actual.nav > 180 && actual.inset >= 12));
+  await t.test(`${theme}: navigation width`, () => assert.ok(actual.nav > 180));
+  await t.test(`${theme}: content spacing`, () => assert.ok(actual.inset >= 12));
   await t.test('theme ' + theme, () => assert.equal(actual.scheme, theme));
   await t.test(`${theme}: workspace and panel use distinct surfaces`, () => assert.notEqual(actual.workspace, actual.panel));
-  await t.test(`${theme}: bundled Inter font is in use`, () => assert.ok(actual.fontUsed && actual.fontLoaded));
+  await t.test(`${theme}: bundled Inter font is in use`, () => assert.ok(actual.fontUsed));
+  await t.test(`${theme}: Inter font loaded`, () => assert.ok(actual.fontLoaded));
   return actual.workspace;
 }
 
@@ -273,7 +276,9 @@ async function assertShellsInChromium(t, appOrigin) {
         const sizeNow = async () => Number(await resize.getAttribute('aria-valuenow'));
         const min = Number(await resize.getAttribute('aria-valuemin'));
         const max = Number(await resize.getAttribute('aria-valuemax'));
-        await t.test('width range', async () => assert.ok(min > 0 && max > min && await sizeNow() > min));
+        await t.test('positive minimum width', () => assert.ok(min > 0));
+        await t.test('ordered limits', () => assert.ok(max > min));
+        await t.test('initial width exceeds minimum', async () => assert.ok(await sizeNow() > min));
         await page.keyboard.press('Home');
         await t.test('minimum', async () => assert.equal(await sizeNow(), min));
         await page.keyboard.press('ArrowLeft');

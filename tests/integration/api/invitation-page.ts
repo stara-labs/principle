@@ -47,7 +47,7 @@ async function exercisePage(t: TestContext, origin: string, token: string, other
     await switchSession(other);
     await button('Refresh list').click();
     await page.getByText(/Your firm changed/).waitFor();
-    await t.test('invitation-page / address cleared', async () => assert.equal(await address.inputValue(),''));
+    await t.test('invitation-page / address cleared', async () => assert.equal((await address.inputValue()) === '', true));
     await switchSession(token);
     await page.reload();
     await text('No pending invitations.');

@@ -34,13 +34,16 @@ describe.each([
   });
 });
 
-const reasons = ['suspended', 'removed', 'frozen', 'wrong-firm', 'person@example.invalid', 'https://example.invalid'];
+const reasons = [
+  ['suspension', 'suspended'], ['removal', 'removed'], ['freeze', 'frozen'],
+  ['wrong firm', 'wrong-firm'], ['address', 'person@example.invalid'], ['URL', 'https://example.invalid'],
+];
 describe.each(reasons)(
-  'neutral response for %s', reason => {
+  'neutral response for %s', (_label, reason) => {
     function change() {
       const { mount, show, start, button } = renderFailure('unverified');
       const neutral = mount.textContent;
-      for (const next of reasons) {
+      for (const [, next] of reasons) {
         button.focus();
         show(next);
         if (next === reason) break;
@@ -55,7 +58,7 @@ describe.each(reasons)(
       const { mount, neutral } = change();
       expect(mount.textContent).toBe(neutral);
     });
-    it('does not reflect the reason', () => expect(change().mount.innerHTML).not.toContain(reason));
+    it('does not reflect the reason', () => expect(change().mount.innerHTML.includes(reason)).toBe(false));
     it('has no link or data entry', () => expect(change().mount.querySelector('a, form, input')).toBeNull());
     it('does not sign in automatically', () => expect(change().start).not.toHaveBeenCalled());
   },

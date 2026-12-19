@@ -73,7 +73,7 @@ export async function checkFirmAccess(t: TestContext, db: pg.Pool, connectionStr
     }
     assert.equal((await rows('organizations')).length, 1);
     const [invite] = await rows('invitations');
-    await t.test('firm-access / exact work address', () => assert.equal(invite.work_email, recipient));
+    await t.test('firm-access / exact work address', () => assert.equal((invite.work_email) === recipient, true));
     await t.test('firm-access / administrator name', () => assert.equal(invite.administrator_name, 'Example Person'));
     await t.test('firm-access / approved lifetime', () => assert.equal(invite.expires_at - invite.issued_at, 600_000));
     await t.test('firm-access / invitation reference', () => assert.equal(invite.id, created.invitation_id));
@@ -81,12 +81,12 @@ export async function checkFirmAccess(t: TestContext, db: pg.Pool, connectionStr
     await t.test('firm-access / initially pending', () => assert.equal(invite.cancelled_at, null));
     const events = await rows('events');
     await t.test('firm-access / event count', () => assert.equal(events.length, 11));
-    await t.test('firm-access / creation evidence', () => assert.equal(events.filter(event => event.outcome === 'denied').length, 2));
-    await t.test('firm-access / replay evidence', () => assert.equal(events.filter(event => event.outcome === 'failed').length, 1));
+    await t.test('firm-access / denied events', () => assert.equal(events.filter(event => event.outcome === 'denied').length, 2));
+    await t.test('firm-access / failed events', () => assert.equal(events.filter(event => event.outcome === 'failed').length, 1));
     await t.test('firm-access / recipient privacy', () => assert.equal(JSON.stringify(events).includes(recipient), false));
     const receipt = events.find(event => event.outcome === 'created');
     await t.test('firm-access / operator identity', () => assert.equal(receipt.actor_id, actor));
-    await t.test('firm-access / operator address', () => assert.equal(receipt.operator_email, 'operator@principle.example'));
+    await t.test('firm-access / operator address', () => assert.equal((receipt.operator_email) === 'operator@principle.example', true));
     await t.test('firm-access / receipt invitation', () => assert.equal(receipt.invitation_id, invite.id));
     await t.test('firm-access / receipt lifetime', () => assert.equal(receipt.lifetime_minutes, 10));
 
@@ -112,9 +112,9 @@ export async function checkFirmAccess(t: TestContext, db: pg.Pool, connectionStr
     await t.test('firm-access / two records', () => assert.equal(invitations.length, 2));
     const original = invitations.find(row => row.id === invite.id);
     assert.ok(original.cancelled_at);
-    await t.test('firm-access / original recipient', () => assert.equal(original.work_email, recipient));
+    await t.test('firm-access / original recipient', () => assert.equal((original.work_email) === recipient, true));
     const active = invitations.find(row => !row.cancelled_at);
-    await t.test('firm-access / corrected recipient', () => assert.equal(active.work_email, 'other@work.example'));
+    await t.test('firm-access / corrected recipient', () => assert.equal((active.work_email) === 'other@work.example', true));
     await t.test('firm-access / new lifetime', () => assert.equal(active.expires_at - active.issued_at, 300_000));
     const replaced = (await rows('events')).find(event => event.outcome === 'replaced');
     await t.test('firm-access / cancelled reference', () => assert.equal(replaced.cancelled_invitation_id, invite.id));

@@ -133,7 +133,7 @@ export async function checkAudit(t: TestContext, db: pg.Pool, connectionString: 
     await t.test('audit / original receipt', () => assert.deepEqual(events.find(row => row.receipt_id === event.receipt_id), event));
     const replay = events.find(row => row.outcome === 'replayed');
     await t.test('audit / replay actor', () => assert.equal(replay.actor_id, actor));
-    await t.test('audit / verified replay address', () => assert.equal(replay.verified_email, 'new@work.example'));
+    await t.test('audit / verified replay address', () => assert.equal((replay.verified_email) === 'new@work.example', true));
     await t.test('audit / original invitation reference', () => assert.equal(replay.invitation_id, created.invitation_id));
     await t.test('audit / second firm evidence', () => assert.equal(events.find(row => row.organization_id === other.organization_id).invitation_id, other.invitation_id));
   } finally {

@@ -95,8 +95,8 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
   await t.test('invitations / one offer', () => assert.equal(original.length, 1));
   await t.test('invitations / firm binding', () => assert.equal(original[0].organization_id, org));
   await t.test('invitations / offer binding', () => assert.equal(original[0].id, id));
-  await t.test('invitations / recipient', () => assert.equal(original[0].recipient, alex));
-  await t.test('invitations / delivery target', () => assert.equal(original[0].delivered_to, alex));
+  await t.test('invitations / recipient', () => assert.equal((original[0].recipient) === alex, true));
+  await t.test('invitations / delivery target', () => assert.equal((original[0].delivered_to) === alex, true));
   await t.test('invitations / lifetime', () => assert.equal(original[0].lifetime, 600));
   await t.test('invitations / active original', () => assert.equal(original[0].cancelled_at, null));
   assert.deepEqual(await cancel(id), denied);
@@ -130,8 +130,8 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
   const rows = await snapshot();
   await t.test('invitations / two offers', () => assert.equal(rows.length, 2));
   assert.ok(rows[0].cancelled_at instanceof Date);
-  await t.test('invitations / original address', () => assert.equal(rows[0].recipient, alex));
-  await t.test('invitations / corrected address', () => assert.equal(rows[1].delivered_to, sam));
+  await t.test('invitations / original address', () => assert.equal((rows[0].recipient) === alex, true));
+  await t.test('invitations / corrected address', () => assert.equal((rows[1].delivered_to) === sam, true));
   await t.test('invitations / replacement lifetime', () => assert.equal(rows[1].lifetime, 300));
   await t.test('invitations / active replacement', () => assert.equal(rows[1].cancelled_at, null));
   await owner.query("DELETE FROM provisioning.invitation_permissions WHERE action = 'issue'");
@@ -167,9 +167,9 @@ export async function checkInvitations(t: TestContext, owner: pg.Pool, operator:
     assert.ok(![password, '@'].some(value => JSON.stringify(e).includes(value)));
     if (e.outcome !== 'denied') assert.equal(e.organization_id, org);
   }
-  await t.test('invitations / events for original', () => assert.deepEqual(events.filter(e => e.invitation_id === second).map(e => e.action + '/' + e.outcome).sort(),
+  await t.test('invitations / replacement events', () => assert.deepEqual(events.filter(e => e.invitation_id === second).map(e => e.action + '/' + e.outcome).sort(),
     ['cancel/cancelled', 'delivery/captured', 'delivery/failed', 'issue/issued', 'issue/replayed', 'issue/replayed']));
-  await t.test('invitations / event actions', () => assert.equal(events.filter(e => e.action === 'delivery').length, 4));
+  await t.test('invitations / delivery event count', () => assert.equal(events.filter(e => e.action === 'delivery').length, 4));
   assert.ok(events.some(e => e.action === 'cancel' && e.outcome === 'denied'));
   for (const table of ['invitation_permissions', 'first_admin_invitations', 'invitation_events', 'test_delivery']) {
     await assert.rejects(operator.query('SELECT * FROM provisioning.' + table), { code: '42501' });
