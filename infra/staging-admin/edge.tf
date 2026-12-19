@@ -1,0 +1,100 @@
+resource "google_compute_region_network_endpoint_group" "admin" {
+  count                 = local.enabled
+  name                  = local.name
+  region                = "us-central1"
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = google_cloud_run_v2_service.admin[0].name
+  }
+}
+
+resource "google_compute_backend_service" "edge" {
+  name                  = local.name
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTP"
+
+  dynamic "backend" {
+    for_each = google_compute_region_network_endpoint_group.admin
+    content {
+      group = backend.value.id
+    }
+  }
+
+  iap {
+    enabled = true
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
+  count    = local.enabled
+  project  = local.project
+  location = "us-central1"
+  name     = google_cloud_run_v2_service.admin[0].name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:service-819610010044@gcp-sa-iap.iam.gserviceaccount.com"
+}
+
+resource "google_iap_web_backend_service_iam_member" "reviewer" {
+  count               = local.enabled * nonsensitive(length(var.operators))
+  project             = local.project
+  web_backend_service = google_compute_backend_service.edge.name
+  role                = "roles/iap.httpsResourceAccessor"
+  member              = var.operators[count.index]
+}
+
+resource "google_compute_url_map" "edge" {
+  name = local.name
+  default_url_redirect {
+    host_redirect = local.host
+    strip_query   = true
+  }
+
+  host_rule {
+    hosts        = [local.host]
+    path_matcher = "staging"
+  }
+  path_matcher {
+    name            = "staging"
+    default_service = google_compute_backend_service.edge.id
+  }
+}
+
+resource "google_compute_managed_ssl_certificate" "edge" {
+  name = local.name
+  managed {
+    domains = [local.host]
+  }
+}
+
+resource "google_compute_ssl_policy" "edge" {
+  name            = local.name
+  profile         = "MODERN"
+  min_tls_version = "TLS_1_2"
+}
+
+resource "google_compute_target_https_proxy" "edge" {
+  name             = local.name
+  url_map          = google_compute_url_map.edge.id
+  ssl_certificates = [google_compute_managed_ssl_certificate.edge.id]
+  ssl_policy       = google_compute_ssl_policy.edge.id
+}
+
+resource "google_compute_global_forwarding_rule" "https" {
+  name                  = local.name
+  target                = google_compute_target_https_proxy.edge.id
+  ip_address            = google_compute_global_address.edge.address
+  port_range            = "443"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+
+  depends_on = [
+    google_iap_web_backend_service_iam_member.reviewer,
+    google_cloud_run_v2_service_iam_member.iap_invoker,
+  ]
+}
+
+output "staging_a_record" {
+  description = "Reserved IPv4 for the staging DNS A record."
+  value       = google_compute_global_address.edge.address
+}
+resource "google_compute_global_address" "edge" { name = local.name }
+output "audience_backend_id" { value = google_compute_backend_service.edge.generated_id }
