@@ -1,0 +1,236 @@
+# Testing and evidence
+
+[Checklist](../../CONTRIBUTING.md#delivery-checklist) · [File placement](standards.md#file-placement) · [Delivery](delivery.md)
+
+[Control evidence](#control-evidence) · [Repository checks](#repository-checks) · [Release checks](#release-checks) · [Local stack](#local-stack) · [Database](#synthetic-api-database)
+
+## Impact and evidence
+
+Trace each changed behavior to its callers, dependencies, data and permissions.
+Include paths that should stay unchanged, such as older clients or deployed job
+commands. Explain which checks cover those paths, where a check is inapplicable
+and what remains unverified. Use synthetic inputs and disposable environments.
+
+| Change | Exercise the actual path | Check the boundary |
+| --- | --- | --- |
+| UI | Use the built page and keyboard through completion | Loading, empty and failure states, focus, zoom and accessible feedback |
+| API | Send a request through the server and inspect the response and stored effect | Denial, wrong scope, replay or concurrency where applicable |
+| Database or packaging | Run the packaged command against disposable PostgreSQL | Clean install, upgrade, rerun, rollback, old image and minimum grants |
+| Documentation | Start from both entry points and follow the instructions | Check links, anchors, examples and commands against current scripts |
+
+Record the revision, environment, steps, expected and observed results, and
+limitations. For example, verify that a fresh packaged app is ready with no sample,
+then explicitly seed and confirm the same image serves the sample. Record both
+observations. A fixture-only result cannot establish live behavior.
+
+## Control evidence
+
+Engineering produces evidence and links it to the exact revision in Linear.
+Independent QA checks results and Security verifies security evidence. John retains
+technical release sign-off. Product acceptance remains separate and unchanged.
+Keep sensitive findings restricted and link only a sanitized disposition publicly.
+
+| Control | Current status | Evidence to review |
+| --- | --- | --- |
+| Lint and types | Required on every PR through `npm run check` | Successful lint and standalone type checks. When changing these gates, verify that a known violation and type error each fail. |
+| Code coverage | Report lines and branches for each suite on PRs. No percentage minimum yet. | [Suite totals](#coverage-reports), scope and gaps. Set minimums after baseline evidence. |
+| Performance | Pre-pilot release gate. [Database deadline tests](../../tests/integration/api/postgres.test.ts) and browser smoke cover limited behavior. Journey budgets remain open. | Agreed budgets and repeated measurements of median and tail latency on fixed journeys, data and resources. |
+| Pressure and load | Pre-pilot release gate. A four-connection queue test leaves sustained capacity unverified. | Repeatable workload, concurrency, ramp, duration, throughput, latency, errors, saturation and recovery against agreed limits. |
+| Penetration testing | Independent authorized assessment required before pilot. [Role isolation](../../tests/ops/staging-db-roles.test.sh) and [authorization tests](../../tests/integration/api/request-guard.ts) alone cannot qualify a release. | Restricted scope approval, independent assessor, build, date, findings, remediation and retest disposition. |
+| Mutation testing | Start with non-blocking reports for authentication, invitations and sessions. No runner configured here. | Fixed mutation set, passing baseline, detected, surviving and uncovered mutations, justified exclusions and retest results. |
+
+The pre-pilot gates require evidence beyond this repository's PR workflow. External
+results are unknown until verified. This guide authorizes no live testing. Choose
+remaining tools, cadence and numerical thresholds after baseline review.
+
+## Repository checks
+
+From the repository root with Node 24, install once after checkout or a lockfile
+change. Then run the same fast check used by [PR CI](../../.github/workflows/pr-checks.yml).
+
+```sh
+npm ci --ignore-scripts
+npm run check
+```
+
+[ESLint](../../eslint.config.mjs) applies recommended JavaScript and typescript-eslint
+rules with zero warnings allowed. The generated web build is excluded.
+[Strict TypeScript](../../tsconfig.json) runs separately via `tsc --noEmit` across
+the applications, deployment code, scripts and tests. The shared lockfile already
+includes Node 26 declarations through production dependencies. Reusing those
+types preserves the production install. Verify runtime compatibility on Node 24
+because newer APIs can pass the type check. Infrastructure keeps its
+existing OpenTofu formatting checks. The [bootstrap fixture](../../tests/bootstrap/README.md)
+checks the merge gate only.
+
+### Coverage reports
+
+Run the affected suites with the same wrappers as CI. Each prints its own line
+and branch counts, denominators and percentages in the console and GitHub job
+summary. Collection and tests must succeed. There is no combined score or percentage gate.
+
+```sh
+node --test tests/ops/coverage.test.mjs
+npm run build --workspace apps/web
+npm run coverage -- web
+env -u API_HOST npm run coverage -- unit
+npm run coverage -- integration
+npm run coverage -- smoke
+```
+
+| Suite | Measured source | Existing runner |
+| --- | --- | --- |
+| Web | TS and TSX under `apps/web`, including private components | Vitest with Istanbul via `npm test --workspace apps/web` |
+| API unit | TS under `apps/api` and `deploy/database/src` | Node with V8 via `env -u API_HOST npm test` |
+| PostgreSQL integration | Same server source, measured independently | Node with V8 via `npm run test:integration` |
+| Staging verifier | MJS under `deploy/staging-smoke` | Node with V8 over the two [offline tests](#release-checks) |
+
+The [collector](../../scripts/ci/coverage.mjs) includes unexecuted source files.
+The [web configuration](../../scripts/ci/web-coverage.config.mjs) instruments the
+same file list before Vite transforms TS and TSX. Istanbul counts lines with
+executable statements and syntax branches. Its denominators differ from earlier
+V8 web reports. The [test hook](../../tests/ops/web-coverage.setup.mjs) records
+each suite separately for merging. Node uses native V8 captures and
+`v8-to-istanbul`. V8 branch totals can vary with loaded code. Child processes with isolated environments
+may contribute no measurements. Tests, fixtures, generated output, declarations
+and dependencies are outside the application scope. SQL, styles, infrastructure
+and shell scripts need separate checks. The marker and browser acceptance runs
+are outside these suites. Raw reports are temporary. Only fixed labels and numeric
+totals reach the summary.
+
+The API tests use ephemeral loopback ports. The startup test runs
+the Node entry point directly so the test owns the server process. To verify the npm
+command itself, unset `DATABASE_URL`, `CLOUD_SQL_INSTANCE`, `PORT` and `API_HOST`.
+Run `npm start --workspace apps/api` and request `http://127.0.0.1:3000/health`. Expect HTTP 200 and `{"status":"ok"}`.
+
+Run `npm run test:integration` with a local Docker daemon. The test creates and removes
+its own PostgreSQL 17 container with a randomly assigned loopback port. It builds its
+database URL from that container and ignores `DATABASE_URL`. The integration command
+fails if Docker or the fixture is unavailable. `npm test` works without PostgreSQL.
+
+For API changes, record the local test result in the PR and link the `bootstrap-required`
+job run for the exact PR revision, including the results of `Test API health` and
+`Test API with disposable PostgreSQL 17`.
+
+
+## Release checks
+
+For staging and package changes, run the affected offline tests with Docker,
+Bash and jq. The release guard test uses stubs.
+
+```sh
+bash tests/ops/staging-db-roles.test.sh
+bash tests/ops/staging-app-release.test.sh
+node --test tests/ops/staging-candidate.test.mjs tests/ops/staging-smoke.test.mjs
+```
+
+Follow the [packaged migration proof](../decisions/pri-40-migration-runner.md#disposable-proof)
+to build the candidate and exercise the previous image. With the local candidate
+tag still exported, run `node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE"` to
+inspect both workspace packages and the image for test artifacts and verify
+the offline configuration failure.
+
+Staging updates the image while preserving both job commands. The final image
+copies the verifier from `deploy/staging-smoke/` to a regular file for
+`node src/staging-smoke.mjs`. An image-only link preserves
+`node src/migrate.ts migrate && node src/migrate.ts seed` for protected synthetic
+staging. The packaged service only starts the server. Keep production jobs seed-free.
+See the [deployment boundary](../decisions/pri-40-migration-runner.md#tooling-and-deployment-boundary).
+
+## Local stack
+
+See the [local stack decision](../decisions/pri-19-local-stack.md) for networking and startup.
+
+Use a running Docker daemon, Docker Compose v2 with `up --wait` support, access to
+public image and npm registries, and a free host port 8080. Clone into a uniquely
+named lowercase directory such as `principle-local-alex`, beginning with a letter or
+digit and using only lowercase letters, digits, hyphens, and underscores. Run from
+the clone root. The defaults assume no `.env`, no Compose override files, and no
+Compose file or project-name overrides such as `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME`,
+`--project-directory`, or `-p`. Under those defaults Compose uses the clone directory
+basename as its project name. The stack uses public dependencies and a local synthetic
+PostgreSQL fixture. GCP credentials are unnecessary.
+
+```sh
+docker compose up --build --wait --wait-timeout 120
+```
+
+Open <http://127.0.0.1:8080/> and look for the heading **Sample record**, key
+`sample-return`, and label `Sample return`. The API runs migration and seed at startup.
+Both probes should return HTTP 200 with the JSON shown below.
+
+```sh
+curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/health/ready
+curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/api/records/sample-return
+```
+
+- Readiness returns `{"status":"ok"}`.
+- The fixture returns `{"key":"sample-return","label":"Sample return"}`.
+
+### Browser smoke
+
+With the stack running and Node 24 available, run the Chromium smoke from the clone
+root. The subshell installs Playwright and Chromium in a temporary directory, which
+it removes on exit. On Ubuntu CI the browser installer also uses `--with-deps` to
+install system dependencies.
+
+```sh
+(
+  set -eu
+  smoke_dir="$(mktemp -d /tmp/principle-smoke.XXXXXX)"
+  trap 'rm -rf -- "$smoke_dir"' EXIT
+  cp tests/acceptance/local-stack.test.mjs "$smoke_dir/"
+  cd "$smoke_dir"
+  npm install --ignore-scripts --no-save --no-package-lock playwright@1.58.2
+  export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
+  ./node_modules/.bin/playwright install chromium
+  unset PRI20_APP_IMAGE
+  node --test local-stack.test.mjs
+)
+```
+
+### Cleanup
+
+Use `docker compose down` to remove the project's containers and networks and keep
+its database volume for the next startup. Use `docker compose down --volumes` to
+remove the project's local synthetic database as well. Use the same Compose settings
+for startup and teardown. When recording cleanup, use the effective project name
+shown by `docker compose config` as the value of the `com.docker.compose.project`
+label and check all three resource types.
+
+```sh
+project="$(basename "$PWD")" # Under the documented defaults only.
+filter="label=com.docker.compose.project=$project"
+docker container ls --all --quiet --filter "$filter"
+docker network ls --quiet --filter "$filter"
+docker volume ls --quiet --filter "$filter"
+```
+
+## Synthetic API database
+
+Follow the [release migration decision](../decisions/pri-40-migration-runner.md).
+Append versioned SQL and its SHA-256 manifest entry. Keep applied versions immutable,
+test upgrade and previous-image compatibility, and repair committed schema forward.
+Destructive changes require a verified backup and a successful isolated restore
+rehearsal before approval. Stop promotion on migration failure. If later smoke
+fails, keep or restore the last compatible image.
+
+With `CLOUD_SQL_INSTANCE` unset, set `DATABASE_URL` to the URL of your disposable
+PostgreSQL 17 database. Run
+`npm run migrate --workspace deploy/database` and then `npm run seed --workspace deploy/database`.
+Start the API with `npm start --workspace apps/api`. The migration commits the schema
+and version together. The seed can run again without inserting a duplicate sample.
+
+After a migration error, correct the cause and retry. If the schema or version table of
+a disposable database was modified manually and its state is uncertain, recreate that
+fixture and run migration and seed again. If an interrupted integration run leaves a
+container behind, remove only the `principle-api-test-*` container belonging to that run.
+
+`GET /health` reports API liveness. `GET /health/ready` checks the required migration
+version without reading the sample table. Both readiness and sample retrieval share
+a 750 ms per-request
+budget for acquiring a database connection and querying it. The PRI-17 `bootstrap-required`
+run `48464638228` for revision `8c1f1a9aab475589892ef5155089e061bb400a7e`
+measured 751.2 ms for the queued and blocked HTTP request and 3.5 ms for the outage
+batch. Set PRI-19's HTTP and Compose probe budgets above the 950 ms integration
+assertion ceiling.

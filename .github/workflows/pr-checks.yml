@@ -1,7 +1,6 @@
 name: PR checks
 on:
   pull_request:
-    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -23,14 +22,18 @@ jobs:
           package-manager-cache: false
       - name: Install npm workspace
         run: npm ci --ignore-scripts
+      - name: Lint and type check
+        run: npm run check
+      - name: Verify coverage reporting
+        run: node --test tests/ops/coverage.test.mjs
       - name: Build web workspace
         run: npm run build --workspace apps/web
       - name: Test web workspace
-        run: npm test --workspace apps/web
+        run: npm run coverage -- web
       - name: Test API health
-        run: env -u API_HOST npm test
+        run: env -u API_HOST npm run coverage -- unit
       - name: Test API with disposable PostgreSQL 17
-        run: npm run test:integration
+        run: npm run coverage -- integration
       - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
         with:
           tofu_version: 1.13.10
@@ -58,7 +61,7 @@ jobs:
       - name: Test staging release guards without cloud credentials
         run: bash tests/ops/staging-app-release.test.sh
       - name: Test the staging candidate HTTP verifier
-        run: node --test tests/ops/staging-candidate.test.mjs tests/ops/staging-smoke.test.mjs
+        run: npm run coverage -- smoke
       - name: Validate private staging network bootstrap without cloud credentials
         working-directory: infra/staging-app-network
         run: |

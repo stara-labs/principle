@@ -54,7 +54,7 @@ export async function checkRequestGuard(db: pg.Pool, connection: string, a: Sess
   try {
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
-    const get = async (token?: string, record = first,
+    const get = async (token?: string, record: string = first,
       target = record === second ? b.organizationId : a.organizationId, path = '/directory') => {
       const url = new URL('http://127.0.0.1:' + address.port + path);
       url.search = new URLSearchParams({ record, target, organization: b.organizationId, membership: b.membershipId }).toString();

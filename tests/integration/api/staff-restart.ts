@@ -66,9 +66,9 @@ export async function checkStaffRestart(db: pg.Pool, app: pg.Pool, sink: pg.Pool
     const trusted = new pg.Pool({ connectionString: sender });
     try {
       await assert.rejects(trusted.query('SELECT FROM firm_access.staff_actions'), { code: '42501' });
-      for (const args of [['different@firm.example', row.reference, row.id],
+      for (const [address, offer, action] of [['different@firm.example', row.reference, row.id],
         [email, randomUUID(), row.id], [email, row.reference, randomUUID()]] as const) {
-        assert.equal(await acceptStaffHandoff(trusted, ...args), 'unknown');
+        assert.equal(await acceptStaffHandoff(trusted, address, offer, action), 'unknown');
       }
       if (acknowledge) assert.equal(await acceptStaffHandoff(trusted, email, row.reference, row.id), 'unknown');
     } finally {

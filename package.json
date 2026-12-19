@@ -7,6 +7,22 @@
   },
   "scripts": {
     "test": "npm test --workspace apps/api",
-    "test:integration": "node --test tests/integration/api/postgres.test.ts"
+    "test:integration": "node --test tests/integration/api/postgres.test.ts",
+    "check": "eslint --max-warnings 0 . && tsc --noEmit",
+    "coverage": "node scripts/ci/coverage.mjs"
+  },
+  "devDependencies": {
+    "@bcoe/v8-coverage": "1.0.2",
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "v8-to-istanbul": "9.3.0"
   }
 }

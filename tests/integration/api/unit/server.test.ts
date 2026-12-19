@@ -13,7 +13,7 @@ import { createDatabase, databaseDeadlineMs } from '../../../../apps/api/src/db.
 import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 
 test('database discards a client acquired after the request deadline', async (t) => {
-  const release = t.mock.fn((_destroy: boolean) => {});
+  const release = t.mock.fn((destroy: boolean) => { assert.equal(destroy, true); });
   const query = t.mock.fn(() => {});
   const client = Object.assign(new EventEmitter(), { release, query });
   const acquisition = Promise.withResolvers<typeof client>();
@@ -36,7 +36,7 @@ test('database discards a client acquired after the request deadline', async (t)
 });
 
 test('database discards a client whose record query stalls at the shared deadline', { timeout: 5_000 }, async (t) => {
-  const release = t.mock.fn((_destroy: boolean) => {});
+  const release = t.mock.fn((destroy: boolean) => { assert.equal(destroy, true); });
   const queryStarted = Promise.withResolvers<void>();
   const stalledQuery = Promise.withResolvers<never>();
   const query = t.mock.fn(async (sql: string) => {
