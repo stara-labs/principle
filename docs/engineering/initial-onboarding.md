@@ -51,3 +51,37 @@ Escalate unavailable evidence before any replacement. See the
 Real MFA binding, evidence intake, sender integration, delivery monitoring,
 and candidate qualification remain unverified. No operator or provider is
 configured by this change.
+
+## Verified administrator · PRI-45, PRI-57 and PRI-58
+
+The [disposable host](../../tests/integration/api/initial-activation.ts)
+composes the [HTTP handler](../../apps/api/src/initial-activation.ts) with
+the existing verifier and a dedicated activation pool. Only this test
+host provides the managed sign-in callback, in-memory signing certificate,
+tenant mapping and current-account reader. No production identity SDK or
+real account is configured. The serving CLI omits these routes and
+the Docker image excludes the verifier and handler. The browser bundle
+contains the inactive screen.
+
+The trusted sender builds `/activate#<firm>/<invitation>` from the committed
+offer. The fragment is removed on entry. It is a locator only. After managed
+sign-in the server checks exact email, current standing, tenant and TOTP before
+returning the firm name. The explicit accept action rechecks identity and
+calls the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
+is restricted to the trusted verifier in the exercise. The same opt-in
+onboarding command now installs through 005. The ordinary job stays at 002.
+
+Only a confirmed commit sets the Secure, HttpOnly, host-only, SameSite=Strict
+cookie. Neither response body nor persistent browser storage holds the handle.
+The server emits bounded outcome signals. Activation success has a protected
+receipt. A lost reply requires reconciliation through the existing contact,
+without automatic acceptance retry. No ordinary support impersonation or
+manual session issue is permitted. A denied or failed attempt supplies no
+firm name. Retain the existing PRI-38 recovery and PRI-52 audit follow-up for
+durable failure evidence, production monitoring and operator recovery.
+
+Run the [browser-enabled integration command](../../tests/integration/api/PRI-40.md#integrated-administrator-path)
+for the actual HTTP, PostgreSQL and keyboard journey. The sink is synthetic.
+Repeat on the same approved candidate under PRI-44/66 for real provider
+MFA enrollment, current-account propagation, secure host behavior,
+non-Google delivery, assistive technology and uncoached usability.

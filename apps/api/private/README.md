@@ -4,7 +4,7 @@
 are packaged only in the database tooling target. The serving image retains
 the default 001/002 job and has no staff route registration. The
 [disposable proof](../../../tests/integration/api/PRI-40.md) uses synthetic identities
-and separate database principals. The private identity verifier stays here.
+and separate database principals. The identity verifier is a source-only dependency of the opt-in activation handler.
 The separate [test exercises](../../../docs/decisions/pri-56-test-isolation.md)
 are never application dependencies. Run `npm run test:integration` from the root.
 
@@ -143,7 +143,7 @@ other stores. Full producer and independent qualification gates remain open.
 
 ## First administrator identity (PRI-57)
 
-[verifyFirstAdmin](identity.ts) is a private server call. It takes a database
+[verifyFirstAdmin](../src/identity.ts) is a private server call. It takes a database
 pool, Organization and invitation IDs, and a Google Cloud Identity Platform ID
 token, and a trusted server account reader. It returns null on failure or a transient firm and invitation reference
 with issuer, tenant and subject. Never log the input or expose the result as

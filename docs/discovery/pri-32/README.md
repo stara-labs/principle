@@ -3,7 +3,7 @@
 [PRI-32](https://linear.app/principle-tax/issue/PRI-32) · Desktop design review · 17 December 2026
 
 **Preflight is pending.** This is a proposed walkthrough for the staff pilot.
-The [private recovery screen](../../../apps/web/private/EntryFailure.tsx) can be
+The [private recovery screen](../../../apps/web/src/EntryFailure.tsx) can be
 checked in isolation. There is no evidence here of a working invitation mailbox,
 provider, connected sign-in flow or authorized Workspace landing. Use
 [PRI-44](https://linear.app/principle-tax/issue/PRI-44) for candidate results.

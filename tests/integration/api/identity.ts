@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createPrivateKey, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { certificate } from '../fixtures/identity/certificate.ts';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { SignJWT } from 'jose';
@@ -8,7 +8,7 @@ import pg from 'pg';
 import { checkRequestGuard } from './request-guard.ts';
 import { checkActivationHandoff } from './activation-handoff.ts';
 import { checkActivation } from './activation.ts';
-import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
+import { verifyFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
 type Invitation = { id: string; organization_id: string; work_email: string };
 
@@ -26,12 +26,7 @@ export async function checkIdentity(db: pg.Pool, operator: pg.Pool, connection: 
     iss: issuer, aud: project, sub: 'same-subject', email: a.work_email, email_verified: true,
     auth_time: now - 10, iat: now, exp: now + 600, firebase,
   };
-  // Generate both in memory. Only the certificate reaches the transport mock.
-  const pem = execFileSync('openssl', [
-    'req', '-new', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', '-', '-subj', '/CN=fixture',
-  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const privateKey = createPrivateKey(pem);
-  const cert = pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
+  const { privateKey, cert } = certificate();
   const sign = (changes = {}, kid = 'fixture', key = privateKey) =>
     new SignJWT({ ...claims, ...changes }).setProtectedHeader({ alg: 'RS256', kid }).sign(key);
   const account = {

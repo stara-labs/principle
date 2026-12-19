@@ -11,6 +11,7 @@ const manifest = [
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
   ['004-initial-delivery', '33db22464bf470d502dcf658fe99bb363133af974b56b3f0bf78cec8b0e626d4'],
+  ['005-initial-confirmation', '195b290afba263938efe38257c9ccb95fd80ae342556e2f79b96c9d4b9e2feb9'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -228,7 +229,10 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
     WHERE (n.nspname, c.relname) IN (('firm_access','initial_checks'), ('firm_access','initial_handoffs'),
       ('protected_audit','initial_delivery'))`);
   requireState(onboarding.rowCount === (installed >= 4 ? 3 : 0));
-  const versions = Math.max(staff === 'onboarding' ? 4 : staff ? 3 : 2, installed);
+  const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label'`);
+  requireState(label.rowCount === (installed >= 5 ? 1 : 0));
+  const versions = Math.max(staff === 'onboarding' ? manifest.length : staff ? 3 : 2, installed);
   // Never record or validate 003 using a package missing the reviewed SQL.
   requireState(versions <= migrations.length);
   if (state !== 'tracked') {
@@ -257,6 +261,12 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   requireState(await inspect(client) === 'tracked');
   await checkHistory(client, versions);
   if (versions >= 3) await verifyInvitationAccess(client);
+  if (versions >= 5) {
+    const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label' AND p.proowner = n.nspowner
+        AND p.prosecdef AND NOT has_function_privilege(0::oid, p.oid, 'EXECUTE')`);
+    requireState(label.rowCount === 1);
+  }
   if (versions >= 4) {
     const { rows: [check] } = await client.query(`
       SELECT count(*) = 3 AND bool_and(c.relowner = n.nspowner AND c.relkind = 'r'

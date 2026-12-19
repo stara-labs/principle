@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mock } from 'node:test';
 import type pg from 'pg';
-import { activateFirstAdmin, type AccountReader } from '../../../apps/api/private/identity.ts';
+import { activateFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
 // A new firm shares its recipient and provider subject with existing firms.
 // Only the disposable database owner inspects the durable result.
