@@ -1,11 +1,12 @@
+import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import pg from 'pg';
 import {
-  acceptStaffHandoff, correctStaffInvitation, issueStaffInvitation, reconcileStaffSend, resendStaffInvitation,
-} from '../../../apps/api/private/staff-issue.ts';
+  correctStaffInvitation, issueStaffInvitation, reconcileStaffSend, resendStaffInvitation,
+} from '../../../apps/api/src/staff-issue.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 

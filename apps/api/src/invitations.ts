@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
-import { sessionDigest } from '../private/request-guard.ts';
+import { sessionDigest } from './request-guard.ts';
 import {
   cancelStaffInvitation, correctStaffInvitation, issueStaffInvitation,
   reconcileStaffSend, resendStaffInvitation,
-} from '../private/staff-issue.ts';
+} from './staff-issue.ts';
 
 type Invitations = {
   origin: string;

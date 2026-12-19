@@ -26,6 +26,17 @@ working directory and the job's exact override
 both the previous and revised images. No job change is required to land this
 move. Local Compose uses the deployment CLI directly.
 
+Only the separate tooling target includes the [003 installation file and nine
+inputs](../../deploy/database/migrations/003-staff-invitations/). Each input also
+runs in a standalone disposable exercise. The loader checks the ordered list,
+removes only the outer transaction wrappers and verifies the expanded digest
+before execution. Treat every input as immutable. The shared image contains
+the CLI, manifest and checks for history, but only 001 and 002 SQL. It refuses
+`migrate-staff` and databases already at 003. The tooling image requires an
+explicit `node src/migrate.ts migrate-staff` to install 003 and can subsequently
+verify it with ordinary `migrate`. See the [disposable role and rollback
+contract](../../tests/integration/api/PRI-40.md#deployment-boundary).
+
 Keep the link until a separately reviewed release contract verifies and
 publishes a dedicated tool digest and switches the migration job independently
 of the app and smoke digest. Verify both old and new job/image pairings on a
@@ -77,14 +88,16 @@ owner and recovery decision. Stop if the rehearsal or compatibility check fails.
 ## Disposable proof
 
 Run `npm run test:integration` and the packaged checks below with Docker and
-unique local tags. Build the previous image from the actual base commit before
-changing branches. Only use trusted local images. Both jobs share the private
+unique local tags. For the optional legacy adoption check use the last pre-runner
+image. A current main image already has 002 and cannot produce a 001 fixture. Only use trusted local images. Both jobs share the private
 loopback of a fresh PostgreSQL 17 container. No cloud connection is needed.
 
 ```sh
-git archive origin/main | docker build --platform linux/amd64 -t principle-prior:local -
+git archive 4426ed8886537322ef08bbad177be2815f25d33e | docker build --platform linux/amd64 -t principle-prior:local -
 export PRI20_APP_IMAGE=principle-candidate:local
 COMPOSE_PROJECT_NAME=principle-migration-local bash scripts/ci/check-staging-app-image.sh
+export DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools"
+docker build --target database-tools -t "$DATABASE_TOOLS_IMAGE" .
 PREVIOUS_APP_IMAGE=principle-prior:local bash tests/ops/migration-runner.test.sh
 ```
 

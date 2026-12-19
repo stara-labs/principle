@@ -47,17 +47,23 @@ INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" npm run tes
 
 ## Deployment boundary
 
-The ordinary migration job stays at 002 on an unconfigured database.
+The shared service and job image includes the inactive invitation server
+modules and built web UI. It contains 001 and 002 SQL only. The separate
+`database-tools` target carries all ten [003 inputs](../../../deploy/database/migrations/003-staff-invitations/)
+and no serving implementation. The [synthetic sender acknowledgment](../fixtures/staff/handoff.ts)
+stays outside both images. Use the [packaged proof](../../../docs/decisions/pri-40-migration-runner.md#disposable-proof)
+to check the default job, staff opt-in, modified input rejection and rerun.
 Version 003 requires explicit `migrate-staff`. Its digest covers the expanded
-SQL, including the transaction bodies of the nine private definitions. Freeze
+SQL, including the transaction bodies of the nine SQL fragments. Freeze
 those files with this version and apply future changes as new migrations.
 The two NOLOGIN owners need database CREATE and the migration login must
 be authorized to SET ROLE to each. The three dedicated staff logins get
 schema usage and only the named functions in 003. They must have no role
 memberships or special privileges. No runtime role setup occurs here.
 After installation reruns check the longer ledger and effective privileges.
-An older migration runner does not understand 003. Keep the upgraded runner
-for rollback and roll the application back independently. Rehearse restore
+The shared job refuses an installed 003. Before any live use, separately
+approve and verify a dedicated migration image and job contract. Keep the
+003-capable tooling for rollback and roll the service back independently. Rehearse restore
 before any destructive change.
 
 The serving CLI supplies no invitation dependencies. Its two routes remain

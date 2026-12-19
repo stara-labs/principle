@@ -1,6 +1,7 @@
+import { acceptStaffHandoff } from './handoff.ts';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { acceptStaffHandoff, issueStaffInvitation, reconcileStaffSend } from '../../../../apps/api/private/staff-issue.ts';
+import { issueStaffInvitation, reconcileStaffSend } from '../../../../apps/api/src/staff-issue.ts';
 
 type Context = { firm: string; request: string; observer: string };
 type Dispatch = Context & { issuer: string; sender: string; token: string; email: string; acknowledge: boolean };

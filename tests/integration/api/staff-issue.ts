@@ -6,7 +6,7 @@ import pg from 'pg';
 import { checkStaffRestart } from './staff-restart.ts';
 import { checkStaffRecovery } from './staff-recovery.ts';
 import { checkStaffLifecycle } from './staff-lifecycle.ts';
-import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
+import { resendStaffInvitation, issueStaffInvitation } from '../../../apps/api/src/staff-issue.ts';
 
 type Session = { organizationId: string; membershipId: string; sessionToken: string };
 
@@ -20,7 +20,7 @@ export async function checkStaffIssue(db: pg.Pool, connection: string, a: Sessio
   observer.username = 'staff_observer';
   issuer.password = randomUUID();
   observer.password = randomUUID();
-  const load = (name: string) => readFile(new URL('../../../apps/api/private/' + name, import.meta.url), 'utf8');
+  const load = (name: string) => readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/' + name, import.meta.url), 'utf8');
   await db.query(`
     SET ROLE access_owner;
     ${await load('staff-issue.sql')}

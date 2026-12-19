@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
-import { correctStaffInvitation, issueStaffInvitation, resendStaffInvitation } from '../../../apps/api/private/staff-issue.ts';
+import { correctStaffInvitation, issueStaffInvitation, resendStaffInvitation } from '../../../apps/api/src/staff-issue.ts';
 
 type Session = { organizationId: string; sessionToken: string };
 

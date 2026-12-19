@@ -125,10 +125,10 @@ node --test tests/ops/staging-candidate.test.mjs tests/ops/staging-smoke.test.mj
 ```
 
 Follow the [packaged migration proof](../decisions/pri-40-migration-runner.md#disposable-proof)
-to build the candidate and exercise the previous image. With the local candidate
-tag still exported, run `node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE"` to
-inspect both workspace packages and the image for test artifacts and verify
-the offline configuration failure.
+to build the candidate and exercise the previous image. With both local tags
+exported, run `node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$DATABASE_TOOLS_IMAGE"`
+to check the workspace packages, both images, the tooling-only 003 inputs
+and the offline smoke configuration failure.
 
 Staging updates the image while preserving both job commands. The final image
 copies the verifier from `deploy/staging-smoke/` to a regular file for

@@ -3,7 +3,7 @@ import type pg from 'pg';
 
 type FirmScope = Readonly<{ organizationId: string; membershipId: string }>;
 
-export function sessionDigest(token: unknown) {
+function sessionDigest(token: unknown) {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)
     ? createHash('sha256').update(token).digest() : null;
 }
@@ -25,18 +25,18 @@ async function measure(pool: pg.Pool, token: unknown, membership: unknown, sql: 
   }
 }
 
-export function sessionTime(pool: pg.Pool, token: unknown, membership: unknown) {
+function sessionTime(pool: pg.Pool, token: unknown, membership: unknown) {
   return measure(pool, token, membership, 'SELECT * FROM firm_access.session_time($1, $2)');
 }
 
 // Only a trusted handler for an explicit user action may select this command.
-export function continueSession(pool: pg.Pool, token: unknown, membership: unknown) {
+function continueSession(pool: pg.Pool, token: unknown, membership: unknown) {
   return measure(pool, token, membership, 'SELECT * FROM firm_access.continue_session($1, $2)');
 }
 
 // Only trusted feature code supplies the operation. Scope every resource query
 // by the verified Organization on this client, inside the same transaction.
-export async function withFirmAccess<T>(
+async function withFirmAccess<T>(
   pool: pg.Pool,
   token: unknown,
   capability: 'read-own-profile' | 'read-staff-directory',
@@ -75,3 +75,10 @@ export async function withFirmAccess<T>(
     client?.release(discard || disconnected);
   }
 }
+
+export {
+  sessionDigest,
+  sessionTime,
+  continueSession,
+  withFirmAccess,
+};

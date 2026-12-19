@@ -1,11 +1,11 @@
+import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
-import { sessionDigest } from '../../../apps/api/private/request-guard.ts';
-import { acceptStaffHandoff } from '../../../apps/api/private/staff-issue.ts';
+import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 import { migrate } from '../../../deploy/database/src/migration-runner.ts';
 
 async function activate(db: pg.Pool) {

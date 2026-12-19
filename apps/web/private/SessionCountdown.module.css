@@ -1,5 +1,5 @@
 .notice {
-  composes: theme from './Theme.module.css';
+  composes: theme from '../src/Theme.module.css';
   background: var(--principle-color-surface-primary);
   color: var(--principle-color-text-primary);
   font: var(--principle-type-section-title);

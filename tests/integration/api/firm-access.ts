@@ -9,7 +9,7 @@ const command = 'SELECT * FROM firm_access.provision($1)';
 const denied = { outcome: 'denied', organization_id: null, invitation_id: null };
 
 export async function checkFirmAccess(db: pg.Pool, connectionString: string) {
-  const sql = await readFile(new URL('../../../apps/api/private/firm-access.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/firm-access.sql', import.meta.url), 'utf8');
   const url = new URL(connectionString);
   url.username = 'individual_operator';
   url.password = randomUUID();

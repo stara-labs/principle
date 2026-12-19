@@ -152,3 +152,42 @@ sql -c 'DROP TABLE public.migration_history'
 echo "Checking lost history"
 reject
 echo 'Verified adoption, rollback, concurrency, rerun, runtime isolation, readiness and history checks.'
+
+# Keep the old shared job at 002. Only the separate tooling target can
+# install and verify the staff profile. Use a second disposable database.
+if [[ -n "${DATABASE_TOOLS_IMAGE:-}" ]]; then
+  sql <<'SQL'
+CREATE DATABASE staff_upgrade;
+CREATE ROLE staff_migrator LOGIN;
+CREATE ROLE principle_access_owner NOLOGIN;
+CREATE ROLE principle_audit_owner NOLOGIN;
+CREATE ROLE principle_staff_issuer LOGIN;
+CREATE ROLE principle_staff_observer LOGIN;
+CREATE ROLE principle_staff_sender LOGIN;
+GRANT CREATE ON DATABASE staff_upgrade TO principle_access_owner, principle_audit_owner;
+GRANT principle_access_owner, principle_audit_owner TO staff_migrator WITH INHERIT FALSE, SET TRUE;
+\connect staff_upgrade
+GRANT CREATE ON SCHEMA public TO staff_migrator;
+SQL
+  migrator=postgresql://staff_migrator@127.0.0.1/staff_upgrade
+  job "$PRI20_APP_IMAGE" migrate
+  if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then exit 1; fi
+  [[ "$message" == "Database migrate-staff failed." ]]
+  # Change only a temporary copy in an isolated container. An otherwise
+  # valid opt-in must reject a changed input before recording version 003.
+  if message=$(docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE" sh -ec '
+    cp -R /app/deploy /app/apps /tmp/
+    ln -s /app/node_modules /tmp/node_modules
+    fragment=/tmp/deploy/database/migrations/003-staff-invitations/audit.sql
+    chmod u+w "$fragment"
+    sed -i "/^BEGIN;/a -- edited" "$fragment"
+    node /tmp/deploy/database/src/migrate.ts migrate-staff' 2>&1); then exit 1; fi
+  [[ "$message" == "Database migrate-staff failed." ]]
+  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 2 ]]
+  job "$DATABASE_TOOLS_IMAGE" migrate-staff
+  job "$DATABASE_TOOLS_IMAGE" migrate
+  [[ $(sql -d staff_upgrade -c 'SELECT name FROM public.migration_history WHERE id = 3') == \
+    003-staff-invitations-1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8 ]]
+  reject
+  echo 'Verified tooling-only staff upgrade, digest, rerun and shared-job refusal.'
+fi

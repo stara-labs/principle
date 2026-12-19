@@ -1,9 +1,10 @@
 # Initial firm provisioning (PRI-36)
 
-**Disabled in every environment.** This pending PostgreSQL migration is outside
-the image's copy paths, startup, seed, release migrations and HTTP server.
-Only the [integration suite](../../../tests/integration/api/firm-access.ts)
-installs it, as a dedicated non-login owner on disposable PostgreSQL 17.
+**Disabled in every environment.** The [version 003 inputs](../../../deploy/database/migrations/003-staff-invitations/)
+are packaged only in the database tooling target. The serving image retains
+the default 001/002 job and has no staff route registration. The
+[disposable proof](../../../tests/integration/api/PRI-40.md) uses synthetic identities
+and separate database principals. The private identity verifier stays here.
 The separate [test exercises](../../../docs/decisions/pri-56-test-isolation.md)
 are never application dependencies. Run `npm run test:integration` from the root.
 
@@ -58,7 +59,7 @@ Membership, session, firm data access or emergency powers are created.
 
 ## Protected provisioning audit (PRI-52, first review)
 
-[Pending audit migration](audit.sql) runs only in the [disposable test](../../../tests/integration/api/audit.ts)
+[Pending audit migration](../../../deploy/database/migrations/003-staff-invitations/audit.sql) is exercised in the [disposable test](../../../tests/integration/api/audit.ts)
 after firm-access.sql. Its separate non-login owner needs column-level reads
 for attribution, an Organization reference and installation-only database
 CREATE and receipt TRIGGER privileges. See the test for exact grants and
@@ -96,7 +97,7 @@ Before closing PRI-52 or enabling this path:
 
 ## Audit expiry and case holds (PRI-52, second review)
 
-[retention.sql](retention.sql) is disabled. Only the [disposable PostgreSQL 17
+[retention.sql](../../../deploy/database/migrations/003-staff-invitations/retention.sql) is disabled. The [disposable PostgreSQL 17
 suite](../../../tests/integration/api/retention.ts) installs it as the audit
 owner after audit.sql and staff-issue-audit.sql. No jobs, grants, application routes or live migration.
 
@@ -173,7 +174,7 @@ remote account through SQL commit or revoke existing sessions. Before enabling
 this path, qualify provider propagation and the race between lookup and commit
 under PRI-66, including revocation during activation and subsequent access.
 
-Install [identity.sql](identity.sql) only after firm-access.sql in the disposable
+Install [identity.sql](../../../deploy/database/migrations/003-staff-invitations/identity.sql) only after firm-access.sql in the disposable
 suite. It grants nothing by default. Verification alone needs schema usage and execute
 on initial_context only. That function can reveal the invited address, so
 restrict it to the trusted service. The integration test requires OpenSSL,
@@ -193,11 +194,11 @@ invitation or establish continuing authorization.
 
 ## Initial Administrator activation (PRI-58)
 
-Disabled everywhere. Only the [disposable exercise](../../../tests/integration/api/activation.ts)
-loads [activation.sql](activation.sql) as the access owner after identity.sql and
-[activation-audit.sql](activation-audit.sql) as the protected owner after audit.sql
-and activation.sql. These are pending definitions for a fresh database. There is
-no upgrade or runtime grant. Review installation order and privileges before use.
+Disabled everywhere. The [disposable exercise](../../../tests/integration/api/activation.ts)
+loads [activation.sql](../../../deploy/database/migrations/003-staff-invitations/activation.sql) as the access owner after identity.sql and
+[activation-audit.sql](../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql) as the protected owner after audit.sql
+and activation.sql. Version 003 includes these definitions without granting
+activation to staff command roles. Review installation order and privileges before use.
 
 Call `activateFirstAdmin(pool, organizationId, invitationId, idToken, readAccount)` on the
 trusted server with a dedicated autocommit pool. The server verifies the token
@@ -234,12 +235,12 @@ and preserve consumed invitations and evidence on rollback.
 
 ## Protected request guard (PRI-61)
 
-Disabled. Only the [disposable HTTP exercise](../../../tests/integration/api/request-guard.ts)
-loads [request-guard.sql](request-guard.sql) after activation.sql as the access
+Disabled. The [disposable HTTP exercise](../../../tests/integration/api/request-guard.ts)
+loads [request-guard.sql](../../../deploy/database/migrations/003-staff-invitations/request-guard.sql) after activation.sql as the access
 owner. No route, login, grant or startup migration is registered. The test
 header is a fixture detail. The existing public sample is unrelated to firms.
 
-Use [withFirmAccess](request-guard.ts) for each protected operation. Supply a
+Use [withFirmAccess](../src/request-guard.ts) for each protected operation. Supply a
 dedicated request pool, the opaque session token, a server-selected capability,
 the requested target ID and a trusted server callback.
 The request role needs schema usage and execution of `request_context(bytea, text, uuid)` only

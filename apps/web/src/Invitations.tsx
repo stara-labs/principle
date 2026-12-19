@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import theme from '../private/Theme.module.css';
+import theme from './Theme.module.css';
 import styles from './Invitations.module.css';
 
 type Offer = { reference: string; email: string; expiresAt: string; delivery: 'sent' | 'unknown' | 'failed' };

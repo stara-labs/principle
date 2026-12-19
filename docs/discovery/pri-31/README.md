@@ -37,7 +37,7 @@ exercise private code or fixtures, with no claim of live integration.
 | --- | --- | --- |
 | [Identity](../../../tests/integration/api/identity.ts) and [invitations](../../../tests/integration/api/invitations.ts) | Synthetic provider claims and invitation lifecycle | Actual mailbox delivery, replacement MFA and provider behavior in an approved environment |
 | [Activation](../../../tests/integration/api/activation.ts) | One initial administrator under contention, state recheck and rollback | Staff acceptance, browser session transport and failure attribution |
-| [Request guard](../../../tests/integration/api/request-guard.ts) | Two-firm fixture, session cutoff and no revival | The [guard](../../../apps/api/private/request-guard.ts) passes scope to the operation. Each feature must still enforce its role and query constraints. |
+| [Request guard](../../../tests/integration/api/request-guard.ts) | Two-firm fixture, session cutoff and no revival | The [guard](../../../apps/api/src/request-guard.ts) passes scope to the operation. Each feature must still enforce its role and query constraints. |
 | [Audit](../../../tests/integration/api/audit.ts) and [retention](../../../tests/integration/api/retention.ts) | Protected writer, retention boundaries and case holds | [Producer gaps](../pri-29/README.md), emergency reconstruction, reader permissions and recovery |
 | [Release guards](../../../tests/ops/staging-app-release.test.sh) | Mocked release decisions | [Serving identity, independent sign-in and effective permissions](../../decisions/pri-77-staging-edge-closeout.md) |
 

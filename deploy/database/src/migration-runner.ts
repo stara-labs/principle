@@ -16,26 +16,41 @@ function requireState(valid: boolean) {
   if (!valid) throw new Error('Unexpected migration state');
 }
 
+// The shared service/job image carries only 001 and 002. Only the tools
+// target and source checkout include the complete opt-in third migration.
+const fragments = [
+  'firm-access', 'identity', 'activation', 'request-guard', 'staff-issue',
+  'audit', 'activation-audit', 'staff-issue-audit', 'retention',
+];
+
+async function staffSql(folder: string) {
+  const entries = await readdir(folder, { withFileTypes: true });
+  const names = new Set(['install.sql', ...fragments.map(part => part + '.sql')]);
+  requireState(entries.length === names.size && entries.every(file => file.isFile() && names.has(file.name)));
+  let source = await readFile(join(folder, 'install.sql'), 'utf8');
+  const includes = [...source.matchAll(/^-- include ([a-z-]+)$/gm)];
+  requireState(includes.length === fragments.length);
+  for (const [index, [directive, part]] of includes.entries()) {
+    requireState(part === fragments[index]);
+    const sql = await readFile(join(folder, part + '.sql'), 'utf8');
+    // The direct SQL exercises use the outer transaction. Only its body
+    // belongs in the runner's transaction. Reject extra statements outside it.
+    const body = sql.match(/^-- [^\n]*\nBEGIN;\n([\s\S]*\n)COMMIT;\n$/);
+    if (!body) throw new Error('Invalid migration fragment');
+    source = source.replace(directive, () => body[1]);
+  }
+  return Buffer.from(source);
+}
+
 async function loadSql() {
   const files = await readdir(directory, { withFileTypes: true });
-  requireState(files.length === manifest.length);
-  return Promise.all(manifest.map(async ([stem, digest]) => {
-    const filename = stem + '.sql';
-    requireState(files.some(file => file.isFile() && file.name === filename));
+  requireState(files.length === 2 || files.length === manifest.length);
+  return Promise.all(manifest.slice(0, files.length).map(async ([stem, digest]) => {
+    const staff = stem === '003-staff-invitations';
+    const filename = staff ? stem : stem + '.sql';
+    requireState(files.some(file => file.name === filename && (staff ? file.isDirectory() : file.isFile())));
     const path = join(directory, filename);
-    let bytes = await readFile(path);
-    if (stem === '003-staff-invitations') {
-      // One immutable snapshot of the reviewed private definitions. Strip
-      // only their outer transaction pair. Hash the expanded SQL before use.
-      let source = bytes.toString('utf8');
-      for (const [directive, part] of source.matchAll(/^-- include ([a-z-]+)$/gm)) {
-        const file = new URL('../../../apps/api/private/' + part + '.sql', import.meta.url);
-        const body = (await readFile(file, 'utf8')).match(/^BEGIN;\n([\s\S]*)^COMMIT;$/m);
-        if (!body) throw new Error('Invalid migration fragment');
-        source = source.replace(directive, () => body[1]);
-      }
-      bytes = Buffer.from(source);
-    }
+    const bytes = staff ? await staffSql(path) : await readFile(path);
     requireState(createHash('sha256').update(bytes).digest('hex') === digest);
     const sql = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const name = stem + '-' + digest;
@@ -207,6 +222,8 @@ async function applyMigrations(client: PoolClient, staff: boolean) {
     WHERE nspname IN ('firm_access','protected_audit')`);
   requireState(schemas.rowCount === (installed >= 3 ? 2 : 0));
   const versions = Math.max(staff ? 3 : 2, installed);
+  // Never record or validate 003 using a package missing the reviewed SQL.
+  requireState(versions <= migrations.length);
   if (state !== 'tracked') {
     await client.query(`
       CREATE TABLE public.migration_history (

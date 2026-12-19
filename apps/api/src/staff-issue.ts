@@ -13,17 +13,17 @@ function confirms(result: Delivery | Acknowledgment, correlation: string) {
 
 // Private synthetic seam only. Both pools use independent autocommit statements.
 // The caller retains one request ID across retries, including a lost response.
-export async function issueStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+async function issueStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, email: string): Promise<Status | null> {
   return act(issuer, observer, send, session, firm, requestId, 'issue', null, email);
 }
 
-export function resendStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+function resendStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, reference: string) {
   return act(issuer, observer, send, session, firm, requestId, 'resend', reference, null);
 }
 
-export function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, reference: string, email: string) {
   return act(issuer, observer, send, session, firm, requestId, 'correct', reference, email);
 }
@@ -44,7 +44,7 @@ async function command(issuer: pg.Pool, session: unknown, firm: string, requestI
   }
 }
 
-export async function cancelStaffInvitation(issuer: pg.Pool, session: unknown, firm: string,
+async function cancelStaffInvitation(issuer: pg.Pool, session: unknown, firm: string,
   requestId: string, reference: string): Promise<boolean | null> {
   const result = await command(issuer, session, firm, requestId, 'cancel', reference, null);
   return result ? true : null;
@@ -96,21 +96,9 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
   return { reference, expiresAt, delivery: result };
 }
 
-// Trusted synthetic sender only. A committed positive handoff is durable
-// evidence of acceptance, never a claim of delivery to a real mailbox.
-export async function acceptStaffHandoff(sender: pg.Pool, email: string, reference: string, actionId: string) {
-  try {
-    const result = await sender.query('SELECT firm_access.accept_staff_handoff($1,$2,$3) AS accepted',
-      [actionId, reference, email]);
-    return result.rows[0]?.accepted === true ? 'sent' : 'unknown';
-  } catch {
-    return 'unknown';
-  }
-}
-
 // Internal observer only. No send dependency, session or caller-supplied verdict.
 // A customer-facing retry must still go through the authorized original command.
-export async function reconcileStaffSend(observer: pg.Pool, firm: string, requestId: string): Promise<Status | null> {
+async function reconcileStaffSend(observer: pg.Pool, firm: string, requestId: string): Promise<Status | null> {
   try {
     const { rows } = await observer.query('SELECT * FROM firm_access.reconcile_staff_send($1,$2)', [firm, requestId]);
     if (rows.length !== 1) return null;
@@ -120,3 +108,11 @@ export async function reconcileStaffSend(observer: pg.Pool, firm: string, reques
     return null;
   }
 }
+
+export {
+  issueStaffInvitation,
+  resendStaffInvitation,
+  correctStaffInvitation,
+  cancelStaffInvitation,
+  reconcileStaffSend,
+};
