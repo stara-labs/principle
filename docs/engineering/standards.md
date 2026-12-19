@@ -65,7 +65,8 @@ export type { Label };
 
 This is a proposal. It requires no source rewrite or changes to existing import
 contracts. Tool selection is deferred. The current [PR workflow](../../.github/workflows/pr-checks.yml)
-has no dedicated lint, formatting or TypeScript type-check gate.
+has no dedicated JavaScript or TypeScript lint or formatting check and no standalone
+TypeScript type check. It does run `tofu fmt -check` for infrastructure.
 
 Record changes to established conventions in [decisions](../decisions/) and update
 the relevant guide in the same PR.
