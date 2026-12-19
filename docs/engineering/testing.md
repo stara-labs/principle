@@ -2,7 +2,7 @@
 
 [Checklist](../../CONTRIBUTING.md#delivery-checklist) · [File placement](standards.md#file-placement) · [Delivery](delivery.md)
 
-[Repository checks](#repository-checks) · [Release checks](#release-checks) · [Local stack](#local-stack) · [Database](#synthetic-api-database)
+[Control evidence](#control-evidence) · [Repository checks](#repository-checks) · [Release checks](#release-checks) · [Local stack](#local-stack) · [Database](#synthetic-api-database)
 
 ## Impact and evidence
 
@@ -22,6 +22,23 @@ Record the revision, environment, steps, expected and observed results, and
 limitations. For example, verify that a fresh packaged app is ready with no sample,
 then explicitly seed and confirm the same image serves the sample. Record both
 observations. A fixture-only result cannot establish live behavior.
+
+## Control evidence
+
+This snapshot covers the repository's scripts, tests and [PR checks](../../.github/workflows/pr-checks.yml).
+Work performed elsewhere is unknown. The last column describes **proposed evidence**
+for a specific revision and environment. Tool choice, cadence, owners and new minimum
+thresholds remain open. This guide adds no gates or authorization for live testing.
+
+| Control | What we can verify here | What a reviewer could repeat or inspect |
+| --- | --- | --- |
+| Linting | CI checks infrastructure formatting. No JavaScript or TypeScript lint step is configured. | Versioned rules, file scope, exclusions, invocation and diagnostics. Show that a known violation fails and the correction passes. |
+| Type checking | CI builds the web app and runs tests. There is no standalone TypeScript check. | Compiler version, configuration, included workspaces and results for a known type error and its fix. |
+| Performance | [PostgreSQL tests](../../tests/integration/api/postgres.test.ts) time blocked requests and outages. Browser smoke verifies behavior. Neither establishes a typical journey's latency baseline. | Repeat a defined journey with fixed data and resources. Compare median and tail latency across runs against a recorded baseline and agreed budget. |
+| Pressure and load | A four-connection pool test checks queueing. Sustained capacity and recovery under load remain unverified. | Record request mix, concurrency, ramp, duration and recovery period with throughput, latency percentiles, errors and resource saturation. |
+| Penetration testing | [Role isolation](../../tests/ops/staging-db-roles.test.sh) and [authorization tests](../../tests/integration/api/request-guard.ts) check specific permissions. Independent assessment status is unknown. | Authorized scope, assessor independence, examined build, dated findings, remediation and retest disposition. Keep sensitive details restricted and share only sanitized status. |
+| Code coverage and minimums | Test counts are available. No measured coverage report or minimum is configured in PR checks. | Versioned file scope and exclusions, line and branch totals including untested files, uncovered paths and a comparison with approved minimums once set. Demonstrate failure below each enforced minimum. |
+| Mutation testing | No mutation run or score appears in PR checks. Test sensitivity to changed logic is unmeasured here. | Repeat a fixed set of mutations against a passing suite. Report detected, surviving and uncovered mutations, justify exclusions and rerun after strengthening tests. |
 
 ## Repository checks
 
