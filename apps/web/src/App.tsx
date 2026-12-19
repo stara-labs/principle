@@ -1,3 +1,4 @@
+import { InitialActivation } from './InitialActivation';
 import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
 import ShellPreview from './ShellPreview';
@@ -34,6 +35,7 @@ export default function App() {
     document.title = `${previewName} | Principle synthetic preview`;
     return () => { document.title = previousTitle; };
   }, [path]);
+  if (path === '/activate') return <InitialActivation />;
   if (path === '/admin/invitations') return <Invitations />;
   if (path === '/preview/cpa') {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;

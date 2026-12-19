@@ -16,7 +16,7 @@ async function signingKey({ alg, kid }: { alg: string; kid?: string }) {
 type AccountKey = { project: string; tenant: string; subject: string };
 
 // Trusted server dependency. Read the current tenant account on every call.
-export type AccountReader = (key: AccountKey, signal: AbortSignal) => Promise<null | (AccountKey & {
+type AccountReader = (key: AccountKey, signal: AbortSignal) => Promise<null | (AccountKey & {
   email: string; emailVerified: boolean; disabled: boolean; validAfterSeconds: number;
 })>;
 
@@ -81,7 +81,7 @@ async function verify(db: pg.Pool, firm: string, invitation: string, token: stri
   }
 }
 
-export async function verifyFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
+async function verifyFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
   const verified = await verify(db, firm, invitation, token, readAccount);
   if (!verified) return null;
   const { organizationId, invitationId, issuer, tenant, subject } = verified;
@@ -89,7 +89,7 @@ export async function verifyFirstAdmin(db: pg.Pool, firm: string, invitation: st
 }
 
 // Trusted server only. A fresh pool statement commits before the handle leaves this call.
-export async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
+async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
   const verified = await verify(db, firm, invitation, token, readAccount);
   if (!verified) return null;
   try {
@@ -105,3 +105,6 @@ export async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: 
     return null;
   }
 }
+
+export { activateFirstAdmin, verifyFirstAdmin };
+export type { AccountReader };

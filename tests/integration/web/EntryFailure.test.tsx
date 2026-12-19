@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import EntryFailure from '../../../apps/web/private/EntryFailure';
+import { EntryFailure } from '../../../apps/web/src/EntryFailure';
 import { view } from './dom';
 
 function renderFailure(reason: string) {
