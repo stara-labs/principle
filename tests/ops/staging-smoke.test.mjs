@@ -29,7 +29,7 @@ for (const target of ['candidate', 'serving']) {
   test(target + ' CLI emits only bounded smoke evidence', () => {
     function run(scenario, phase, status) {
       const origin = target === 'serving' ? audience : 'https://candidate---sensitive-fixture.run.app';
-      const result = spawnSync(process.execPath, ['--import', stub, 'apps/api/src/staging-smoke.mjs'], {
+      const result = spawnSync(process.execPath, ['--import', stub, 'deploy/staging-smoke/staging-smoke.mjs'], {
         encoding: 'utf8', timeout: 10000,
         env: { SCENARIO: scenario, APP_TARGET: target, APP_AUDIENCE: audience,
           APP_ORIGIN: scenario === 'configuration' ? 'https://wrong.invalid' : origin },

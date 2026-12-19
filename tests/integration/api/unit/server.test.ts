@@ -9,8 +9,8 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { createDatabase, databaseDeadlineMs } from './db.ts';
-import { createApiServer, loopback } from './server.ts';
+import { createDatabase, databaseDeadlineMs } from '../../../../apps/api/src/db.ts';
+import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 
 test('database discards a client acquired after the request deadline', async (t) => {
   const release = t.mock.fn((_destroy: boolean) => {});
@@ -94,7 +94,7 @@ test('GET /health returns JSON and an unmapped route returns 404', { timeout: 5_
 test('API entry point starts and serves GET /health on loopback', { timeout: 10_000 }, async (t) => {
   // Start the server directly so this PID is the listener, not a launcher.
   const child = spawn(process.execPath, ['src/server.ts'], {
-    cwd: new URL('../', import.meta.url),
+    cwd: new URL('../../../../apps/api/', import.meta.url),
     env: { PORT: '0' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -142,7 +142,7 @@ test('API entry point starts and serves GET /health on loopback', { timeout: 10_
 test('invalid private database configuration stops startup without logging its credentials', async () => {
   const fakePassword = 'synthetic-test-password';
   await assert.rejects(promisify(execFile)(process.execPath, ['src/server.ts'], {
-    cwd: new URL('../', import.meta.url),
+    cwd: new URL('../../../../apps/api/', import.meta.url),
     env: {
       PORT: '0',
       CLOUD_SQL_INSTANCE: 'test-project:us-central1:test-instance',

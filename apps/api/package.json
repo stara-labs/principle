@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.ts",
-    "test": "node --test src/*.test.ts"
+    "test": "node --test ../../tests/integration/api/unit/*.test.ts"
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",

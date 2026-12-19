@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { IpAddressTypes } from '@google-cloud/cloud-sql-connector';
-import { openDatabasePool } from './database-connection.ts';
+import { openDatabasePool } from '../../../../apps/api/src/database-connection.ts';
 
 const instance = 'project:test-region:instance';
 const runtime = 'postgresql://principle_staging_runtime:sample%2Bpass@localhost/principle_staging';

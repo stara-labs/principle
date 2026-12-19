@@ -4,7 +4,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const fixture = new URL('../test/fixtures/stalled-connector.mjs', import.meta.url);
+const fixture = new URL('../../fixtures/stalled-connector.mjs', import.meta.url);
 const cases = [
   {
     args: ['src/server.ts'],
@@ -21,7 +21,7 @@ const cases = [
 for (const { args, role, expected } of cases) {
   test(`${args.join(' ')} exits even when the connector keeps Node alive`, { timeout: 10_000 }, async () => {
     await assert.rejects(run(process.execPath, ['--import', fixture.href, ...args], {
-      cwd: new URL('../', import.meta.url),
+      cwd: new URL('../../../../apps/api/', import.meta.url),
       env: {
         PORT: '0',
         CLOUD_SQL_INSTANCE: 'test-project:us-central1:test-instance',

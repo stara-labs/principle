@@ -15,7 +15,6 @@
 !deploy/database/src/migration-runner.ts
 !deploy/database/src/seed-demo.ts
 !apps/api/src/database-connection.ts
-!apps/api/src/staging-smoke.mjs
 !deploy/database/migrations/
 !deploy/database/migrations/001-synthetic-records.sql
 !deploy/database/migrations/002-readiness-bridge.sql
@@ -29,5 +28,10 @@
 !apps/web/public/
 !apps/web/public/Inter-OFL.txt
 
-# Keep colocated legacy tests out of application build contexts.
+!deploy/staging-smoke/
+!deploy/staging-smoke/staging-smoke.mjs
+
+# Never ship test sources or fixtures.
+**/fixtures/
+**/tests/
 **/*.test.*

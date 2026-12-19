@@ -111,6 +111,16 @@ changed and why. Run the same checks locally and in CI. The current synthetic bo
 check is documented in [tests/bootstrap](tests/bootstrap/README.md); it does not prove
 application behavior.
 
+API unit tests live under `tests/integration/api/unit/` and web tests under
+`tests/integration/web/`. Run `npm test --workspace apps/web` and
+`node --test tests/ops/staging-candidate.test.mjs tests/ops/staging-smoke.test.mjs`.
+The staging verifier lives in `deploy/staging-smoke/`. The final image copies it
+to the existing job path as a regular file so both old and new images support
+`node src/staging-smoke.mjs`. No job configuration change is required.
+Run `node tests/ops/app-boundary.mjs IMAGE` from the repository root with the
+local packaged app image to check the job offline and inspect both workspace
+packages and the image for test artifacts.
+
 With Node 24, run `npm ci --ignore-scripts` and `env -u API_HOST npm test` from the
 repository root. The API tests use ephemeral loopback ports. The startup test runs
 the Node entry point directly so the test owns the server process. To verify the npm
