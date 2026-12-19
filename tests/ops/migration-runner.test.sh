@@ -126,18 +126,18 @@ docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrat
 [[ $(sql -c "SELECT count(*) FROM public.migration_history") == 2 ]]
 [[ $(sql -c "SELECT has_table_privilege('principle_staging_runtime','public.migration_history','SELECT')") == f ]]
 verify_customer() {
-app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}}")
-docker exec "$app" node --input-type=module -e '
-  const origin = "http://127.0.0.1:4317";
-  for (let i = 0; i < 30; i++) {
-    if ((await fetch(origin + "/health/ready").catch(() => null))?.ok) break;
-    await new Promise(resolve => setTimeout(resolve, 500));
-  }
-  if (!(await fetch(origin + "/health/ready")).ok ||
-      (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
-'
-docker rm -f "$app" >/dev/null
-app=''
+  app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}}")
+  docker exec "$app" node --input-type=module -e '
+    const origin = "http://127.0.0.1:4317";
+    for (let i = 0; i < 30; i++) {
+      if ((await fetch(origin + "/health/ready").catch(() => null))?.ok) break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    if (!(await fetch(origin + "/health/ready")).ok ||
+        (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
+  '
+  docker rm -f "$app" >/dev/null
+  app=''
 }
 verify_customer
 # Mutate only a temporary copy inside a disposable container.
@@ -211,7 +211,11 @@ SQL
   echo 'Checking follow-on customer release at 006'
   release_job
   [[ $(ledger) == "$upgraded" ]]
-  echo 'Checking previous customer image against upgraded schema'
+  if [[ -n "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-}}" ]]; then
+    echo 'Checking supplied rollback image against upgraded schema'
+  else
+    echo 'Checking current customer image against upgraded schema'
+  fi
   verify_customer
   [[ $(ledger) == "$upgraded" ]]
   sql < infra/staging-admin/bootstrap.sql

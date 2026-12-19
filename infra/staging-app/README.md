@@ -154,9 +154,9 @@ smoke identities.
 ## Independent migration image (PRI-84)
 
 1. Before cutover, leave the repository variable `STAGING_MIGRATION_DIGEST`
-   unset. Manual and automatic candidates execute the existing immutable app
-   job at 002 without updating it. This transition mode cannot run a tools
-   job. Keep the database at 002. Do not rerun pre-change workflows.
+   unset. Manual and automatic candidates execute the exact [75efdf23 app digest](https://github.com/stara-labs/principle/actions/runs/50551930381)
+   frozen at 002 without updating it. This transition mode cannot run a tools
+   job. If staging has moved, stop and review the exact pin again. Keep the database at 002. Do not rerun pre-change workflows.
 2. With separate approval dispatch **Prepare a protected staging app candidate**
    on the exact reviewed main SHA with **publish-only**. This tests both
    packaged targets on disposable PostgreSQL before authentication. Record

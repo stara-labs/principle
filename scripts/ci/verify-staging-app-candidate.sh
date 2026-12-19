@@ -67,7 +67,8 @@ if [[ -n "${MIGRATION_DIGEST:-}" ]]; then
   [[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
   [[ "$image" == "$MIGRATION_DIGEST" ]] || exit 1
 else
-  [[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/app@sha256:[0-9a-f]{64}$ ]] || exit 1
+  # Frozen at main 75efdf23, protected staging run 50551930381.
+  [[ "$image" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:4cd8cc11fe7971b2b91d3dd1703b3f17eef8e321723dcb64b8a3297bf2fefb79" ]] || exit 1
 fi
 advance migration
 gcloud run jobs execute "$migrate" "${flags[@]}" --wait >/dev/null
