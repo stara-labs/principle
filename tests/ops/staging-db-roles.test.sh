@@ -28,7 +28,7 @@ if bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; t
 fi
 {
   echo 'SET ROLE principle_staging_migrator;'
-  cat apps/api/migrations/001-synthetic-records.sql
+  cat deploy/database/migrations/001-synthetic-records.sql
   cat <<'SQL'
 CREATE TABLE public.schema_migrations (version integer PRIMARY KEY);
 INSERT INTO public.schema_migrations VALUES (1);
