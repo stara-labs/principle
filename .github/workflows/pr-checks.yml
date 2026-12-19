@@ -101,6 +101,15 @@ jobs:
         env:
           PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
         run: node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$PRI20_APP_IMAGE-tools"
+      - name: Verify isolated operator artifacts
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d "$RUNNER_TEMP/operator.XXXXXX")"
+          docker build -f apps/operator/Dockerfile --target operator-artifacts --output "type=local,dest=$out" .
+          node tests/ops/operator-artifact.mjs "$out"
+          docker build -f apps/operator/Dockerfile -t principle-operator:pr .
+          node tests/ops/operator-runtime.mjs principle-operator:pr
+          echo "OPERATOR_WEB_ROOT=$out/web" >> "$GITHUB_ENV"
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10

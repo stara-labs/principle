@@ -189,5 +189,9 @@ SQL
   [[ $(sql -d staff_upgrade -c 'SELECT name FROM public.migration_history WHERE id = 3') == \
     003-staff-invitations-1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8 ]]
   reject
+  job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
+  job "$DATABASE_TOOLS_IMAGE" migrate
+  [[ $(sql -d staff_upgrade -c 'SELECT count(*) FROM public.migration_history') == 4 ]]
+  reject
   echo 'Verified tooling-only staff upgrade, digest, rerun and shared-job refusal.'
 fi

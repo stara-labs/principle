@@ -25,11 +25,13 @@ walkthrough. These tests do not establish real transport or pilot readiness.
 
 ## Integrated administrator path
 
-Run `npm run build --workspace apps/web` first. In the temporary Playwright
+Build the customer app and the separate [operator panel](../../../docs/engineering/initial-onboarding.md) first. In the temporary Playwright
 environment from the [local stack guide](../../../docs/engineering/testing.md#local-stack), run the following from the repository root
 with the Chromium browser installed and the temporary module location set.
 
 ```sh
+npm run build --workspace apps/web
+npm run build:operator
 INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" npm run test:integration
 ```
 

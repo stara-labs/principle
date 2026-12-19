@@ -14,6 +14,7 @@ for (const workspace of ['apps/api', 'apps/web']) {
     ['pack', '--ignore-scripts', '--dry-run', '--json', '--workspace', workspace], { encoding: 'utf8' }));
   const files = pack.files.map(file => file.path);
   clean(files);
+  assert.ok(!files.some(file => file.includes('scripts/operator') || file.endsWith('initial-invitation.ts') || file.endsWith('operator-panel.ts')));
   assert.ok(!files.includes('src/staging-smoke.mjs'));
   console.log(workspace, files.length, 'package entries checked');
 }
@@ -28,10 +29,18 @@ function imageFiles(tag) {
   for (const path of files.filter(path => path.endsWith('.sql'))) {
     if (!fs.readFileSync('/app/' + path).length) process.exit(1);
   }
+  for (const path of files) {
+    if (path.startsWith('apps/operator/')) process.exit(1);
+    if (['.js','.html','.ts'].some(ext => path.endsWith(ext))) {
+      const code = fs.readFileSync('/app/' + path, 'utf8');
+      if (code.includes('/internal/api/onboarding') || code.includes('createOperatorServer')
+          || code.includes('__Host-operator=') || code.includes('First administrator invitations')) process.exit(1);
+    }
+  }
   console.log(JSON.stringify(files));
 `], { encoding: 'utf8' }));
   clean(paths);
-  assert.ok(!paths.some(path => path.includes('/private/') || path.endsWith('/handoff.ts')));
+  assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
   return paths;
 }
 
@@ -48,7 +57,7 @@ if (process.argv[3]) {
   const tools = imageFiles(process.argv[3]);
   const parts = ['activation-audit', 'activation', 'audit', 'firm-access', 'identity',
     'install', 'request-guard', 'retention', 'staff-issue-audit', 'staff-issue'];
-  assert.deepEqual(migrations(tools), [...base, ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
+  assert.deepEqual(migrations(tools), [...base, '004-initial-delivery.sql', ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
   assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
   // npm workspace metadata is shared by every installation target.
   assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);

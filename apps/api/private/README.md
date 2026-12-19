@@ -16,9 +16,10 @@ verify the named administrator and exact work address. The address check is
 a conservative format filter, never evidence of identity or firm affiliation.
 Only that authority may register approvals or retire them. Keep their IDs,
 partner, predecessor, name and address immutable. There is no user-supplied
-address, role, operator identity or domain authorization in the command.
+address, role, operator identity or domain authorization in the persistence layer.
+Use the [internal panel](../../../docs/engineering/initial-onboarding.md) for operator actions.
 
-Under READ COMMITTED, `firm_access.provision(approval_id)` uses the individual
+Under READ COMMITTED, the owner-only provisioning routine uses the individual
 session login and an active operator mapping. It locks the approval then the
 Organization and persists the Organization, initial administrator invitation
 and restricted receipt together. The receipt links to the specific approval
@@ -45,8 +46,8 @@ Membership, session, firm data access or emergency powers are created.
    Require explicit provisioning permission under [PRI-30](https://linear.app/principle-tax/issue/PRI-30).
    No shared connection identity, recycled role, generic staging IAP group,
    direct operator SQL shell or public endpoint. Bind the authenticated subject
-   to the individual database session, grant only schema usage and command
-   execution, and revoke mappings before retiring accounts.
+   to a backend-only connection with queue and session-checked confirmation
+   access. Never grant direct provisioning. Revoke mappings before retiring accounts.
 2. Review a separate approval administration path and release migration,
    owner privileges, database defaults and recovery. Install no grants by
    default. For rollback disable invocation and retain evidence and IDs.

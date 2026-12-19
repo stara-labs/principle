@@ -52,3 +52,5 @@
 !deploy/database/migrations/003-staff-invitations/retention.sql
 !deploy/database/migrations/003-staff-invitations/staff-issue-audit.sql
 !deploy/database/migrations/003-staff-invitations/staff-issue.sql
+!deploy/database/migrations/004-initial-delivery.sql
+apps/operator/

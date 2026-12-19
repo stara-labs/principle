@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const server = ['apps/api/**/*.ts', 'deploy/database/src/**/*.ts'];
+const server = ['apps/api/**/*.ts', 'apps/operator/server/**/*.ts', 'deploy/database/src/**/*.ts'];
 const suites = new Map([
   ['unit', { label: 'API unit', sources: server, command: ['npm', 'test'] }],
   ['integration', { label: 'PostgreSQL integration', sources: server, command: ['npm', 'run', 'test:integration'] }],
   ['smoke', { label: 'Staging verifier', sources: ['deploy/staging-smoke/**/*.mjs'],
     command: ['node', '--test', 'tests/ops/staging-candidate.test.mjs', 'tests/ops/staging-smoke.test.mjs'] }],
-  ['web', { label: 'Web', sources: ['apps/web/**/*.{ts,tsx}'], command: ['npm', 'test', '--workspace', 'apps/web'] }],
+  ['web', { label: 'Web', sources: ['apps/web/**/*.{ts,tsx}', 'apps/operator/web/src/**/*.{ts,tsx}'], command: ['npm', 'test', '--workspace', 'apps/web'] }],
 ]);
 
 function requireReport(valid) {

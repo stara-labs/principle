@@ -1,0 +1,43 @@
+.panel {
+  composes: theme from '../../../web/src/Theme.module.css';
+  margin: 6vh auto;
+  padding: var(--principle-space-4);
+  max-inline-size: 36rem;
+  background: var(--principle-color-surface-primary);
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-supporting);
+  overflow-wrap: anywhere;
+}
+.panel :is(h1,h2) { font: var(--principle-type-section-title); margin: 0; }
+.panel p { color: var(--principle-color-text-muted); margin: var(--principle-space-related-text) 0; }
+.panel :is(label,button,section,[role=status]) { display: block; margin-top: var(--principle-space-3); }
+.panel section { border-top: 1px solid var(--principle-color-text-muted); padding-top: var(--principle-space-4); }
+.panel :where(button,input:not([type=checkbox])) {
+  color: inherit;
+  background: transparent;
+  font: var(--principle-type-control-label);
+  border: 1px solid var(--principle-color-text-muted);
+  border-radius: var(--principle-radius-control);
+  padding: 0 var(--principle-button-padding-inline);
+  min-height: var(--principle-control-compact);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.panel input[name=email] { display: block; width: 100%; box-sizing: border-box; }
+.panel .primary { background: var(--principle-color-interaction); color: var(--principle-color-text-inverse); border-color: transparent; }
+.panel .primary:hover { background: var(--principle-color-interaction-hover); }
+.panel :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .panel .primary { border-color: ButtonText; }
+  .panel :focus-visible { outline-color: Highlight; }
+}
+.environment {
+  position: sticky;
+  top: 0;
+  display: block;
+  padding: var(--principle-space-3);
+  background: var(--principle-color-surface-primary);
+  border: 1px solid currentColor;
+  z-index: 1;
+}
+.panel :is(input,button) { scroll-margin-block-start: 6rem; }
