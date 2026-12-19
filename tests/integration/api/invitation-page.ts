@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 
-export async function exercisePage(origin: string, token: string, other: string, mail: string[]) {
+// Playwright is installed only in the disposable browser environment.
+type RequestEvent = { request(): { method(): string } };
+type InterceptedRoute = RequestEvent & {
+  fetch(): Promise<{ status(): number }>;
+  abort(): Promise<void>;
+};
+
+async function exercisePage(origin: string, token: string, other: string, mail: string[]) {
   const { chromium } = await import(process.env.INVITE_BROWSER!);
   const browser = await chromium.launch();
   try {
@@ -15,7 +22,7 @@ export async function exercisePage(origin: string, token: string, other: string,
     const button = (name:string) => page.getByRole('button',{name,exact:true});
     const text = (value:string) => page.getByText(value,{exact:true}).waitFor();
     async function act(name:string) {
-      const complete = page.waitForResponse((response:any) => response.request().method() === 'POST');
+      const complete = page.waitForResponse((response: RequestEvent) => response.request().method() === 'POST');
       await button(name).press('Enter');
       assert.equal((await complete).status(),200);
       await page.locator('fieldset:enabled').waitFor();
@@ -47,7 +54,7 @@ export async function exercisePage(origin: string, token: string, other: string,
     // Manual recovery must reuse the original action, including after a failed read.
     const start = mail.length;
     let committed = 0;
-    await page.route('**/api/admin/invitations', async (route:any) => {
+    await page.route('**/api/admin/invitations', async (route: InterceptedRoute) => {
       if (route.request().method() === 'POST') committed = (await route.fetch()).status();
       await route.abort();
     }, { times: 2 });
@@ -99,3 +106,5 @@ export async function exercisePage(origin: string, token: string, other: string,
     await browser.close();
   }
 }
+
+export { exercisePage };

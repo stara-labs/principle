@@ -6,7 +6,7 @@ import {
   reconcileStaffSend, resendStaffInvitation,
 } from '../private/staff-issue.ts';
 
-export type Invitations = {
+type Invitations = {
   origin: string;
   issuer: Pool;
   observer: Pool;
@@ -44,7 +44,7 @@ async function readCommand(request: IncomingMessage) {
   }
 }
 
-export async function invitations(request: IncomingMessage, response: ServerResponse,
+async function invitations(request: IncomingMessage, response: ServerResponse,
   deps: Invitations, render?: () => Promise<boolean>) {
   response.setHeader('Cache-Control', 'private, no-store');
   response.setHeader('Referrer-Policy', 'no-referrer');
@@ -99,3 +99,6 @@ export async function invitations(request: IncomingMessage, response: ServerResp
     reply(503);
   }
 }
+
+export { invitations };
+export type { Invitations };

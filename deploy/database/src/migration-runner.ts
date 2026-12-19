@@ -235,7 +235,7 @@ async function applyMigrations(client: PoolClient, staff: boolean) {
   if (versions >= 3) await verifyInvitationAccess(client);
 }
 
-export async function migrate(pool: Pool, staff = false) {
+async function migrate(pool: Pool, staff = false) {
   const client = await pool.connect();
   let discard = true;
   let connectionError: Error | undefined;
@@ -267,3 +267,5 @@ export async function migrate(pool: Pool, staff = false) {
     client.release(discard || connectionError !== undefined);
   }
 }
+
+export { migrate };

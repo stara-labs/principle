@@ -26,7 +26,7 @@ async function activate(db: pg.Pool) {
 }
 
 // Only called after verifying the disposable Docker cluster's system identifier.
-export async function checkAdminInvites(cluster: pg.Pool, connection: string) {
+async function checkAdminInvites(cluster: pg.Pool, connection: string) {
   await cluster.query('CREATE DATABASE invite_test');
   const url = new URL(connection);
   url.pathname = '/invite_test';
@@ -136,3 +136,5 @@ export async function checkAdminInvites(cluster: pg.Pool, connection: string) {
     await Promise.all(pools.map(pool => pool.end()));
   }
 }
+
+export { checkAdminInvites };

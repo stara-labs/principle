@@ -26,7 +26,7 @@ walkthrough. These tests do not establish real transport or pilot readiness.
 ## Integrated administrator path
 
 Run `npm run build --workspace apps/web` first. In the temporary Playwright
-environment from CONTRIBUTING.md, run the following from the repository root
+environment from the [local stack guide](../../../docs/engineering/testing.md#local-stack), run the following from the repository root
 with the Chromium browser installed and the temporary module location set.
 
 ```sh

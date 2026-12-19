@@ -13,7 +13,7 @@ const outcomes = {
   failed: 'Sending failed. Resend before expiry or replace the invitation.',
 };
 
-export default function Invitations() {
+function Invitations() {
   const [list, setList] = useState<List>();
   const [message, setMessage] = useState('Loading invitations…');
   const [busy, setBusy] = useState(true);
@@ -157,3 +157,5 @@ export default function Invitations() {
     </section>
   </main>;
 }
+
+export { Invitations as default };

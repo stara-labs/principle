@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createDatabase, databaseDeadlineMs } from './db.ts';
 import { openDatabasePool, PrivateDatabaseStartupError } from './database-connection.ts';
 
-export const loopback = '127.0.0.1';
+const loopback = '127.0.0.1';
 
 const webContentTypes = new Map([
   ['.html', 'text/html; charset=utf-8'],
@@ -67,7 +67,7 @@ async function serveWebFile(
   }
 }
 
-export function createApiServer(
+function createApiServer(
   database?: ReturnType<typeof createDatabase>,
   webRoot?: string,
   staff?: Invitations,
@@ -150,3 +150,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stderr.write(`API database initialization failed${reason}.\n`, () => process.exit(1));
   }
 }
+
+export { createApiServer, loopback };
