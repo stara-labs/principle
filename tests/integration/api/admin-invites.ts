@@ -1,3 +1,4 @@
+import { checkInitialInvitation } from './initial-invitation.ts';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -73,6 +74,9 @@ async function checkAdminInvites(cluster: pg.Pool, connection: string) {
       await assert.rejects(pool.query('SELECT * FROM firm_access.sessions'), {code:'42501'});
       await assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), {code:'42501'});
     }
+    await migrate(runner, 'onboarding');
+    await migrate(runner);
+    await checkInitialInvitation(db, login);
     const {firm,token} = await activate(db);
     const other = await activate(db);
     const mail: string[] = [];

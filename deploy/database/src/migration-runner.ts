@@ -10,6 +10,7 @@ const manifest = [
   ['001-synthetic-records', '321f767d7b05f89247cf4a4a8267abb64dc08e6c0cab7477fda8045d9e6aab55'],
   ['002-readiness-bridge', '4d1a8d4bd3d7af201eb6589053654533dd2a733defd83d7d69f575ee309e05b8'],
   ['003-staff-invitations', '1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8'],
+  ['004-initial-delivery', 'a527f3a6292b212414040b5330220ab1320c87b21613d7c9c1eaa8561d8bed37'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -210,7 +211,9 @@ async function verifyInvitationAccess(client: PoolClient) {
 }
 
 // Called only inside migrate() with the legacy transaction lock held.
-async function applyMigrations(client: PoolClient, staff: boolean) {
+type Profile = boolean | 'onboarding';
+
+async function applyMigrations(client: PoolClient, staff: Profile) {
   const { runner } = await import('node-pg-migrate');
   const migrations = await loadSql();
   const state = await inspect(client);
@@ -221,7 +224,11 @@ async function applyMigrations(client: PoolClient, staff: boolean) {
   const schemas = await client.query(`SELECT FROM pg_namespace
     WHERE nspname IN ('firm_access','protected_audit')`);
   requireState(schemas.rowCount === (installed >= 3 ? 2 : 0));
-  const versions = Math.max(staff ? 3 : 2, installed);
+  const onboarding = await client.query(`SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE (n.nspname, c.relname) IN (('firm_access','initial_checks'), ('firm_access','initial_handoffs'),
+      ('protected_audit','initial_delivery'))`);
+  requireState(onboarding.rowCount === (installed >= 4 ? 3 : 0));
+  const versions = Math.max(staff === 'onboarding' ? 4 : staff ? 3 : 2, installed);
   // Never record or validate 003 using a package missing the reviewed SQL.
   requireState(versions <= migrations.length);
   if (state !== 'tracked') {
@@ -250,9 +257,19 @@ async function applyMigrations(client: PoolClient, staff: boolean) {
   requireState(await inspect(client) === 'tracked');
   await checkHistory(client, versions);
   if (versions >= 3) await verifyInvitationAccess(client);
+  if (versions >= 4) {
+    const { rows: [check] } = await client.query(`
+      SELECT count(*) = 3 AND bool_and(c.relowner = n.nspowner AND c.relkind = 'r'
+        AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))
+          WHERE grantee <> c.relowner AND grantee <> 'principle_audit_owner'::regrole)) AS valid
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE (n.nspname, c.relname) IN (('firm_access','initial_checks'), ('firm_access','initial_handoffs'),
+        ('protected_audit','initial_delivery'))`);
+    requireState(check.valid);
+  }
 }
 
-async function migrate(pool: Pool, staff = false) {
+async function migrate(pool: Pool, staff: Profile = false) {
   const client = await pool.connect();
   let discard = true;
   let connectionError: Error | undefined;

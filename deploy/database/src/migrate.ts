@@ -4,7 +4,7 @@ import { seed } from './seed-demo.ts';
 
 const action = process.argv[2];
 const connectionString = process.env.DATABASE_URL;
-if (!connectionString || (action !== 'migrate' && action !== 'migrate-staff' && action !== 'seed')) {
+if (!connectionString || (action !== 'migrate' && action !== 'migrate-staff' && action !== 'migrate-onboarding' && action !== 'seed')) {
   console.error('Set DATABASE_URL and choose migrate or seed.');
   process.exitCode = 1;
 } else {
@@ -13,7 +13,7 @@ if (!connectionString || (action !== 'migrate' && action !== 'migrate-staff' && 
     connection = await openDatabasePool(connectionString, process.env.CLOUD_SQL_INSTANCE, 'migrator', {
       connectionTimeoutMillis: 2_000,
     });
-    await (action === 'seed' ? seed(connection.pool) : migrate(connection.pool, action === 'migrate-staff'));
+    await (action === 'seed' ? seed(connection.pool) : migrate(connection.pool, action === 'migrate-onboarding' ? 'onboarding' : action === 'migrate-staff'));
   } catch (error) {
     if (error instanceof PrivateDatabaseStartupError) {
       process.stderr.write(`Database ${action} startup failed (${error.message}).\n`, () => process.exit(1));
