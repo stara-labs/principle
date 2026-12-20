@@ -22,7 +22,7 @@ async function proof(request: IncomingMessage) {
 
 // Only composed by an authenticated identity host. No route in the serving CLI.
 // The protected activation transaction owns the durable success receipt.
-function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal): ActivationHandler {
+function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal, browserKey?: string): ActivationHandler {
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && !(site.protocol === 'http:' && site.hostname === '127.0.0.1'))) {
     throw new Error('Invalid activation origin');
@@ -30,6 +30,11 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
   return async (request, response) => {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('Referrer-Policy', 'no-referrer');
+    if (request.url === '/api/initial/provider') {
+      if (request.method !== 'GET' || request.headers.host !== site.host || !browserKey) return void response.writeHead(404).end();
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ key: browserKey }));
+      return;
+    }
     let session = null;
     let label: string | undefined;
     try {

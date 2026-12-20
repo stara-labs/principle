@@ -37,3 +37,27 @@
   .entry button { border: 1px solid ButtonText; }
   .entry :focus-visible { outline-color: Highlight; }
 }
+
+.entry label {
+  display: block;
+  margin-block-start: var(--principle-space-3);
+  font: var(--principle-type-control-label);
+  color: var(--principle-color-text-primary);
+}
+.entry input {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: var(--principle-control-compact);
+  margin-block-start: var(--principle-space-related-text);
+  padding-inline: var(--principle-button-padding-inline);
+  color: inherit;
+  background: var(--principle-color-surface-primary);
+  border: 1px solid var(--principle-color-text-muted);
+  border-radius: var(--principle-radius-control);
+  font: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:has(.entry) { background: #17171b; }
+}

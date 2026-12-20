@@ -77,7 +77,7 @@ function createApiServer(
 ) {
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
-    if (activation && (request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
+    if (activation && (request.url === '/api/initial/provider' || request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
     if (organization && staff && request.url?.startsWith('/api/organization/')) return organization(request, response);
     if (get && webRoot && ((activation && request.url === '/activate') ||
         (organization && staff && request.url === '/organization'))) {

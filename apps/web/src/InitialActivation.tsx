@@ -2,20 +2,13 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Help } from './Organization';
 import { EntryFailure } from './EntryFailure';
 import styles from './EntryFailure.module.css';
-
-// The identity host supplies a verified sign-in flow. Its result is untrusted
-// until the server verifies the signature, tenant, account and second factor.
-declare global {
-  interface Window {
-    principleIdentity?: { startSignIn?(): void; signInWithAuthenticator(): Promise<string | null> };
-  }
-}
+import { Authenticator } from './Authenticator';
 
 function InitialActivation() {
   const [offer] = useState(() => window.location.hash.slice(1).split('/'));
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
-  const [state, setState] = useState<'ready' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
+  const [state, setState] = useState<'ready' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
   const heading = useRef<HTMLHeadingElement>(null);
   const submitting = useRef(false);
   useLayoutEffect(() => {
@@ -26,18 +19,25 @@ function InitialActivation() {
 
   useLayoutEffect(() => {
     const restart = () => window.location.reload();
+    const discard = () => { proof.current = null; };
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) restart(); };
     window.addEventListener('hashchange', restart);
-    return () => window.removeEventListener('hashchange', restart);
+    window.addEventListener('pagehide', discard);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      window.removeEventListener('hashchange', restart);
+      window.removeEventListener('pagehide', discard);
+      window.removeEventListener('pageshow', resume);
+    };
   }, []);
 
-  async function activate() {
+  async function activate(resultToken?: string | null) {
     if (submitting.current) return;
     submitting.current = true;
     setState('busy');
     const confirming = state === 'confirm';
     try {
-      if (!window.principleIdentity && !confirming) return setState('provider');
-      const token = confirming ? proof.current : await window.principleIdentity?.signInWithAuthenticator();
+      const token = confirming ? proof.current : resultToken;
       proof.current = null;
       if (!token) return setState('enrollment');
       const result = await fetch(confirming ? '/api/initial/activation' : '/api/initial/verification', {
@@ -62,21 +62,21 @@ function InitialActivation() {
     }
   }
 
-  if (offer.length !== 2 || !offer.every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
+  if (offer.length !== 3 || !/^[A-Za-z0-9_-]{1,128}$/.test(offer[2]) || !offer.slice(0, 2).every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
     if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
     return <EntryFailure reason="invitation" startSignIn={() => {
-      if (window.principleIdentity?.startSignIn) window.principleIdentity.startSignIn();
-      else setState('provider');
+      setState('provider');
     }} />;
   }
   if (state === 'provider' || state === 'enrollment' || state === 'invitation') {
     return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
   }
+  if (state === 'signin') return <Authenticator tenant={offer[2]} complete={activate} />;
   if (state === 'confirm') {
     return <main className={styles.entry}>
       <h1 ref={heading} tabIndex={-1}>Join {name} as Organization Administrator?</h1>
       <p>This pilot uses synthetic data only. If this is not your firm, close this page and contact Principle.</p>
-      <button type="button" onClick={activate}>Accept invitation</button>
+      <button type="button" onClick={() => activate()}>Accept invitation</button>
       <Help />
     </main>;
   }
@@ -88,7 +88,7 @@ function InitialActivation() {
     <h1 ref={heading} tabIndex={-1}>Set up administrator access</h1>
     <p>Use the invited work email. Set up your authenticator app or use your existing authenticator to continue.</p>
     <Help />
-    <button type="button" disabled={state === 'busy'} onClick={activate}>Verify work email</button>
+    <button type="button" disabled={state === 'busy'} onClick={() => setState('signin')}>Verify work email</button>
     <p role="status">{state === 'busy' ? 'Verifying access…' : ''}</p>
   </main>;
 }

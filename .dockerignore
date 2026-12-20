@@ -67,3 +67,4 @@ apps/api/src/initial-activation.ts
 !apps/web/src/SessionCountdown.module.css
 apps/api/src/organization.ts
 apps/operator/
+!apps/web/src/Authenticator.tsx
