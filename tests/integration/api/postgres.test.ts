@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { createServer, Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
@@ -14,6 +14,7 @@ import { createDatabase, databaseDeadlineMs } from '../../../apps/api/src/db.ts'
 import { migrate } from '../../../deploy/database/src/migration-runner.ts';
 import { seed } from '../../../deploy/database/src/seed-demo.ts';
 import { checkFirmAccess } from './firm-access.ts';
+import { checkRecordSchema } from './record-schema.ts';
 import { checkRetention } from './retention.ts';
 import { checkProvisioning } from './provisioning.ts';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
@@ -23,6 +24,13 @@ const fixtureDatabase = 'principle_integration';
 const unavailable = { error: 'service unavailable' };
 const sharedDeadlineMs = 750;
 const ciToleranceMs = 200;
+
+// Identify actual blocked reads regardless of how a query builder quotes names.
+const ledgerWaiters = `FROM pg_stat_activity a
+  WHERE a.datname = current_database() AND $1::integer = ANY(pg_blocking_pids(a.pid))
+    AND EXISTS (SELECT FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'relation'
+      AND l.relation = 'public.schema_migrations'::regclass
+      AND l.mode = 'AccessShareLock' AND NOT l.granted)`;
 
 async function dockerCommand(args: string[], env?: NodeJS.ProcessEnv) {
   const { stdout } = await run('docker', args, { timeout: 120_000, env });
@@ -83,6 +91,25 @@ async function expectJson(origin: string, path: string, status: number, body: ob
   assert.equal(response.status, status, path);
   assert.equal(response.headers.get('content-type'), 'application/json');
   assert.deepEqual(await response.json(), body);
+}
+
+// Before the real migrations, exercise valid-looking rows from an incompatible
+// schema through HTTP. The fixture owns these temporary definitions.
+async function checkMismatchedReads(t: TestContext, pool: pg.Pool, origin: string) {
+  await pool.query(`CREATE TABLE public.schema_migrations (version bigint PRIMARY KEY);
+    INSERT INTO public.schema_migrations VALUES (1);
+    CREATE TABLE public.synthetic_records (key text PRIMARY KEY, label text);
+    INSERT INTO public.synthetic_records VALUES ('sample-return', NULL)`);
+  try {
+    await t.test('readiness rejects a string-valued ledger version', () =>
+      expectJson(origin, '/health/ready', 503, unavailable));
+    await pool.query('ALTER TABLE public.schema_migrations ALTER COLUMN version TYPE integer');
+    await expectJson(origin, '/health/ready', 200, { status: 'ok' });
+    await t.test('a present sample with a missing label is unavailable', () =>
+      expectJson(origin, '/api/records/sample-return', 503, unavailable));
+  } finally {
+    await pool.query('DROP TABLE public.synthetic_records, public.schema_migrations');
+  }
 }
 
 async function waitForPostgres(pool: pg.Pool) {
@@ -218,6 +245,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         await expectJson(api.origin, '/health/ready', 503, unavailable);
         await expectJson(api.origin, '/api/records/sample-return', 503, unavailable);
 
+        await checkMismatchedReads(t, pool, api.origin);
         await pool.query(`CREATE TABLE public.schema_migrations (
           version integer PRIMARY KEY CONSTRAINT reject_fixture_version CHECK (version <> 1)
         )`);
@@ -228,6 +256,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
         assert.deepEqual(rollback, { records: null, versions: 0 });
         await pool.query('DROP TABLE public.schema_migrations');
         await migrate(pool);
+        await checkRecordSchema(t, pool);
         await expectJson(api.origin, '/health/ready', 200, { status: 'ok' });
         await expectJson(api.origin, '/api/records/sample-return', 404, { error: 'not found' });
         await seed(pool);
@@ -253,12 +282,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
               const terminated = new Set<number>();
               while (terminated.size < 2 && performance.now() - started < 750) {
                 const { rows } = await pool.query<{ pid: number; stopped: boolean }>(`
-                  SELECT pid, pg_terminate_backend(pid) AS stopped
-                  FROM pg_stat_activity
-                  WHERE datname = current_database()
-                    AND $1::integer = ANY(pg_blocking_pids(pid))
-                    AND query LIKE '%public.schema_migrations%'
-                `, [blocker.pid]);
+                  SELECT pid, pg_terminate_backend(pid) AS stopped ${ledgerWaiters}`, [blocker.pid]);
                 for (const row of rows) {
                   if (row.stopped) terminated.add(row.pid);
                 }
@@ -286,13 +310,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
           await locker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
           const { rows: [blocker] } = await locker.query('SELECT pg_backend_pid() AS pid');
           const blockedQueries = async () => {
-            const { rows } = await pool.query<{ pid: number; query: string }>(`
-              SELECT pid, query
-              FROM pg_stat_activity
-              WHERE datname = current_database()
-                AND $1::integer = ANY(pg_blocking_pids(pid))
-                AND query LIKE '%public.schema_migrations%'
-            `, [blocker.pid]);
+            const { rows } = await pool.query<{ pid: number }>(`SELECT pid ${ledgerWaiters}`, [blocker.pid]);
             return rows;
           };
           const started = performance.now();
@@ -367,12 +385,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
             try {
               while (performance.now() - started < 600) {
                 const { rowCount } = await pool.query(`
-                  SELECT DISTINCT pid
-                  FROM pg_stat_activity
-                  WHERE datname = current_database()
-                    AND $1::integer = ANY(pg_blocking_pids(pid))
-                    AND query LIKE '%public.schema_migrations%'
-                `, [blocker.pid]);
+                  SELECT DISTINCT pid ${ledgerWaiters}`, [blocker.pid]);
                 if (rowCount === 4) return;
                 await delay(10);
               }

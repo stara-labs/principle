@@ -105,7 +105,9 @@ The trusted sender builds `/activate#<firm>/<invitation>/<tenant>` from the comm
 offer and its provisioned tenant. The fragment is removed on entry. It is a locator only. After managed
 sign-in the server checks exact email, current standing, tenant and TOTP before
 returning the firm name. The explicit accept action rechecks identity and
-calls the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
+uses the [activation repository](../../apps/api/src/database/activation.repository.ts)
+to read the exact invitation before and after the account lookup. A separate
+autocommit call runs the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
 is restricted to the trusted verifier in the exercise. The same opt-in
 onboarding command now installs through 007. The ordinary job stays at 002.
 
@@ -131,6 +133,12 @@ fresh password and TOTP proof must still match the current provider record
 and locked active administrator in that exact firm. The restricted verifier
 alone needs execute on [sign_in](../../deploy/database/migrations/007-return.sql).
 No login is granted by the migration. Keep the host disabled pending approval.
+
+The [verifier repository](../../apps/api/src/database/activation.repository.ts)
+requires exactly one confirmed membership before returning a new handle.
+The [home repository](../../apps/api/src/database/organization.repository.ts)
+checks the firm, member, label and Administrator role for entry. Only a
+single positive database confirmation ends a session through logout.
 
 One browser exercise interrupts the protected writer before commit and
 drops the HTTP reply. Expect a neutral setup message, no membership,

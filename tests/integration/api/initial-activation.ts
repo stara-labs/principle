@@ -16,6 +16,19 @@ import type { Dispatch } from '../../../apps/operator/server/operator-panel.ts';
 import { certificate } from '../fixtures/identity/certificate.ts';
 import type { checkInitialInvitation, Login } from './initial-invitation.ts';
 
+async function reserveLoopback() {
+  const reserve = createServer();
+  try {
+    reserve.listen(0, loopback);
+    await once(reserve, 'listening');
+    const address = reserve.address();
+    assert.ok(address && typeof address === 'object', 'loopback reservation');
+    return address;
+  } finally {
+    await reserve[Symbol.asyncDispose]();
+  }
+}
+
 async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login, setup: Awaited<ReturnType<typeof checkInitialInvitation>>, staff: Invitations) {
   const home = await login('organization_reader');
   await db.query(`
@@ -58,11 +71,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
   const events: string[] = [];
   let duringRead: (() => Promise<void>) | undefined;
   let disabled = false;
-  const reserve = createServer().listen(0, loopback);
-  await once(reserve, 'listening');
-  const reserved = reserve.address();
-  assert.ok(reserved && typeof reserved === 'object', 'loopback reservation');
-  await new Promise<void>(resolve => reserve.close(() => resolve()));
+  const reserved = await reserveLoopback();
   const origin = 'http://' + loopback + ':' + reserved.port;
   const server = onboarding({
     webRoot: fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), staff: { ...staff, origin },
@@ -240,6 +249,17 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         };
         await page.getByLabel('Password').waitFor();
         await capture('signin-light');
+        for (const name of ['Work email', 'Password']) {
+          await t.test('activation / ' + name + ' field height', async () =>
+            assert.equal(await page.getByLabel(name).evaluate((el: HTMLElement) => el.offsetHeight), 32));
+        }
+        await t.test('activation / compact submit height', async () =>
+          assert.equal(await button('Sign in').evaluate((el: HTMLElement) => el.offsetHeight), 28));
+        const passwordField = page.getByLabel('Password');
+        await passwordField.hover();
+        await t.test('activation / strong input hover', async () =>
+          assert.equal(await passwordField.evaluate((el: HTMLElement) => getComputedStyle(el).borderTopColor), 'rgb(23, 23, 27)'));
+        await page.mouse.move(0, 0);
         for (const title of ['Sign-in is temporarily unavailable', 'We couldn’t verify access']) {
           await password();
           await page.getByRole('heading', { name: title }).waitFor();
@@ -255,11 +275,13 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await page.getByText('Set up your authenticator').waitFor();
         await code();
         await page.getByText(/Authenticator added/).waitFor();
-        assert.equal((await page.context().cookies()).length, 0, 'enrollment grants no session');
+        await t.test('activation / enrollment grants no session', async () => assert.equal((await page.context().cookies()).length, 0));
         await password();
         await page.getByText('Enter your authenticator code').waitFor();
         await page.emulateMedia({ colorScheme: 'dark' });
         await capture('challenge-dark');
+        await t.test('activation / code field height', async () =>
+          assert.equal(await page.getByLabel('Six-digit code').evaluate((el: HTMLElement) => el.offsetHeight), 32));
         await code();
         await t.test('activation / separate enrollment and sign-in', () => assert.deepEqual(calls, [
           'accounts:signInWithPassword', 'accounts:signInWithPassword',

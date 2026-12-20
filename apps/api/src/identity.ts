@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { importX509, jwtVerify } from 'jose';
 import type pg from 'pg';
+import { activationAccess, signIn } from './database/activation.repository.ts';
 
 const certificates = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -73,9 +74,10 @@ async function returnSession(db: pg.Pool, project: string, token: string, readAc
   if (!await standing(readAccount, project, firebase.tenant, sub, email, auth_time)) return null;
   const handle = randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(handle).digest();
-  const result = await db.query('SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
-    [issuer, firebase.tenant, sub, email, auth_time, exp, digest]);
-  return result.rows[0]?.member ? { sessionToken: handle } : null;
+  const confirmed = await signIn(db, {
+    issuer, tenant: firebase.tenant, subject: sub, email, authenticatedAt: auth_time, exp,
+  }, digest);
+  return confirmed ? { sessionToken: handle } : null;
 }
 
 // Internal observation only. Never accept this result from a client or use it as a session.
@@ -85,22 +87,21 @@ async function verify(db: pg.Pool, firm: string, invitation: string, token: stri
     if (!claims) return null;
     const { payload, sub, auth_time, exp, firebase } = claims;
     // Read current context after the network call. No client-selected issuer or tenant.
-    const initialContext = () => db.query('SELECT * FROM firm_access.initial_context($1, $2)', [firm, invitation]);
-    const { rows } = await initialContext();
-    if (rows.length !== 1 || exp <= Date.now() / 1000) return null;
-    const context = rows[0];
+    const access = activationAccess(db);
+    const context = await access.context(firm, invitation);
+    if (!context || exp <= Date.now() / 1000) return null;
     const issuer = 'https://securetoken.google.com/' + context.project;
     if (payload.iss !== issuer || payload.aud !== context.project ||
-        firebase.tenant !== context.tenant || payload.email !== context.work_email) return null;
-    if (!await standing(readAccount, context.project, context.tenant, sub, context.work_email, auth_time)) return null;
-    const { rows: fresh } = await initialContext();
-    if (fresh.length !== 1 || exp <= Date.now() / 1000 ||
-        fresh[0].approval_id !== context.approval_id || fresh[0].project !== context.project ||
-        fresh[0].tenant !== context.tenant || fresh[0].work_email !== context.work_email) return null;
+        firebase.tenant !== context.tenant || payload.email !== context.email) return null;
+    if (!await standing(readAccount, context.project, context.tenant, sub, context.email, auth_time)) return null;
+    const fresh = await access.context(firm, invitation);
+    if (!fresh || exp <= Date.now() / 1000 ||
+        fresh.approvalId !== context.approvalId || fresh.project !== context.project ||
+        fresh.tenant !== context.tenant || fresh.email !== context.email) return null;
     return {
-      organizationId: context.organization_id, invitationId: context.invitation_id,
+      organizationId: context.organizationId, invitationId: context.invitationId,
       issuer, tenant: context.tenant, subject: sub,
-      approvalId: context.approval_id, email: context.work_email, exp,
+      approvalId: context.approvalId, email: context.email, exp,
     };
   } catch {
     // Token, provider and database errors can carry sensitive input.
@@ -120,14 +121,11 @@ async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string,
   const verified = await verify(db, firm, invitation, token, readAccount);
   if (!verified) return null;
   try {
-    const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
     const sessionToken = randomBytes(32).toString('base64url');
     const digest = createHash('sha256').update(sessionToken).digest();
-    const { rows: [result] } = await db.query(
-      'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
-      [organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp, digest]);
-    if (!result?.membership) return null;
-    return { organizationId, membershipId: result.membership, sessionToken };
+    const membershipId = await activationAccess(db).activate(verified, digest);
+    if (!membershipId) return null;
+    return { organizationId: verified.organizationId, membershipId, sessionToken };
   } catch {
     return null;
   }

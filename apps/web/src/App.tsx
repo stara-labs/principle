@@ -26,7 +26,7 @@ type ViewState =
   | { status: 'empty' }
   | { status: 'error' };
 
-export default function App() {
+function App() {
   const path = window.location.pathname;
   useEffect(() => {
     const previewName = path === '/preview/cpa' ? 'CPA workspace'
@@ -110,3 +110,5 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
     </>
   );
 }
+
+export { App as default };
