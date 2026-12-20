@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { identifier } from './identifier.ts';
 
 type VerifiedInvitation = {
   organizationId: string;
@@ -10,10 +11,6 @@ type VerifiedInvitation = {
   email: string;
   exp: number;
 };
-
-function identifier(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
-}
 
 // The verifier has function access only. No connection is held across provider calls.
 function activationAccess(verifier: Pool) {
@@ -46,4 +43,18 @@ function activationAccess(verifier: Pool) {
   };
 }
 
-export { activationAccess };
+type ReturnProof = Pick<VerifiedInvitation, 'issuer' | 'tenant' | 'subject' | 'email' | 'exp'> & {
+  authenticatedAt: number;
+};
+
+// A return never calls activation. The protected function atomically rotates
+// this identity's prior handles and records its own receipt.
+async function signIn(verifier: Pool, proof: ReturnProof, digest: Buffer) {
+  const { issuer, tenant, subject, email, authenticatedAt, exp } = proof;
+  const { rows } = await verifier.query<{ member: unknown }>(
+    'SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
+    [issuer, tenant, subject, email, authenticatedAt, exp, digest]);
+  return rows.length === 1 && identifier(rows[0].member);
+}
+
+export { activationAccess, signIn };

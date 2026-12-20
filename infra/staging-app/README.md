@@ -175,9 +175,9 @@ smoke identities.
 4. Ordinary migrate verifies installed history and never opts into onboarding.
    Keep the [admin qualification gates](../staging-admin/README.md#ordered-qualification-gates)
    separate, including database prerequisites and explicit schema approval.
-   After an approved upgrade, verify the six-entry ledger and candidate smoke
+   After an approved upgrade, verify the seven-entry ledger and candidate smoke
    again. Repeat the pinned plan and variable review for each tools change.
 5. For customer rollback route traffic to a verified compatible revision.
-   Leave migration image, variable and ledger untouched. After 002 never use
+   Leave migration image, variable and ledger untouched. After 007 keep tools supporting all seven migrations. After 002 never use
    the old shared job, even for recovery. Use compatible pinned tools and
    forward repairs or a separately authorized rehearsed restore.

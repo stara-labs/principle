@@ -44,7 +44,8 @@ function imageFiles(tag) {
   assert.equal(queryBuilder, tag === image, 'only the customer API image needs Kysely');
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
-  for (const module of ['identity', 'organization', 'initial-activation', 'database/activation.repository', 'managed-identity', 'onboarding']) {
+  for (const module of ['identity', 'organization', 'initial-activation', 'database/activation.repository',
+    'database/organization.repository', 'database/identifier', 'managed-identity', 'onboarding']) {
     assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from shared images');
   }
   return paths;
@@ -64,7 +65,7 @@ if (process.argv[3]) {
   const tools = imageFiles(process.argv[3]);
   const parts = ['activation-audit', 'activation', 'audit', 'firm-access', 'identity',
     'install', 'request-guard', 'retention', 'staff-issue-audit', 'staff-issue'];
-  assert.deepEqual(migrations(tools), [...base, '004-initial-delivery.sql', '005-initial-confirmation.sql', '006-organization-entry.sql', ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
+  assert.deepEqual(migrations(tools), [...base, '004-initial-delivery.sql', '005-initial-confirmation.sql', '006-organization-entry.sql', '007-return.sql', ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
   assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
   // npm workspace metadata is shared by every installation target.
   assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);

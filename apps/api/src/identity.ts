@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { importX509, jwtVerify } from 'jose';
 import type pg from 'pg';
-import { activationAccess } from './database/activation.repository.ts';
+import { activationAccess, signIn } from './database/activation.repository.ts';
 
 const certificates = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -34,22 +34,58 @@ async function currentAccount(read: AccountReader, key: AccountKey) {
   }
 }
 
+async function authenticated(token: string) {
+  const { payload } = await jwtVerify(token, signingKey, {
+    algorithms: ['RS256'], requiredClaims: ['iat', 'exp', 'auth_time', 'sub', 'iss', 'aud'],
+  });
+  const { sub, auth_time, iat, exp, firebase } = payload;
+  if (typeof sub !== 'string' || !sub.trim() || !sub.isWellFormed() || sub.includes('\0') || sub.length > 128 ||
+      typeof auth_time !== 'number' || !Number.isSafeInteger(auth_time) || auth_time <= 0 ||
+      !iat || !Number.isSafeInteger(iat) || auth_time > iat || iat > Date.now() / 1000 ||
+      !exp || !Number.isSafeInteger(exp) || payload.email_verified !== true ||
+      !firebase || typeof firebase !== 'object' ||
+      !('sign_in_provider' in firebase) || firebase.sign_in_provider !== 'password' ||
+      !('sign_in_second_factor' in firebase) || firebase.sign_in_second_factor !== 'totp' ||
+      !('tenant' in firebase) || typeof firebase.tenant !== 'string' || typeof payload.email !== 'string') return null;
+
+  return { payload, sub, auth_time, exp, firebase: { tenant: firebase.tenant }, email: payload.email };
+}
+
+async function standing(readAccount: AccountReader, project: string, tenant: string, sub: string,
+  email: string, auth_time: number) {
+  const account = await currentAccount(readAccount, {
+    project: project, tenant: tenant, subject: sub,
+  });
+  // A refreshed token can have a new iat but an old authentication. Deny same-second ambiguity.
+  if (!account || account.project !== project || account.tenant !== tenant ||
+      account.subject !== sub || account.email !== email || account.emailVerified !== true ||
+      account.disabled !== false || !Number.isSafeInteger(account.validAfterSeconds) ||
+      account.validAfterSeconds <= 0 || auth_time <= account.validAfterSeconds) return false;
+
+  return true;
+}
+
+// Only an already active administrator can return. No invitation is accepted here.
+async function returnSession(db: pg.Pool, project: string, token: string, readAccount: AccountReader) {
+  const claims = await authenticated(token);
+  const issuer = 'https://securetoken.google.com/' + project;
+  if (!claims || claims.payload.iss !== issuer || claims.payload.aud !== project) return null;
+  const { sub, auth_time, exp, firebase, email } = claims;
+  if (!await standing(readAccount, project, firebase.tenant, sub, email, auth_time)) return null;
+  const handle = randomBytes(32).toString('base64url');
+  const digest = createHash('sha256').update(handle).digest();
+  const confirmed = await signIn(db, {
+    issuer, tenant: firebase.tenant, subject: sub, email, authenticatedAt: auth_time, exp,
+  }, digest);
+  return confirmed ? { sessionToken: handle } : null;
+}
+
 // Internal observation only. Never accept this result from a client or use it as a session.
 async function verify(db: pg.Pool, firm: string, invitation: string, token: string, readAccount: AccountReader) {
   try {
-    const { payload } = await jwtVerify(token, signingKey, {
-      algorithms: ['RS256'], requiredClaims: ['iat', 'exp', 'auth_time', 'sub', 'iss', 'aud'],
-    });
-    const { sub, auth_time, iat, exp, firebase } = payload;
-    if (typeof sub !== 'string' || !sub.trim() || !sub.isWellFormed() || sub.includes('\0') || sub.length > 128 ||
-        typeof auth_time !== 'number' || !Number.isSafeInteger(auth_time) || auth_time <= 0 ||
-        !iat || !Number.isSafeInteger(iat) || auth_time > iat || iat > Date.now() / 1000 ||
-        !exp || !Number.isSafeInteger(exp) || payload.email_verified !== true ||
-        !firebase || typeof firebase !== 'object' ||
-        !('sign_in_provider' in firebase) || firebase.sign_in_provider !== 'password' ||
-        !('sign_in_second_factor' in firebase) || firebase.sign_in_second_factor !== 'totp' ||
-        !('tenant' in firebase)) return null;
-
+    const claims = await authenticated(token);
+    if (!claims) return null;
+    const { payload, sub, auth_time, exp, firebase } = claims;
     // Read current context after the network call. No client-selected issuer or tenant.
     const access = activationAccess(db);
     const context = await access.context(firm, invitation);
@@ -57,15 +93,7 @@ async function verify(db: pg.Pool, firm: string, invitation: string, token: stri
     const issuer = 'https://securetoken.google.com/' + context.project;
     if (payload.iss !== issuer || payload.aud !== context.project ||
         firebase.tenant !== context.tenant || payload.email !== context.email) return null;
-    const account = await currentAccount(readAccount, {
-      project: context.project, tenant: context.tenant, subject: sub,
-    });
-    // A refreshed token can have a new iat but an old authentication. Deny same-second ambiguity.
-    if (!account || account.project !== context.project || account.tenant !== context.tenant ||
-        account.subject !== sub || account.email !== context.email || account.emailVerified !== true ||
-        account.disabled !== false || !Number.isSafeInteger(account.validAfterSeconds) ||
-        account.validAfterSeconds <= 0 || auth_time <= account.validAfterSeconds) return null;
-
+    if (!await standing(readAccount, context.project, context.tenant, sub, context.email, auth_time)) return null;
     const fresh = await access.context(firm, invitation);
     if (!fresh || exp <= Date.now() / 1000 ||
         fresh.approvalId !== context.approvalId || fresh.project !== context.project ||
@@ -103,5 +131,5 @@ async function activateFirstAdmin(db: pg.Pool, firm: string, invitation: string,
   }
 }
 
-export { activateFirstAdmin, verifyFirstAdmin };
+export { activateFirstAdmin, returnSession, verifyFirstAdmin };
 export type { AccountReader };

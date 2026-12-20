@@ -1,14 +1,63 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Help } from './Organization';
+import { Help, retirePresentedSession } from './Organization';
 import { EntryFailure } from './EntryFailure';
 import styles from './EntryFailure.module.css';
 import { Authenticator } from './Authenticator';
+
+function SignIn({ hint }: { hint?: string }) {
+  const [tenant, setTenant] = useState(hint ?? '');
+  const [status, setStatus] = useState<'access' | 'provider' | 'checking'>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    document.title = 'Sign in | Principle';
+    heading.current?.focus();
+  }, [status, tenant]);
+  async function restart() {
+    setStatus('checking');
+    try {
+      if ((await retirePresentedSession()).status !== 204) return setStatus('provider');
+      setTenant('');
+      setStatus(undefined);
+    } catch {
+      setStatus('provider');
+    }
+  }
+  if (status === 'checking') return <main className={styles.entry}><p role="status">Checking access…</p></main>;
+  if (status) return <EntryFailure reason={status} startSignIn={restart} />;
+  if (!tenant) return <main className={styles.entry}>
+    <h1 tabIndex={-1} ref={heading}>Return to your firm</h1>
+    <p id="firm-instruction">Use the firm code supplied by your onboarding contact. Never enter a sign-in code or invitation link here.</p>
+    <form method="post" onSubmit={event => {
+      event.preventDefault();
+      setTenant(String(new FormData(event.currentTarget).get('firm')));
+    }}>
+      <label>Firm code<input aria-describedby="firm-instruction" required name="firm" autoComplete="off" pattern="[A-Za-z0-9\-]{1,128}" /></label>
+      <button>Continue</button>
+    </form>
+    <Help />
+  </main>;
+  return <Authenticator returning tenant={tenant} complete={async (token, reason) => {
+    if (!token) return setStatus(reason === 'provider' ? 'provider' : 'access');
+    setStatus('checking');
+    try {
+      const response = await fetch('/api/initial/sign-in', {
+        method: 'POST', cache: 'no-store', redirect: 'error', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.status === 204) return window.location.replace('/organization');
+      setStatus('access');
+    } catch {
+      setStatus('provider');
+    }
+  }} />;
+}
 
 function InitialActivation() {
   const [offer] = useState(() => window.location.hash.slice(1).split('/'));
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
-  const [state, setState] = useState<'ready' | 'access' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
+  const [state, setState] = useState<'ready' | 'retire' | 'return' | 'access' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
   const heading = useRef<HTMLHeadingElement>(null);
   const submitting = useRef(false);
   useLayoutEffect(() => {
@@ -31,6 +80,20 @@ function InitialActivation() {
     };
   }, []);
 
+  async function recover() {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      // A lost reply can still leave a credential in the browser.
+      if ((await retirePresentedSession()).status === 204) return setState('return');
+    } catch {
+      // No new sign-in until retirement is confirmed.
+    } finally {
+      submitting.current = false;
+    }
+    setState('retire');
+  }
+
   async function activate(resultToken?: string | null) {
     if (submitting.current) return;
     submitting.current = true;
@@ -43,6 +106,7 @@ function InitialActivation() {
       const result = await fetch(confirming ? '/api/initial/activation' : '/api/initial/verification', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
         headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(18000),
         body: JSON.stringify({ firm: offer[0], invitation: offer[1], token }),
       });
       if (confirming) {
@@ -65,12 +129,13 @@ function InitialActivation() {
   if (offer.length !== 3 || !/^[A-Za-z0-9_-]{1,128}$/.test(offer[2]) || !offer.slice(0, 2).every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
     if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
     return <EntryFailure reason="invitation" startSignIn={() => {
-      setState('provider');
+      window.location.replace('/sign-in');
     }} />;
   }
   if (state === 'provider' || state === 'access' || state === 'enrollment' || state === 'invitation') {
     return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
   }
+  if (state === 'return') return <SignIn hint={offer[2]} />;
   if (state === 'signin') return <Authenticator tenant={offer[2]} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
   if (state === 'confirm') {
     return <main className={styles.entry}>
@@ -80,9 +145,13 @@ function InitialActivation() {
       <Help />
     </main>;
   }
-  if (state === 'uncertain') {
-    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>We couldn’t confirm setup</h1>
-      <p>Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p></main>;
+  if (state === 'uncertain' || state === 'retire') {
+    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1} aria-describedby="recovery">We couldn’t confirm setup</h1>
+      <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p>
+      {state === 'retire' && <p role="status">Sign-out unconfirmed. Try again or contact support.</p>}
+      <button onClick={recover}>Sign in again</button>
+      <Help />
+    </main>;
   }
   return <main className={styles.entry}>
     <h1 ref={heading} tabIndex={-1}>Set up administrator access</h1>
@@ -93,4 +162,4 @@ function InitialActivation() {
   </main>;
 }
 
-export { InitialActivation };
+export { InitialActivation, SignIn };

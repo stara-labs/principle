@@ -13,6 +13,7 @@ const manifest = [
   ['004-initial-delivery', 'e47cdaa994bfb706495a58f445f0d60d7655bf3bbfc878c8fc3e3cc2563f03e6'],
   ['005-initial-confirmation', 'c0504c39bedb6df90a339684e2f886fdd096c50a25402e99f6a920d6785c2108'],
   ['006-organization-entry', 'f560e6c2b66d2d2bfa9d423adba793edf7fe2bad13bf6eedf4de3a1348162d60'],
+  ['007-return', '5351809023c1066dc34d86280be1622b83837d3089ea2f338da787f2592f1073'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -32,10 +33,12 @@ async function staffSql(folder: string) {
   requireState(entries.length === names.size && entries.every(file => file.isFile() && names.has(file.name)));
   let source = await readFile(join(folder, 'install.sql'), 'utf8');
   const includes = [...source.matchAll(/^-- include ([a-z-]+)$/gm)];
-  requireState(includes.length === fragments.length);
-  for (const [index, [directive, part]] of includes.entries()) {
-    requireState(part === fragments[index]);
-    const sql = await readFile(join(folder, part + '.sql'), 'utf8');
+  requireState(includes.length === fragments.length &&
+    includes.every(([, part], index) => part === fragments[index]));
+  // Read only the fixed set in parallel. Assembly and checksum verification stay ordered.
+  const parts = await Promise.all(fragments.map(part => readFile(join(folder, part + '.sql'), 'utf8')));
+  for (const [index, [directive]] of includes.entries()) {
+    const sql = parts[index];
     // The direct SQL exercises use the outer transaction. Only its body
     // belongs in the runner's transaction. Reject extra statements outside it.
     const body = sql.match(/^-- [^\n]*\nBEGIN;\n([\s\S]*\n)COMMIT;\n$/);
@@ -237,6 +240,9 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
     WHERE (n.nspname,p.proname) IN (('firm_access','organization_entry'),('firm_access','end_session'),
       ('protected_audit','record_entry'))`;
   requireState((await client.query(entryFunctions)).rowCount === (installed >= 6 ? 3 : 0));
+  const returns = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname,p.proname) IN (('firm_access','sign_in'),('protected_audit','record_return'))`;
+  requireState((await client.query(returns)).rowCount === (installed >= 7 ? 2 : 0));
   const versions = Math.max(staff === 'onboarding' ? manifest.length : staff ? 3 : 2, installed);
   // Never record or validate 003 using a package missing the reviewed SQL.
   requireState(versions <= migrations.length);
@@ -266,6 +272,11 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   requireState(await inspect(client) === 'tracked');
   await checkHistory(client, versions);
   if (versions >= 3) await verifyInvitationAccess(client);
+  if (versions >= 7) {
+    const functions = await client.query(returns + ` AND p.proowner=n.nspowner
+      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(functions.rowCount === 2);
+  }
   if (versions >= 6) {
     const entry = await client.query(entryFunctions + ` AND p.proowner=n.nspowner
       AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);

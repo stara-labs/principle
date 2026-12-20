@@ -41,6 +41,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     GRANT USAGE ON SCHEMA firm_access TO initial_verifier;
     GRANT EXECUTE ON FUNCTION firm_access.initial_context(uuid,uuid),
       firm_access.initial_label(uuid,uuid),
+      firm_access.sign_in(text,text,text,text,bigint,bigint,bytea),
       firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea) TO initial_verifier`);
   const { approve, verify, issue, observer, send, mail } = setup;
   const email = 'welcome@example.test';
@@ -61,9 +62,9 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
   const south = await invite('South Example', 'south');
   const now = Math.floor(Date.now() / 1000);
   const { privateKey, cert } = certificate();
-  const sign = (tenant: string, mfa = true, address = email) => new SignJWT({
+  const sign = (tenant: string, mfa = true, address = email, at = now - 5) => new SignJWT({
     iss: 'https://securetoken.google.com/' + project, aud: project, sub: 'same-subject',
-    email: address, email_verified: true, auth_time: now - 5, iat: now, exp: now + 600,
+    email: address, email_verified: true, auth_time: at, iat: Math.max(now, at), exp: Math.max(now, at) + 600,
     firebase: { tenant, sign_in_provider: 'password', sign_in_second_factor: mfa ? 'totp' : undefined },
   }).setProtectedHeader({ alg: 'RS256', kid: 'fixture' }).sign(privateKey);
   const local = globalThis.fetch;
@@ -81,7 +82,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     if (url.startsWith('https://identitytoolkit.googleapis.com/')) {
       await duringRead?.();
       const tenant = url.split('/')[7];
-      if (!['north', 'south', 'closed', 'delayed', 'cancelled'].includes(tenant) || url !==
+      if (!['north', 'south', 'closed', 'delayed', 'cancelled', 'before', 'after'].includes(tenant) || url !==
           'https://identitytoolkit.googleapis.com/v1/projects/example-project/tenants/' + tenant + '/accounts:lookup' ||
           options?.method !== 'POST' || new Headers(options.headers).get('authorization') !== 'Bearer fixture' ||
           options.body !== JSON.stringify({ localId: ['same-subject'] })) return new Response(null, { status: 403 });
@@ -153,6 +154,9 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
       local(origin + '/api/organization/' + action, {
         method: 'POST', headers: { origin: source, cookie, 'content-type': 'application/json', ...(member ? { 'x-principle-member': member } : {}) },
       });
+    for (const [name, header] of [['malformed', '__Host-principle=bad'], ['duplicate', handle + '; ' + handle]]) {
+      await t.test('logout / ' + name + ' credential denied', async () => assert.equal((await access('logout', '', header)).status, 403));
+    }
     await t.test('organization / missing session denied', async () => assert.equal((await access('entry', '', '')).status, 403));
     await t.test('organization / foreign origin denied', async () => assert.equal((await access('entry', '', handle, 'https://other.example.test')).status, 403));
     await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_entry');
@@ -184,6 +188,8 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
+        let tenant = 'south';
+        let challenge = proof;
         let passwords = 0;
         const calls: string[] = [];
         await context.route('https://identitytoolkit.googleapis.com/**', async (route: {
@@ -202,8 +208,9 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
           const version = op === 'accounts:signInWithPassword' ? 'v1' : 'v2/accounts';
           if (req.method() !== 'POST' || req.headers().referer !== origin + '/' ||
               req.url() !== 'https://identitytoolkit.googleapis.com/' + version + '/' + op + '?key=public-test-key' ||
-              !isDeepStrictEqual(req.postDataJSON(), { tenantId: 'south', ...expected[op] })) {
+              !isDeepStrictEqual(req.postDataJSON(), { tenantId: tenant, ...expected[op] })) {
             calls.push('invalid request');
+            return route.fulfill({ status: 403, json: {} });
           }
           if (op === 'accounts:signInWithPassword') {
             if (++passwords === 1) return route.fulfill({ status: 503, json: {} });
@@ -214,7 +221,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
           if (op === 'mfaEnrollment:start' && passwords === 3) return route.fulfill({ status: 400, json: {} });
           if (op === 'mfaEnrollment:start') return route.fulfill({ json: { totpSessionInfo: { sessionInfo: 'setup', sharedSecretKey: 'EXAMPLE' } } });
           if (op === 'mfaEnrollment:finalize') return route.fulfill({ json: {} });
-          if (op === 'mfaSignIn:finalize') return route.fulfill({ json: { idToken: proof } });
+          if (op === 'mfaSignIn:finalize') return route.fulfill({ json: { idToken: challenge } });
           await route.fulfill({ status: 403, json: {} });
         });
         await page.goto(origin + '/activate#invalid');
@@ -363,6 +370,127 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await page.reload();
         await page.getByText('We couldn’t verify access').waitFor();
         await t.test('organization / home clears firm', async () => assert.equal(await page.getByText('South Example').count(), 0));
+        await page.emulateMedia({ forcedColors: 'none', colorScheme: 'light' });
+        const accessibility = await context.newCDPSession(page);
+        async function described(name: string, instruction: string) {
+          const { nodes } = await accessibility.send('Accessibility.getFullAXTree');
+          return nodes.some((node: { name?: { value: string }; description?: { value: string } }) =>
+            node.name?.value === name && node.description?.value?.includes(instruction));
+        }
+        for (const committed of [false, true]) {
+          const start = calls.length;
+          tenant = committed ? 'after' : 'before';
+          const label = committed ? 'Harbor Example' : 'River Example';
+          const offer = await invite(label, tenant);
+          challenge = await sign(tenant);
+          const prefix = 'activation interruption / ' + tenant + ' commit / ';
+          await page.goto(origin + '/activate#' + offer.firm + '/' + offer.invitation + '/' + tenant);
+          await button('Verify work email').press('Enter');
+          await password();
+          await code();
+          await page.getByRole('heading', { name: 'Join ' + label + ' as Organization Administrator?' }).waitFor();
+          let submissions = 0;
+          let orphan = '';
+          let status = 0;
+          const target = '**/api/initial/activation';
+          await page.route(target, async (route: { request(): { postData(): string }; abort(): Promise<void> }) => {
+            submissions++;
+            // Send through the real handler without letting Chromium receive the reply or cookie.
+            const response = await local(origin + '/api/initial/activation', {
+              method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: route.request().postData(),
+            });
+            status = response.status;
+            orphan = response.headers.get('set-cookie')?.split(';')[0] ?? '';
+            await route.abort();
+          });
+          // Interrupt the protected writer for one transaction. No durable success may escape it.
+          if (!committed) await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_acceptance');
+          try {
+            await button('Accept invitation').press('Enter');
+            await page.getByText('We couldn’t confirm setup').waitFor();
+            assert.equal(status, committed ? 204 : 403, prefix + 'server outcome before reply loss');
+          } finally {
+            if (!committed) await db.query('ALTER TABLE protected_audit.unavailable_acceptance RENAME TO events');
+          }
+          await t.test(prefix + 'recovery guidance', async () => assert.ok(await described('We couldn’t confirm setup', 'Don’t accept the invitation again')));
+          await t.test(prefix + 'no browser credential', async () => assert.equal((await context.cookies()).length, 0));
+          await t.test(prefix + 'operational event', () => assert.equal(events.at(-1),
+            committed ? 'activation.committed' : 'activation.unconfirmed'));
+          await t.test(prefix + 'no firm disclosed', async () => assert.equal(await page.getByText(label).count(), 0));
+          if (!committed) {
+            await capture('interruption-light');
+            await t.test(prefix + 'no session', async () => assert.equal((await db.query(
+              'SELECT FROM firm_access.sessions WHERE organization_id=$1', [offer.firm])).rowCount, 0));
+            await t.test(prefix + 'offer unconsumed', async () => assert.equal((await db.query(
+              'SELECT FROM firm_access.invitations WHERE id=$1 AND consumed_at IS NULL', [offer.invitation])).rowCount, 1));
+          } else {
+            await context.addCookies([{ name: 'theme', value: 'dark', url: origin }]);
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await capture('interruption-dark');
+            assert.ok(orphan, prefix + 'committed cookie intercepted');
+            // A post-commit authentication must be later than the lost session, even at second precision.
+            await db.query('SELECT pg_sleep(1.1)');
+          }
+          challenge = await sign(tenant, true, email, Math.floor(Date.now() / 1000));
+          await button('Sign in again').press('Enter');
+          await page.getByLabel('Password').waitFor();
+          await t.test(prefix + 'rotation guidance', async () => assert.ok(await described('Sign in with your work email', 'end your previous sessions')));
+          await password();
+          await code();
+          if (committed) {
+            await page.locator('h1:focus').filter({ hasText: label }).waitFor();
+            await t.test(prefix + 'previous handle denied', async () => assert.equal((await access('entry', '', orphan)).status, 403));
+            await t.test(prefix + 'one new live handle', async () => assert.equal((await db.query(
+              'SELECT FROM firm_access.sessions WHERE organization_id=$1 AND revoked_at IS NULL', [offer.firm])).rowCount, 1));
+            await t.test(prefix + 'one return receipt', async () => assert.equal((await db.query(
+              "SELECT FROM protected_audit.events WHERE organization_id=$1 AND outcome='signed_in'", [offer.firm])).rowCount, 1));
+            const deadline = await db.query(`UPDATE firm_access.sessions SET idle_until=now()+interval '2 minutes'
+              WHERE organization_id=$1 AND revoked_at IS NULL RETURNING hard_until::text`, [offer.firm]);
+            assert.equal(deadline.rowCount, 1, prefix + 'idle warning fixture');
+            await page.reload();
+            await button('Continue session').press('Enter');
+            await page.getByText('Session continued.').waitFor();
+            await t.test(prefix + 'Continue preserves absolute cap', async () => assert.equal((await db.query(
+              'SELECT hard_until::text FROM firm_access.sessions WHERE organization_id=$1 AND revoked_at IS NULL',
+              [offer.firm])).rows[0]?.hard_until, deadline.rows[0].hard_until));
+            await button('Sign out').press('Enter');
+            await page.getByText('You signed out').waitFor();
+            await button('Back to sign-in').press('Enter');
+            await page.getByLabel('Firm code').waitFor();
+            await t.test(prefix + 'firm code guidance', async () => assert.ok(await described('Firm code', 'Never enter a sign-in code')));
+            await capture('return-dark');
+          } else {
+            await page.getByText('We couldn’t verify access').waitFor();
+            await page.getByText(/ask your onboarding contact/).waitFor();
+          }
+          await t.test(prefix + 'fresh same-tenant challenge', () => assert.deepEqual(calls.slice(start),
+            ['accounts:signInWithPassword', 'mfaSignIn:finalize', 'accounts:signInWithPassword', 'mfaSignIn:finalize']));
+          if (committed) {
+            // The post-logout form has no invitation hint. Enter the contact-supplied
+            // code and obtain an authentication strictly later than revocation.
+            const manual = calls.length;
+            await page.getByLabel('Firm code').fill(tenant);
+            await button('Continue').press('Enter');
+            await page.getByLabel('Password').waitFor();
+            await db.query('SELECT pg_sleep(1.1)');
+            challenge = await sign(tenant, true, email, Math.floor(Date.now() / 1000));
+            await password();
+            await code();
+            await page.locator('h1:focus').filter({ hasText: label }).waitFor();
+            await t.test('manual firm code / fresh challenge', () => assert.deepEqual(calls.slice(manual),
+              ['accounts:signInWithPassword', 'mfaSignIn:finalize']));
+            await t.test('manual firm code / correct organization', async () =>
+              assert.equal(await page.locator('h1').innerText(), label));
+            await button('Sign out').press('Enter');
+            await page.getByText('You signed out').waitFor();
+          }
+          await t.test(prefix + 'one submission', () => assert.equal(submissions, 1));
+          await t.test(prefix + 'membership count', async () => assert.equal((await db.query(
+            'SELECT FROM firm_access.memberships WHERE organization_id=$1', [offer.firm])).rowCount, Number(committed)));
+          await t.test(prefix + 'activation receipt count', async () => assert.equal((await db.query(
+            "SELECT FROM protected_audit.events WHERE organization_id=$1 AND outcome='activated'", [offer.firm])).rowCount, Number(committed)));
+          await page.unroute(target);
+        }
       } finally {
         await browser.close();
       }
@@ -372,7 +500,7 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
       assert.ok(result.headers.has('set-cookie'), 'second session cookie required');
       southCookie = result.headers.get('set-cookie')!.split(';')[0];
     }
-    await t.test('activation / two commits', () => assert.equal(events.filter(event => event === 'activation.committed').length, 2));
+    await t.test('activation / one commit per accepted invitation', () => assert.equal(events.filter(event => event === 'activation.committed').length, process.env.INVITE_BROWSER ? 3 : 2));
     const rows = await db.query(`SELECT FROM firm_access.sessions s
       JOIN firm_access.memberships m ON m.id=s.membership_id AND m.organization_id=s.organization_id
       JOIN protected_audit.events e ON e.actor_id=m.id AND e.organization_id=m.organization_id
@@ -389,6 +517,32 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     await t.test('organization / suspension ends entry', async () => assert.equal((await access('entry')).status, 403));
     await t.test('organization / no continuation after suspension', async () => assert.equal((await access('continue', member)).status, 503));
     assert.equal((await access('logout', member)).status, 204, 'organization / first logout');
+    const returning = (token: string) => local(origin + '/api/initial/sign-in', {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ token }),
+    });
+    await t.test('return / prior proof refused', async () => assert.equal((await returning(valid)).status, 403));
+    await db.query('SELECT pg_sleep(1.1)');
+    const fresh = await sign('north', true, email, Math.floor(Date.now() / 1000));
+    disabled = true;
+    try {
+      await t.test('return / disabled account refused', async () => assert.equal((await returning(fresh)).status, 403));
+    } finally {
+      disabled = false;
+    }
+    const returnRace = await Promise.all([returning(fresh), returning(fresh)]);
+    const winner = returnRace.find(result => result.status === 204)?.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(winner, 'return / simultaneous sign-in produced a handle');
+    await t.test('return / one duplicate denied', () => assert.equal(returnRace.filter(result => result.status === 403).length, 1));
+    await db.query('SELECT pg_sleep(1.1)');
+    const next = await sign('north', true, email, Math.floor(Date.now() / 1000));
+    await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_return');
+    try {
+      await t.test('return / receipt outage blocks issue', async () => assert.equal((await returning(next)).status, 403));
+    } finally {
+      await db.query('ALTER TABLE protected_audit.unavailable_return RENAME TO events');
+    }
+    await t.test('return / failed rotation preserves prior handle', async () => assert.equal((await access('entry', '', winner)).status, 200));
+    assert.equal((await access('logout', member, winner)).status, 204, 'return / logout');
     if (!process.env.INVITE_BROWSER) {
       const reply = await access('logout', '', southCookie);
       assert.equal(reply.status, 204, 'organization / second logout');

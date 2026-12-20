@@ -3,8 +3,6 @@ import { Invitations } from './Invitations';
 import { SessionCountdown } from './SessionCountdown';
 import styles from './Organization.module.css';
 
-declare global { interface Window { principleIdentity?: { startSignIn?(): void } } }
-
 type Scope = { name: string; role: 'administrator'; member: string; firm: string };
 type Status = 'checking' | 'open' | 'unavailable' | 'ending' | 'uncertain' | 'ended';
 
@@ -78,7 +76,7 @@ function Organization() {
     };
   }, []);
 
-  async function end() {
+  async function end(restart = false) {
     if (ending.current) return;
     ending.current = true;
     setStatus('ending');
@@ -88,6 +86,7 @@ function Organization() {
       setScope(undefined);
       setStatus('ended');
       channel.current?.postMessage('closed');
+      if (restart) window.location.replace('/sign-in');
     } catch {
       setStatus('uncertain');
     } finally {
@@ -95,7 +94,7 @@ function Organization() {
     }
   }
 
-  const logout = <button type="button" className={styles.secondary} onClick={end}>Sign out</button>;
+  const logout = <button type="button" className={styles.secondary} onClick={() => end()}>Sign out</button>;
   if (!scope || status !== 'open') {
     const title = status === 'ended' ? 'You signed out' : status === 'checking' ? 'Checking access…'
       : status === 'ending' ? 'Signing out…' : status === 'uncertain' ? 'Sign-out unconfirmed' : 'We couldn’t verify access';
@@ -104,8 +103,8 @@ function Organization() {
       {status === 'uncertain' && <p>Your session may still be active. Try signing out again.</p>}
       {status === 'unavailable' && <p>Sign in again with your invited work email or ask your onboarding contact for help.</p>}
       {(status === 'unavailable' || status === 'uncertain') && logout}
-      {(status === 'ended' || status === 'unavailable') && window.principleIdentity?.startSignIn &&
-        <button className={styles.primary} type="button" onClick={() => window.principleIdentity?.startSignIn?.()}>Back to sign-in</button>}
+      {(status === 'ended' || status === 'unavailable') &&
+        <button className={styles.primary} type="button" onClick={() => status === 'ended' ? window.location.replace('/sign-in') : void end(true)}>Back to sign-in</button>}
       <Help />
     </main>;
   }
@@ -127,4 +126,8 @@ function Organization() {
   </main>;
 }
 
-export { Help, Organization };
+function retirePresentedSession() {
+  return request('logout');
+}
+
+export { Help, Organization, retirePresentedSession };

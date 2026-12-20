@@ -26,7 +26,7 @@ function onboarding(candidate: Candidate) {
   }
   const account = managedAccounts(project, accessToken);
   return createApiServer(undefined, candidate.webRoot, { ...staff },
-    initialActivation(staff.origin, verifier, account, signal, browserKey),
+    initialActivation(staff.origin, verifier, account, signal, browserKey, project),
     organization(staff.origin, home, signal));
 }
 
