@@ -55,12 +55,13 @@ The automatic identity reads the app registry repository
 but cannot publish. Verify the separate identity and permissions before
 activation, including denial outside the approved staging scope.
 
-After publication succeeds, the same run hands the manifest digest directly
-to the protected candidate job. The job does not rebuild, republish, or
-download the temporary build archive. It verifies the immutable registry tag
-for that run attempt, rechecks current main before mutation, and uses only that digest
-for migration and private smoke. A rerun of a subset of jobs can leave a
-different attempt tag; it fails closed rather than selecting an older image.
+After publication succeeds, the same run hands the app digest directly
+to the protected candidate job. The job verifies the immutable registry tag
+for that run attempt and rechecks current main before mutation. An attempt
+tag mismatch stops the run. The service and smoke job use the new app digest.
+Migration and seed use the [independently pinned image](../../infra/staging-app/README.md#independent-migration-image-pri-84).
+Before cutover, only the frozen 002 image is accepted. After cutover the job
+must match the approved database-tools digest in `STAGING_MIGRATION_DIGEST`.
 
 Candidate verification does not move serving traffic, but migration/seed
 already targets the shared staging database. For database changes, verify
@@ -69,10 +70,12 @@ staging migration implications before merging.
 
 The same protected, serialized job checks the fixed edge/backend/NEG route
 and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run
-traffic to the verified app revision. The deploy identity has update access to the named Cloud Run app service and
-the named migration and smoke jobs, not just their traffic or image fields.
-It may read the fixed backend and the staging project's URL maps, network
-endpoint groups and Cloud Run operation status; it must not be able to
+traffic to the verified app revision. Limit update permissions to the named
+Cloud Run app service and smoke job. Those permissions cover the whole
+resource. Both release identities require only read and execute on the
+migration job. Verify effective permissions before cutover.
+The automatic identity may read the fixed backend and the staging project's
+URL maps, network endpoint groups and Cloud Run operation status. It must never
 modify Compute edge/IAP, publish to the registry, or access production. If
 authorized reads are denied, keep the flag off and investigate rather than
 widening the role.
