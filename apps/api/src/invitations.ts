@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
+import { staffIssuer } from './database/staff-invitations.repository.ts';
 import { sessionDigest } from './request-guard.ts';
 import {
   cancelStaffInvitation, correctStaffInvitation, issueStaffInvitation,
@@ -17,11 +18,6 @@ function credential(request: IncomingMessage) {
   const cookies = request.headers.cookie?.split(';').map(pair => pair.trim())
     .filter(pair => pair.startsWith('__Host-principle='));
   return cookies?.length === 1 ? cookies[0].slice('__Host-principle='.length) : undefined;
-}
-
-async function pending(issuer: Pool, token: unknown) {
-  const { rows } = await issuer.query('SELECT * FROM firm_access.pending_staff($1)', [sessionDigest(token)]);
-  return rows.length ? { firm: rows[0].firm, offers: rows.filter(row => row.reference) } : null;
 }
 
 async function readCommand(request: IncomingMessage) {
@@ -57,17 +53,16 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
   const token = credential(request);
   const { issuer, observer, send, origin } = deps;
   try {
-    if (!sessionDigest(token)) return reply(403);
+    const digest = sessionDigest(token);
+    if (!digest) return reply(403);
     if (request.method === 'GET') {
-      const list = await pending(issuer, token);
+      const list = await staffIssuer(issuer).list(digest);
       if (!list) return reply(403);
       if (render) {
         if (!await render()) reply(404);
         return;
       }
-      return reply(200, { firm: list.firm, offers: list.offers.map(row => ({
-        reference: row.reference, email: row.email, expiresAt: row.expires_at, delivery: row.delivery,
-      })) });
+      return reply(200, list);
     }
     if (render || request.method !== 'POST' || !origin || origin === 'null'
       || request.headers.origin !== origin || request.headers['content-type'] !== 'application/json') return reply(403);
@@ -82,11 +77,13 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
       case 'resend': result = await resendStaffInvitation(...args, reference); break;
       case 'cancel': result = await cancelStaffInvitation(issuer, token, firm, requestId, reference); break;
       case 'check': {
-        const { rows: [offer] } = await issuer.query(
-          'SELECT * FROM firm_access.pending_staff($1,$2,$3)',
-          [sessionDigest(token), firm.includes('\0') ? '' : firm, reference.includes('\0') ? '' : reference]);
+        const offer = await staffIssuer(issuer).check(digest, firm, reference);
         if (!offer) return reply(409);
-        result = offer.delivery !== 'unknown' || await reconcileStaffSend(observer, offer.firm, offer.recovery);
+        if (offer.delivery === 'unknown') {
+          const reconciled = await reconcileStaffSend(observer, offer.firm, offer.recovery);
+          if (reconciled?.reference !== reference) return reply(409);
+        }
+        result = true;
         break;
       }
       default: return reply(400);
