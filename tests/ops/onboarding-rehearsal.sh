@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Execute only against the integration suite's local disposable database and intercepted provider.
+set -euo pipefail
+revision=$(git rev-parse HEAD)
+verify_source() {
+  [[ "$revision" == "${1:-}" && "$revision" == "$(git rev-parse HEAD)" ]] &&
+    git diff --quiet HEAD -- &&
+    [[ -z "$(git ls-files --others --exclude-standard -- apps deploy tests)" ]] ||
+    { echo 'Expected a clean checkout of the requested revision.' >&2; exit 1; }
+}
+verify_source "${1:-}"
+[[ ${INVITE_BROWSER:-} == file:///* && -f "${INVITE_BROWSER#file://}" ]] ||
+  { echo 'Provide the installed local Playwright module.' >&2; exit 1; }
+npm run build --workspace apps/web
+if [[ -z ${OPERATOR_WEB_ROOT:-} ]]; then npm run build:operator; fi
+# CI supplies the operator bundle extracted from the checked Docker build.
+log=$(mktemp)
+trap 'rm -f -- "$log"' EXIT
+node --test --test-reporter=tap tests/integration/api/postgres.test.ts | tee "$log"
+for check in 'operator-panel / stable firm' 'organization / other firm hidden' \
+    'organization / logout clears cookies' 'activation interruption / before commit / no session' \
+    'activation interruption / after commit / previous handle denied' \
+    'activation interruption / after commit / Continue preserves absolute cap' \
+    'return / failed rotation preserves prior handle'; do
+  grep -Eq "^[[:space:]]*ok [0-9]+ - $check$" "$log" ||
+    { echo "Missing required browser or database observation: $check" >&2; exit 1; }
+done
+grep -qx '# skipped 0' "$log"
+grep -qx '# todo 0' "$log"
+verify_source "$1"
+echo "Disposable onboarding rehearsal passed at $revision. External qualification remains open."
