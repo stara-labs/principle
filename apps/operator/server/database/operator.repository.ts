@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 
 type Delivery = 'unknown' | 'accepted' | 'failed';
@@ -11,9 +11,11 @@ function requireValid(valid: unknown): asserts valid {
 }
 
 // Read both fixed resources before opening any pools. Never substitute a weaker check.
-function loadPrivilegeChecks() {
-  const principal = readFileSync(new URL('./principal.sql', import.meta.url), 'utf8');
-  const observer = readFileSync(new URL('./observer.sql', import.meta.url), 'utf8');
+async function loadPrivilegeChecks() {
+  const [principal, observer] = await Promise.all([
+    readFile(new URL('./principal.sql', import.meta.url), 'utf8'),
+    readFile(new URL('./observer.sql', import.meta.url), 'utf8'),
+  ]);
   requireValid(principal.trim() && observer.trim());
   return {
     async verifyPrincipal(db: Pool, actor: string, email: string) {

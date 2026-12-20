@@ -74,10 +74,13 @@ async function principal(config: Settings, principals: Map<string, OperatorAcces
 
 async function start() {
   requireValid(process.argv.length === 2);
-  const { verifyPrincipal, verifyObserver } = loadPrivilegeChecks();
   const port = Number(process.env.PORT ?? '8080');
   requireValid(Number.isInteger(port) && port >= 1024 && port <= 65535);
-  const config = settings(process.env.OPERATOR_ENV, await readFile('/var/run/operator/config.json', 'utf8'));
+  const [profile, { verifyPrincipal, verifyObserver }] = await Promise.all([
+    readFile('/var/run/operator/config.json', 'utf8'),
+    loadPrivilegeChecks(),
+  ]);
+  const config = settings(process.env.OPERATOR_ENV, profile);
   const connector = new Connector();
   const transport = await connector.getOptions({ instanceConnectionName: config.instance, ipType: IpAddressTypes.PRIVATE });
   const pool = (user: string, password: string) => {
@@ -87,13 +90,13 @@ async function start() {
     return client;
   };
   const observer = pool('principle_staging_operator_observer', config.observerPassword);
-  const principals = new Map<string, OperatorAccess>();
-  for (const binding of config.operators) {
-    const db = pool(binding.user, binding.password);
-    await verifyPrincipal(db, binding.actor, binding.email);
-    principals.set(binding.subject, operatorAccess(db));
-  }
-  await verifyObserver(observer);
+  // At most two named logins and one observer. Never serve a partially checked set.
+  const bindings = config.operators.map(binding => ({ binding, db: pool(binding.user, binding.password) }));
+  await Promise.all([
+    verifyObserver(observer),
+    ...bindings.map(({ binding, db }) => verifyPrincipal(db, binding.actor, binding.email)),
+  ]);
+  const principals = new Map(bindings.map(({ binding, db }) => [binding.subject, operatorAccess(db)]));
   const deliveries = deliveryAccess(observer);
   const server = createOperatorServer({
     origin: config.origin, webRoot: fileURLToPath(new URL('../web/', import.meta.url)),

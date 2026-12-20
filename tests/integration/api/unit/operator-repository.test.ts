@@ -10,7 +10,7 @@ function fixture(t: TestContext, rows: unknown[]) {
   return pool;
 }
 
-const checks = loadPrivilegeChecks();
+const checks = await loadPrivilegeChecks();
 const id = '11111111-1111-4111-8111-111111111111';
 const address = 'operator@example.test';
 const panel = { digest: Buffer.alloc(32), evidence: id, email: address, reason: 'initial_administrator_onboarding' };
