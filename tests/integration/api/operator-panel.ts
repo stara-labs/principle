@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test';
 import { generateKeyPair, SignJWT } from 'jose';
-import { principal, verifyPrincipal } from '../../../apps/operator/server/service.ts';
+import { principal } from '../../../apps/operator/server/service.ts';
+import { deliveryAccess, loadPrivilegeChecks, operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -9,24 +10,55 @@ import type { Pool } from 'pg';
 import { createOperatorServer, type Host, type Sender } from '../../../apps/operator/server/operator-panel.ts';
 import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 
-async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: string) {
+async function operatorFixture(t: TestContext, db: Pool, operator: Pool, observer: Pool, actor: string) {
   const token = randomBytes(32).toString('base64url');
   const digest = sessionDigest(token)!;
   const keys = await generateKeyPair('ES256');
   const subject = 'accounts.google.com:123456789012345';
   const email = 'operator@example.test';
-  await verifyPrincipal(operator, actor, email);
-  for (const fn of ['operator_queue(bytea)', 'panel_issue(bytea,uuid,uuid,text,text)']) {
-    await db.query('REVOKE EXECUTE ON FUNCTION firm_access.' + fn + ' FROM initial_operator');
-    await assert.rejects(verifyPrincipal(operator, actor, email));
-    await db.query('GRANT EXECUTE ON FUNCTION firm_access.' + fn + ' TO initial_operator');
-  }
-  await assert.rejects(verifyPrincipal(operator, actor, 'other@example.test'));
-  await db.query('GRANT SELECT(actor_id) ON firm_access.operator_sessions TO initial_operator');
+  const { verifyPrincipal, verifyObserver } = loadPrivilegeChecks();
+  const check = () => verifyPrincipal(operator, actor, email);
+  // Restore the exact grants before the next case, even on an unexpected result.
+  await check();
+  await t.test('operator startup rejects another email', () =>
+    assert.rejects(verifyPrincipal(operator, actor, 'other@example.test'), /configuration unavailable/));
+  await db.query('CREATE ROLE panel_group NOLOGIN');
   try {
-    await assert.rejects(verifyPrincipal(operator, actor, email), /configuration unavailable/, 'startup rejects direct operator session access');
+    for (const [reason, change, restore] of [
+      ['queue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.operator_queue(bytea) FROM initial_operator',
+        'GRANT EXECUTE ON FUNCTION firm_access.operator_queue(bytea) TO initial_operator'],
+      ['issue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) FROM initial_operator',
+        'GRANT EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator'],
+      ['session column access', 'GRANT SELECT(actor_id) ON firm_access.operator_sessions TO initial_operator',
+        'REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM initial_operator'],
+      ['table access', 'GRANT DELETE ON firm_access.operator_sessions TO initial_operator',
+        'REVOKE DELETE ON firm_access.operator_sessions FROM initial_operator'],
+      ['role membership', 'GRANT panel_group TO initial_operator', 'REVOKE panel_group FROM initial_operator'],
+      ['elevated login', 'ALTER ROLE initial_operator CREATEDB', 'ALTER ROLE initial_operator NOCREATEDB'],
+    ]) {
+      await db.query(change);
+      try {
+        await t.test('operator startup rejects ' + reason, () => assert.rejects(check(), /configuration unavailable/));
+      } finally {
+        await db.query(restore);
+      }
+    }
   } finally {
-    await db.query('REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM initial_operator');
+    await db.query('DROP ROLE panel_group');
+  }
+  await check();
+  // Only the disposable cluster has this stub. The packaged migration suite tests the real sink.
+  await db.query('CREATE SCHEMA operator_test');
+  try {
+    await db.query(`GRANT USAGE ON SCHEMA operator_test TO initial_observer;
+      CREATE FUNCTION operator_test.receive(uuid,uuid,uuid,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+      REVOKE EXECUTE ON FUNCTION operator_test.receive(uuid,uuid,uuid,text) FROM PUBLIC`);
+    await t.test('observer startup requires sink access', () =>
+      assert.rejects(verifyObserver(observer), /configuration unavailable/));
+    await db.query('GRANT EXECUTE ON FUNCTION operator_test.receive(uuid,uuid,uuid,text) TO initial_observer');
+    await t.test('observer startup accepts its own login', () => assert.doesNotReject(verifyObserver(observer)));
+  } finally {
+    await db.query('DROP SCHEMA operator_test CASCADE');
   }
   const audience = '/projects/819610010044/global/backendServices/123456';
   const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
@@ -46,8 +78,8 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   async function run<T>(send: Sender, action: (origin: string) => Promise<T>) {
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../apps/operator/web/dist/', import.meta.url)),
-      resolve: (_digest, jwt) => principal(config, new Map([[subject, operator]]), jwt, async () => keys.publicKey),
-      observer, send, denied() {},
+      resolve: (_digest, jwt) => principal(config, new Map([[subject, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
+      observer: deliveryAccess(observer), send, denied() {},
     };
     const server = createOperatorServer(host);
     server.listen(0, '127.0.0.1');

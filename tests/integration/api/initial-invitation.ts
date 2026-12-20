@@ -42,7 +42,7 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
     mail.push(dispatch);
     return { attempt: dispatch.attempt, verdict: 'accepted' };
   };
-  const panel = await operatorFixture(db, operator, observer, actor);
+  const panel = await operatorFixture(t, db, operator, observer, actor);
   const issue = (id: string, sender: Sender = send) => panel.submit(id, sender);
   const { approval, partner } = await approve('Named+Admin@example.test');
   assert.equal(await issue(approval), null);

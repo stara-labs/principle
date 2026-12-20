@@ -18,6 +18,10 @@ COPY apps/web/public/Inter-OFL.txt /web/Inter-OFL.txt
 COPY apps/operator/server/operator-panel.ts /server/operator-panel.ts
 COPY apps/operator/server/service.ts /server/service.ts
 
+COPY apps/operator/server/database/operator.repository.ts /server/database/operator.repository.ts
+COPY apps/operator/server/database/principal.sql /server/database/principal.sql
+COPY apps/operator/server/database/observer.sql /server/database/observer.sql
+
 FROM node:24-alpine AS packages
 WORKDIR /operator
 COPY --from=build /app/package.json /app/package-lock.json ./
