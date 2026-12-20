@@ -11,6 +11,12 @@ The [entry point](../../apps/operator/server/service.ts) runs only the internal
 HTTP service. The non-root process binds Cloud Run's PORT after validating
 configuration, private database connectivity and individual operator mappings.
 An invalid profile, missing secret or failed prerequisite stops startup.
+The [operator repository](../../apps/operator/server/database/operator.repository.ts)
+loads [principal](../../apps/operator/server/database/principal.sql) and
+[observer](../../apps/operator/server/database/observer.sql) SQL before opening
+connections. Check each login on its own pool. Request-time identity binding,
+the approval queue and issuance run as the named principal. The synthetic sink
+and delivery observations run as the observer after the issue commits.
 Use a TCP startup probe. The host-checked readiness route is
 `/health/ready`. Serve the [panel](initial-onboarding.md) only at
 `/internal/onboarding` behind the dedicated HTTPS load balancer and Google

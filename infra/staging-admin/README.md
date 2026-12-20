@@ -110,3 +110,36 @@ not restore a rotated PostgreSQL password.
 
 Offline tests exercise the metadata guard only. Live rotation, cold starts
 and the protected walkthrough require separate qualification.
+
+## Review packet for the first protected candidate
+
+Leave release unset during preparation. Record the owner, approved source,
+artifact digest, environment, evidence reference and stop condition for each
+decision. Keep raw records in restricted storage.
+
+1. **Database owner** — follow the [tools cutover](../staging-app/README.md#independent-migration-image-pri-84).
+   The packaged PostgreSQL test restores a 002 dump into a new database in
+   the isolated cluster, verifies the original ledger and sample before
+   writing, then repeats the pinned command and upgrades that copy through
+   006. For Cloud SQL, rehearse on a private isolated restore with outgoing
+   delivery disabled. Record the backup point, recovery duration, roles,
+   schema, receipt and hold counts, compatibility reads, and teardown.
+   Same-cluster testing preserves role OIDs. On a replacement instance
+   recheck each login OID independently and invalidate prior sessions.
+   Stop for any discrepancy. Keep the original source until sign-off.
+2. **Security and Platform** — review a saved job-image-only plan against
+   the release receipt. Drain all candidate jobs before changing the digest.
+   Recheck 002 before separately approving onboarding, role bootstrap and
+   the synthetic sink. Require an individual operator login with no role
+   memberships or direct business, session or evidence table access. Record
+   negative viewer, customer, expired-session and wrong-actor checks.
+3. **Identity owner** — separately identify the upstream issuer responsible
+   for MFA, logout, revocation, session freshness and cookie transport under
+   the [operator contract](../../docs/engineering/operator-service.md).
+   Record who verifies the named recipient and who retires approvals. Do
+   not give either writer to the panel. Absent an approved issuer or proof
+   intake, stop before granting access. IAP assertion alone is insufficient.
+4. **Release owner** — verify public address and active certificate, then
+   follow gates 3–5 individually. Rehearse cold startup and rollback with a
+   compatible image, valid pin and freshly established database connection.
+   Keep the service inaccessible if any receipt is missing.

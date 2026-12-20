@@ -13,3 +13,6 @@
 !apps/operator/web/src/OperatorPanel.module.css
 !apps/operator/server/operator-panel.ts
 !apps/operator/server/service.ts
+!apps/operator/server/database/operator.repository.ts
+!apps/operator/server/database/principal.sql
+!apps/operator/server/database/observer.sql

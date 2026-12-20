@@ -183,7 +183,23 @@ SQL
     docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE" \
       sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'
   }
+  job "$PRI20_APP_IMAGE" migrate
+  job "$PRI20_APP_IMAGE" seed
+  echo 'Rehearsing isolated 002 restore before tools cutover'
+  ledger() { sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id'; }
+  baseline=$(ledger)
+  # Keep the source intact. Same cluster preserves role OIDs, never copy credentials.
+  docker exec "$cid" pg_dump -U postgres -Fc -f /tmp/baseline.dump principle_staging
+  sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO frozen_002'
+  docker exec "$cid" pg_restore -U postgres -d postgres --create --exit-on-error /tmp/baseline.dump
+  echo 'Restore preserves migration identities and timestamps'
+  [[ $(ledger) == "$baseline" ]]
+  echo 'Restore preserves the original seeded row before any new write'
+  [[ $(sql -c "SELECT label FROM public.synthetic_records WHERE key='sample-return'") == 'Sample return' ]]
+  verify_customer
   release_job
+  echo 'Switching images alone cannot upgrade the restored schema'
+  [[ $(ledger) == "$baseline" ]]
   if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then echo 'shared image must reject staff migration' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   # Change only a temporary copy in an isolated container. An otherwise
@@ -206,7 +222,6 @@ SQL
   job "$DATABASE_TOOLS_IMAGE" migrate
   [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
   reject
-  ledger() { sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id'; }
   upgraded=$(ledger)
   echo 'Checking follow-on customer release at 006'
   release_job
