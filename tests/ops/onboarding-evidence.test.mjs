@@ -8,12 +8,31 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { complete, required } from './onboarding-evidence.mjs';
 
+// Pin the walkthrough independently. Removing a control from the checker
+// must not also remove the test requiring its evidence.
+const walkthrough = {
+  qa: ['uncoached-two-firms', 'fresh-non-google-mail', 'operator-delivery-reissue',
+    'administrator-entry', 'member-entry', 'synthetic-notice', 'expired-invite-help',
+    'mfa-setup-retry', 'before-commit', 'lost-http-reply', 'fresh-return'],
+  accessibility: ['desktop-keyboard-focus', 'screen-reader', 'contrast-content-reflow', 'countdown'],
+  security: ['automated-repeat', 'manual-repeat', 'intended-recipient', 'expired-canceled-used',
+    'foreign-firm', 'mfa-required', 'disabled-revoked', 'refresh-same-second',
+    'standing-change-during-commit', 'lookup-abort-outage', 'idle-absolute-logout',
+    'immediate-cutoff-no-revival', 'last-admin', 'protected-receipts'],
+  product: ['findings-disposition', 'validation-limits'],
+};
+
+for (const [role, cases] of Object.entries(walkthrough)) {
+  test('require the agreed observations for ' + role, () =>
+    assert.deepEqual(required[role]?.toSorted(), cases.toSorted()));
+}
+
 const id = () => randomBytes(16).toString('hex');
 function fixture() {
   const candidate = { revision: 'a'.repeat(40), target: 'protected-staging', builder: id(),
     customer: 'sha256:' + 'b'.repeat(64), operator: 'sha256:' + 'c'.repeat(64), tools: 'sha256:' + 'd'.repeat(64) };
   const reviews = {};
-  for (const [role, checks] of Object.entries(required)) {
+  for (const [role, checks] of Object.entries(walkthrough)) {
     const observations = Object.fromEntries(checks.map(key => [key, { result: 'pass', record: id() }]));
     reviews[role] = { reviewer: id(), observations };
   }
@@ -55,7 +74,7 @@ for (const field of ['revision', 'target', 'customer', 'operator', 'tools', 'bui
   });
 }
 
-for (const [role, cases] of Object.entries(required)) {
+for (const [role, cases] of Object.entries(walkthrough)) {
   for (const key of cases) {
     test('require ' + role + ' / ' + key, () => {
       const { candidate, packet } = fixture();

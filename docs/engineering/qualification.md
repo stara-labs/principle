@@ -2,15 +2,30 @@
 
 ## Disposable rehearsal
 
-Use Node 24, local Docker, clean source, and the [temporary Playwright installation](testing.md#local-stack).
-Set the full revision independently. Run from the repository root.
+Use Node 24, local Docker and a clean checkout. Set `revision` to the
+independently supplied full commit SHA. Run from the repository root.
+The [browser smoke](testing.md#browser-smoke) uses a separate temporary
+directory. Keep this rehearsal and its browser installation together.
 
 ```sh
-npm ci --ignore-scripts
-npm run check
-node --test tests/ops/onboarding-evidence.test.mjs
-INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" \
-  bash tests/ops/onboarding-rehearsal.sh "$revision"
+(
+  set -eu
+  : "${revision:?Set revision to the expected commit SHA}"
+  root="$(pwd -P)"
+  unset OPERATOR_WEB_ROOT
+  npm ci --ignore-scripts
+  npm run check
+  node --test tests/ops/onboarding-evidence.test.mjs
+  smoke_dir="$(mktemp -d /tmp/principle-onboarding.XXXXXX)"
+  trap 'rm -rf -- "$smoke_dir"' EXIT
+  cd "$smoke_dir"
+  npm install --ignore-scripts --no-save --no-package-lock playwright@1.58.2
+  export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
+  ./node_modules/.bin/playwright install chromium
+  cd "$root"
+  INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" \
+    bash tests/ops/onboarding-rehearsal.sh "$revision"
+)
 ```
 
 The rehearsal builds the web clients and checks the PostgreSQL suite including
