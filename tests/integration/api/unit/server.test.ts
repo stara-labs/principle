@@ -9,7 +9,7 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { createDatabase, databaseDeadlineMs } from '../../../../apps/api/src/db.ts';
+import { createDatabase, databaseDeadlineMs, sampleRecordKey } from '../../../../apps/api/src/db.ts';
 import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 
 test('database discards a client acquired after the request deadline', async (t) => {
@@ -39,11 +39,11 @@ test('database discards a client acquired after the request deadline', async (t)
 
 test('database discards a client whose record query stalls at the shared deadline', { timeout: 5_000 }, async (t) => {
   const release = t.mock.fn();
-  const queryStarted = Promise.withResolvers<string>();
+  const queryStarted = Promise.withResolvers<void>();
   const stalledQuery = Promise.withResolvers<never>();
-  const query = t.mock.fn(async (sql: string) => {
-    if (sql === 'BEGIN READ ONLY' || sql.startsWith("SELECT set_config('statement_timeout'")) return;
-    queryStarted.resolve(sql);
+  const query = t.mock.fn(async (_sql: string, values: unknown[] = []) => {
+    if (!values.includes(sampleRecordKey)) return;
+    queryStarted.resolve();
     return stalledQuery.promise;
   });
   const client = Object.assign(new EventEmitter(), { release, query });
@@ -59,8 +59,8 @@ test('database discards a client whose record query stalls at the shared deadlin
   const poolWaitMs = 250;
   t.mock.timers.tick(poolWaitMs);
   acquisition.resolve(client);
-  const sql = await queryStarted.promise;
-  await t.test('record query starts', () => assert.match(sql, /FROM \(VALUES \(\$1::integer\)\)/));
+  await queryStarted.promise;
+  await t.test('record read starts after transaction and timeout setup', () => assert.equal(query.mock.callCount(), 3));
 
   t.mock.timers.tick(databaseDeadlineMs - poolWaitMs - 1);
   const earlyReleases = release.mock.callCount();

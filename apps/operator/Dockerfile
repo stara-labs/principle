@@ -3,6 +3,7 @@ FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
+COPY apps/operator/package.json apps/operator/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY deploy/database/package.json deploy/database/package.json
 RUN npm ci --ignore-scripts
@@ -17,13 +18,17 @@ COPY apps/web/public/Inter-OFL.txt /web/Inter-OFL.txt
 COPY apps/operator/server/operator-panel.ts /server/operator-panel.ts
 COPY apps/operator/server/service.ts /server/service.ts
 
+COPY apps/operator/server/database/operator.repository.ts /server/database/operator.repository.ts
+COPY apps/operator/server/database/principal.sql /server/database/principal.sql
+COPY apps/operator/server/database/observer.sql /server/database/observer.sql
+
 FROM node:24-alpine AS packages
 WORKDIR /operator
 COPY --from=build /app/package.json /app/package-lock.json ./
-COPY --from=build /app/apps/api/package.json apps/api/package.json
+COPY --from=build /app/apps/operator/package.json apps/operator/package.json
 COPY --from=build /app/apps/web/package.json apps/web/package.json
 COPY --from=build /app/deploy/database/package.json deploy/database/package.json
-RUN npm ci --ignore-scripts --workspace apps/api
+RUN npm ci --ignore-scripts --omit=dev --workspace apps/operator
 
 FROM node:24-alpine AS runtime
 WORKDIR /operator

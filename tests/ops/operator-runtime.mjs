@@ -10,12 +10,32 @@ assert.equal(result.stderr.trim(), 'operator.startup.unavailable');
 assert.equal(result.stdout, '');
 const contents = run('--entrypoint', 'node', image, '-e', `
   const fs = require('node:fs');
+  if (fs.existsSync('node_modules/kysely')) throw Error('customer query builder in operator image');
   if (!process.getuid()) throw Error('operator runs as root');
   if (fs.existsSync('/var/run/operator/config.json')) throw Error('configuration embedded');
   const files = fs.readdirSync('/operator').sort();
   if (files.join(',') !== 'node_modules,package.json,server,web') throw Error('unexpected top-level files');
-  if (fs.readdirSync('server').sort().join(',') !== 'operator-panel.ts,service.ts') throw Error('unexpected server files');
+  if (fs.readdirSync('server').sort().join(',') !== 'database,operator-panel.ts,service.ts') throw Error('unexpected server files');
+  if (fs.readdirSync('server/database').sort().join(',') !== 'observer.sql,operator.repository.ts,principal.sql') throw Error('unexpected server files');
   if (!fs.readFileSync('web/index.html','utf8').includes('First administrator invitations')) throw Error('operator title missing');
 `);
-assert.equal(contents.status, 0, contents.stderr?.match(/Error: (unexpected top-level files|unexpected server files|operator title missing|operator runs as root|configuration embedded)/)?.[1] ?? 'operator file inspection failed');
+assert.equal(contents.status, 0, contents.stderr?.match(/Error: (unexpected top-level files|unexpected server files|operator title missing|operator runs as root|configuration embedded|customer query builder in operator image)/)?.[1] ?? 'operator file inspection failed');
+// Exercise the packaged loader in one offline container, with a fresh copy per case.
+const resources = run('--entrypoint', 'node', image, '--input-type=module', '-e', `
+  import { cp, mkdtemp, unlink, writeFile } from 'node:fs/promises';
+  import assert from 'node:assert/strict';
+  const files = ['principal.sql', 'observer.sql'];
+  const { loadPrivilegeChecks } = await import('./server/database/operator.repository.ts');
+  await loadPrivilegeChecks();
+  await Promise.all(files.map(async name => {
+    const root = await mkdtemp('/tmp/checks-');
+    await cp('server/database', root, { recursive: true });
+    const checks = await import(root + '/operator.repository.ts');
+    await unlink(root + '/' + name);
+    await assert.rejects(checks.loadPrivilegeChecks(), { code: 'ENOENT', path: root + '/' + name });
+    await writeFile(root + '/' + name, ' ');
+    await assert.rejects(checks.loadPrivilegeChecks(), /configuration unavailable/);
+  }));
+`);
+assert.equal(resources.status, 0, 'operator requires both nonempty startup SQL files');
 console.log('Verified non-root operator runtime and fail-closed image entry');

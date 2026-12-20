@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Connector, IpAddressTypes } from '@google-cloud/cloud-sql-connector';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import pg from 'pg';
+import { deliveryAccess, loadPrivilegeChecks, operatorAccess, type DeliveryAccess, type OperatorAccess } from './database/operator.repository.ts';
 import { createOperatorServer, type Sender } from './operator-panel.ts';
 
 const staging = {
@@ -57,46 +58,29 @@ async function identity(config: Settings, assertion: string, key: JWTVerifyGetKe
 
 // A test envelope is accepted only after the restricted staging sink commits.
 // No network mail transport or production address selection exists here.
-function syntheticSink(observer: pg.Pool): Sender {
+function syntheticSink(observer: DeliveryAccess): Sender {
   return async offer => {
     if (!/^[^@]+@example\.test$/.test(offer.address)) return { attempt: offer.attempt, verdict: 'failed' };
-    const result = await observer.query(
-      'SELECT operator_test.receive($1,$2,$3,$4) AS accepted',
-      [offer.attempt, offer.firm, offer.invitation, offer.address]);
-    return result.rows[0]?.accepted === true ? { attempt: offer.attempt, verdict: 'accepted' } : null;
+    return await observer.receive(offer) ? { attempt: offer.attempt, verdict: 'accepted' } : null;
   };
 }
 
-async function principal(config: Settings, principals: Map<string, pg.Pool>, assertion?: string, key?: JWTVerifyGetKey) {
+async function principal(config: Settings, principals: Map<string, OperatorAccess>, assertion?: string, key?: JWTVerifyGetKey) {
   const actor = assertion && await identity(config, assertion, key);
   if (!actor) return null;
   const db = principals.get(actor.subject);
-  const check = await db?.query('SELECT firm_access.operator_binding($1,$2) AS valid', [actor.actor, actor.email]);
-  return check?.rows[0]?.valid === true && db ? db : null;
-}
-
-async function verifyPrincipal(db: pg.Pool, actor: string, email: string) {
-  const check = await db.query(`SELECT firm_access.operator_binding($1,$2)
-    AND has_function_privilege('firm_access.operator_queue(bytea)','execute')
-    AND has_function_privilege('firm_access.panel_issue(bytea,uuid,uuid,text,text)','execute')
-    AND NOT has_function_privilege('firm_access.provision(uuid)','execute')
-    AND NOT has_function_privilege('firm_access.observe_initial(uuid,text)','execute')
-    AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=session_user::regrole)
-    AND NOT EXISTS (SELECT FROM pg_roles WHERE rolname=session_user AND
-      (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))
-    AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname IN ('firm_access','protected_audit','operator_test') AND c.relkind IN ('r','p')
-        AND (has_any_column_privilege(c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
-          OR has_table_privilege(c.oid,'DELETE,TRUNCATE,TRIGGER,MAINTAIN'))) AS valid`,
-    [actor, email]);
-  requireValid(check.rows[0]?.valid === true);
+  return db && await db.isBound(actor.actor, actor.email) ? db : null;
 }
 
 async function start() {
   requireValid(process.argv.length === 2);
   const port = Number(process.env.PORT ?? '8080');
   requireValid(Number.isInteger(port) && port >= 1024 && port <= 65535);
-  const config = settings(process.env.OPERATOR_ENV, await readFile('/var/run/operator/config.json', 'utf8'));
+  const [profile, { verifyPrincipal, verifyObserver }] = await Promise.all([
+    readFile('/var/run/operator/config.json', 'utf8'),
+    loadPrivilegeChecks(),
+  ]);
+  const config = settings(process.env.OPERATOR_ENV, profile);
   const connector = new Connector();
   const transport = await connector.getOptions({ instanceConnectionName: config.instance, ipType: IpAddressTypes.PRIVATE });
   const pool = (user: string, password: string) => {
@@ -106,19 +90,17 @@ async function start() {
     return client;
   };
   const observer = pool('principle_staging_operator_observer', config.observerPassword);
-  const principals = new Map<string, pg.Pool>();
-  for (const binding of config.operators) {
-    const db = pool(binding.user, binding.password);
-    await verifyPrincipal(db, binding.actor, binding.email);
-    principals.set(binding.subject, db);
-  }
-  const ready = await observer.query(`SELECT
-    has_function_privilege('operator_test.receive(uuid,uuid,uuid,text)','execute')
-    AND has_function_privilege('firm_access.observe_initial(uuid,text)','execute') AS valid`);
-  requireValid(ready.rows[0]?.valid === true);
+  // At most two named logins and one observer. Never serve a partially checked set.
+  const bindings = config.operators.map(binding => ({ binding, db: pool(binding.user, binding.password) }));
+  await Promise.all([
+    verifyObserver(observer),
+    ...bindings.map(({ binding, db }) => verifyPrincipal(db, binding.actor, binding.email)),
+  ]);
+  const principals = new Map(bindings.map(({ binding, db }) => [binding.subject, operatorAccess(db)]));
+  const deliveries = deliveryAccess(observer);
   const server = createOperatorServer({
     origin: config.origin, webRoot: fileURLToPath(new URL('../web/', import.meta.url)),
-    observer, send: syntheticSink(observer),
+    observer: deliveries, send: syntheticSink(deliveries),
     denied() { console.warn('operator.access.denied'); },
     resolve: (_digest, assertion) => principal(config, principals, assertion),
   });
@@ -130,4 +112,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   start().catch(() => { console.error('operator.startup.unavailable'); process.exit(1); });
 }
 
-export { principal, settings, syntheticSink, verifyPrincipal };
+export { principal, settings, syntheticSink };

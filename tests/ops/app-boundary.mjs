@@ -21,9 +21,11 @@ for (const workspace of ['apps/api', 'apps/web']) {
 
 const args = ['run', '--rm', '--pull', 'never', '--network', 'none', image, 'node'];
 function imageFiles(tag) {
-  const paths = JSON.parse(execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', tag, 'node', '-e', `
+  const { paths, queryBuilder } = JSON.parse(execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', tag, 'node', '-e', `
   const fs = require('node:fs');
-  const files = fs.readdirSync('/app', { recursive: true })
+  const contents = fs.readdirSync('/app', { recursive: true });
+  const queryBuilder = contents.some(path => path.endsWith('node_modules/kysely/package.json'));
+  const files = contents
     .filter(path => !path.split('/').includes('node_modules'));
   if (process.getuid() === 0) process.exit(1);
   for (const path of files.filter(path => path.endsWith('.sql'))) {
@@ -37,17 +39,19 @@ function imageFiles(tag) {
           || code.includes('__Host-operator=') || code.includes('First administrator invitations')) process.exit(1);
     }
   }
-  console.log(JSON.stringify(files));
+  console.log(JSON.stringify({ paths: files, queryBuilder }));
 `], { encoding: 'utf8' }));
+  assert.equal(queryBuilder, tag === image, 'only the customer API image needs Kysely');
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
-  for (const module of ['identity', 'organization', 'initial-activation']) {
+  for (const module of ['identity', 'organization', 'initial-activation', 'database/activation.repository', 'managed-identity', 'onboarding']) {
     assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from shared images');
   }
   return paths;
 }
 
 const files = imageFiles(image);
+assert.ok(files.includes('apps/api/src/database/records.repository.ts'), 'customer reads packaged');
 const base = ['001-synthetic-records.sql', '002-readiness-bridge.sql'];
 function migrations(paths) {
   return paths.filter(path => path.endsWith('.sql')).map(path => path.replace(/^deploy\/database\/migrations\//, '')).sort();

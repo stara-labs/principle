@@ -105,7 +105,9 @@ The trusted sender builds `/activate#<firm>/<invitation>/<tenant>` from the comm
 offer and its provisioned tenant. The fragment is removed on entry. It is a locator only. After managed
 sign-in the server checks exact email, current standing, tenant and TOTP before
 returning the firm name. The explicit accept action rechecks identity and
-calls the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
+uses the [activation repository](../../apps/api/src/database/activation.repository.ts)
+to read the exact invitation before and after the account lookup. A separate
+autocommit call runs the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
 is restricted to the trusted verifier in the exercise. The same opt-in
 onboarding command now installs through 007. The ordinary job stays at 002.
 
