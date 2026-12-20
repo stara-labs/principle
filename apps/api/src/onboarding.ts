@@ -25,9 +25,9 @@ function onboarding(candidate: Candidate) {
     throw new Error('Onboarding configuration unavailable');
   }
   const account = managedAccounts(project, accessToken);
-  return createApiServer(undefined, candidate.webRoot, staff,
-    (req, res) => initialActivation(staff.origin, verifier, account, signal, browserKey)(req, res),
-    (req, res) => organization(staff.origin, home, signal)(req, res));
+  return createApiServer(undefined, candidate.webRoot, { ...staff },
+    initialActivation(staff.origin, verifier, account, signal, browserKey),
+    organization(staff.origin, home, signal));
 }
 
 export { onboarding };

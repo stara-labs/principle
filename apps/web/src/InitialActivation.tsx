@@ -8,7 +8,7 @@ function InitialActivation() {
   const [offer] = useState(() => window.location.hash.slice(1).split('/'));
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
-  const [state, setState] = useState<'ready' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
+  const [state, setState] = useState<'ready' | 'access' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
   const heading = useRef<HTMLHeadingElement>(null);
   const submitting = useRef(false);
   useLayoutEffect(() => {
@@ -68,10 +68,10 @@ function InitialActivation() {
       setState('provider');
     }} />;
   }
-  if (state === 'provider' || state === 'enrollment' || state === 'invitation') {
+  if (state === 'provider' || state === 'access' || state === 'enrollment' || state === 'invitation') {
     return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
   }
-  if (state === 'signin') return <Authenticator tenant={offer[2]} complete={activate} />;
+  if (state === 'signin') return <Authenticator tenant={offer[2]} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
   if (state === 'confirm') {
     return <main className={styles.entry}>
       <h1 ref={heading} tabIndex={-1}>Join {name} as Organization Administrator?</h1>

@@ -5,11 +5,14 @@ type Challenge = { enrollment: string; pending: string };
 type Setup = { secret: string; session: string; token: string };
 type Step = Challenge | Setup;
 
+class Rejected extends Error {}
+
 async function google(key: string, operation: string, input: object) {
   const response = await fetch('https://identitytoolkit.googleapis.com/' + operation + '?key=' + encodeURIComponent(key), {
-    method: 'POST', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', credentials: 'omit',
+    method: 'POST', redirect: 'error', referrerPolicy: 'strict-origin', cache: 'no-store', credentials: 'omit',
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(12000),
   });
+  if (response.status === 400 || response.status === 401) throw new Rejected();
   if (!response.ok) throw new Error('Sign-in unavailable');
   return response.json();
 }
@@ -19,7 +22,7 @@ function required(value: unknown) {
   return value;
 }
 
-function Authenticator({ tenant, complete }: { tenant: string; complete(token: string | null): void }) {
+function Authenticator({ tenant, complete }: { tenant: string; complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void }) {
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
@@ -43,6 +46,7 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
     setBusy(true);
     const data = new FormData(event.currentTarget);
     event.currentTarget.reset();
+    let enrolling = setup;
     try {
       if (!step) {
         const response = await fetch('/api/initial/provider', {
@@ -55,11 +59,12 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
         });
         if (result.mfaPendingCredential) {
           const factors = result.mfaInfo?.filter((item: { totpInfo?: object }) => item.totpInfo);
-          if (factors?.length !== 1) return complete(null);
+          if (factors?.length !== 1) return complete(null, 'access');
           setStep({ pending: required(result.mfaPendingCredential), enrollment: required(factors[0].mfaEnrollmentId) });
         } else {
           // A password-only token may start enrollment. Never send it to Principle.
-          if (retry) return complete(null);
+          if (retry) return complete(null, 'access');
+          enrolling = true;
           const token = required(result.idToken);
           const { totpSessionInfo } = await google(api.current, 'v2/accounts/mfaEnrollment:start',
             { idToken: token, tenantId: tenant, totpEnrollmentInfo: {} });
@@ -79,8 +84,8 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
         });
         complete(required(login.idToken));
       }
-    } catch {
-      complete(null);
+    } catch (error) {
+      complete(null, error instanceof Rejected ? (enrolling ? 'enrollment' : 'access') : 'provider');
     } finally {
       active.current = false;
       setBusy(false);
@@ -88,8 +93,8 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
   }
 
   return <main className={styles.entry}>
-    <h1 tabIndex={-1} ref={heading}>{setup ? 'Set up your authenticator' : step ? 'Enter your authenticator code' : 'Sign in with your work email'}</h1>
-    {!step && <p>{retry ? 'Authenticator added. Sign in again and use a new code.' :
+    <h1 aria-describedby={!step ? 'signin-instruction' : undefined} tabIndex={-1} ref={heading}>{setup ? 'Set up your authenticator' : step ? 'Enter your authenticator code' : 'Sign in with your work email'}</h1>
+    {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
       'Use the verified account from your invitation. If you need help, contact your Principle onboarding contact.'}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
     <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">

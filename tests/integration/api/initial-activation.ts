@@ -1,3 +1,5 @@
+import { createServer } from 'node:net';
+import { isDeepStrictEqual } from 'node:util';
 import { onboarding } from '../../../apps/api/src/onboarding.ts';
 import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
 import type { TestContext } from 'node:test';
@@ -55,9 +57,14 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
   const events: string[] = [];
   let duringRead: (() => Promise<void>) | undefined;
   let disabled = false;
-  let origin = '';
+  const reserve = createServer().listen(0, loopback);
+  await once(reserve, 'listening');
+  const reserved = reserve.address();
+  assert.ok(reserved && typeof reserved === 'object', 'loopback reservation');
+  await new Promise<void>(resolve => reserve.close(() => resolve()));
+  const origin = 'http://' + loopback + ':' + reserved.port;
   const server = onboarding({
-    webRoot: fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), staff,
+    webRoot: fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url)), staff: { ...staff, origin },
     verifier: service, home, project, browserKey: 'public-test-key',
     accessToken: async () => 'fixture', signal: event => events.push(event),
   });
@@ -67,7 +74,8 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
       const tenant = url.split('/')[7];
       if (!['north', 'south', 'closed', 'delayed', 'cancelled'].includes(tenant) || url !==
           'https://identitytoolkit.googleapis.com/v1/projects/example-project/tenants/' + tenant + '/accounts:lookup' ||
-          options?.body !== JSON.stringify({ localId: ['same-subject'] })) return new Response(null, { status: 403 });
+          options?.method !== 'POST' || new Headers(options.headers).get('authorization') !== 'Bearer fixture' ||
+          options.body !== JSON.stringify({ localId: ['same-subject'] })) return new Response(null, { status: 403 });
       return Response.json({ users: [{ localId: 'same-subject', tenantId: tenant, email, disabled,
         emailVerified: true, validSince: String(now - 60) }] });
     }
@@ -75,11 +83,11 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
     return Response.json({ fixture: cert });
   });
   try {
-    server.listen(0, loopback);
+    server.listen(reserved.port, loopback);
     await once(server, 'listening');
     const address = server.address();
     assert.ok(address && typeof address === 'object', 'activation listener bound');
-    origin = staff.origin = 'http://' + loopback + ':' + address.port;
+    assert.equal(address.port, reserved.port, 'listener origin fixed at startup');
     const post = (offer: Dispatch, token: string, path = 'activation') => local(origin + '/api/initial/' + path, {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ token, invitation: offer.invitation, firm: offer.firm }),
@@ -170,18 +178,31 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         let passwords = 0;
         const calls: string[] = [];
         await context.route('https://identitytoolkit.googleapis.com/**', async (route: {
-          request(): { url(): string; postDataJSON(): Record<string, unknown> };
+          request(): { url(): string; headers(): Record<string, string>; method(): string; postDataJSON(): Record<string, unknown> };
           fulfill(reply: { json: object; status?: number }): Promise<void>;
         }) => {
           const req = route.request();
           const op = new URL(req.url()).pathname.split('/').at(-1)!;
           calls.push(op);
-          if (req.postDataJSON().tenantId !== 'south') return route.fulfill({ status: 403, json: {} });
+          const expected: Record<string, object> = {
+            'accounts:signInWithPassword': { email, password: 'synthetic-only', returnSecureToken: true },
+            'mfaEnrollment:start': { idToken: 'password-stage', totpEnrollmentInfo: {} },
+            'mfaEnrollment:finalize': { idToken: 'password-stage', totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '000000' } },
+            'mfaSignIn:finalize': { mfaPendingCredential: 'challenge', mfaEnrollmentId: 'factor', totpVerificationInfo: { verificationCode: '000000' } },
+          };
+          const version = op === 'accounts:signInWithPassword' ? 'v1' : 'v2/accounts';
+          if (req.method() !== 'POST' || req.headers().referer !== origin + '/' ||
+              req.url() !== 'https://identitytoolkit.googleapis.com/' + version + '/' + op + '?key=public-test-key' ||
+              !isDeepStrictEqual(req.postDataJSON(), { tenantId: 'south', ...expected[op] })) {
+            calls.push('invalid request');
+          }
           if (op === 'accounts:signInWithPassword') {
             if (++passwords === 1) return route.fulfill({ status: 503, json: {} });
-            if (passwords === 2) return route.fulfill({ json: { idToken: 'password-stage' } });
+            if (passwords === 2) return route.fulfill({ status: 400, json: {} });
+            if (passwords <= 4) return route.fulfill({ json: { idToken: 'password-stage' } });
             return route.fulfill({ json: { mfaPendingCredential: 'challenge', mfaInfo: [{ totpInfo: {}, mfaEnrollmentId: 'factor' }] } });
           }
+          if (op === 'mfaEnrollment:start' && passwords === 3) return route.fulfill({ status: 400, json: {} });
           if (op === 'mfaEnrollment:start') return route.fulfill({ json: { totpSessionInfo: { sessionInfo: 'setup', sharedSecretKey: 'EXAMPLE' } } });
           if (op === 'mfaEnrollment:finalize') return route.fulfill({ json: {} });
           if (op === 'mfaSignIn:finalize') return route.fulfill({ json: { idToken: proof } });
@@ -212,6 +233,12 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         };
         await page.getByLabel('Password').waitFor();
         await capture('signin-light');
+        for (const title of ['Sign-in is temporarily unavailable', 'We couldn’t verify access']) {
+          await password();
+          await page.getByRole('heading', { name: title }).waitFor();
+          await button('Back to sign-in').press('Enter');
+          await button('Verify work email').press('Enter');
+        }
         await password();
         await page.getByText('Authenticator setup didn’t finish').waitFor();
         await t.test('activation / fragment removed', () => assert.equal(page.url() === origin + '/activate', true));
@@ -228,7 +255,8 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await capture('challenge-dark');
         await code();
         await t.test('activation / separate enrollment and sign-in', () => assert.deepEqual(calls, [
-          'accounts:signInWithPassword', 'accounts:signInWithPassword', 'mfaEnrollment:start',
+          'accounts:signInWithPassword', 'accounts:signInWithPassword',
+          'accounts:signInWithPassword', 'mfaEnrollment:start', 'accounts:signInWithPassword', 'mfaEnrollment:start',
           'mfaEnrollment:finalize', 'accounts:signInWithPassword', 'mfaSignIn:finalize',
         ]));
         await page.getByRole('heading', { name: 'Join South Example as Organization Administrator?' }).waitFor();
