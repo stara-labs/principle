@@ -1,4 +1,7 @@
 .entry {
+  --principle-field-height: 32px;
+  --principle-field-padding-inline: 10px;
+  --principle-field-label-gap: 5px;
   composes: theme from './Theme.module.css';
   background: var(--principle-color-surface-primary);
   color: var(--principle-color-text-muted);
@@ -48,15 +51,16 @@
   display: block;
   box-sizing: border-box;
   inline-size: 100%;
-  min-block-size: var(--principle-control-compact);
-  margin-block-start: var(--principle-space-related-text);
-  padding-inline: var(--principle-button-padding-inline);
+  min-block-size: var(--principle-field-height);
+  margin-block-start: var(--principle-field-label-gap);
+  padding-inline: var(--principle-field-padding-inline);
   color: inherit;
   background: var(--principle-color-surface-primary);
   border: 1px solid var(--principle-color-text-muted);
   border-radius: var(--principle-radius-control);
-  font: inherit;
+  font: 400 .8125rem/1.25rem var(--principle-font);
 }
+.entry input:hover { border-color: var(--principle-color-text-primary); }
 
 @media (prefers-color-scheme: dark) {
   body:has(.entry) { background: #17171b; }

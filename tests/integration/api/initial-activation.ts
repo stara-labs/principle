@@ -242,6 +242,17 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         };
         await page.getByLabel('Password').waitFor();
         await capture('signin-light');
+        for (const name of ['Work email', 'Password']) {
+          await t.test('activation / ' + name + ' field height', async () =>
+            assert.equal(await page.getByLabel(name).evaluate((el: HTMLElement) => el.offsetHeight), 32));
+        }
+        await t.test('activation / compact submit height', async () =>
+          assert.equal(await button('Sign in').evaluate((el: HTMLElement) => el.offsetHeight), 28));
+        const passwordField = page.getByLabel('Password');
+        await passwordField.hover();
+        await t.test('activation / strong input hover', async () =>
+          assert.equal(await passwordField.evaluate((el: HTMLElement) => getComputedStyle(el).borderTopColor), 'rgb(23, 23, 27)'));
+        await page.mouse.move(0, 0);
         for (const title of ['Sign-in is temporarily unavailable', 'We couldn’t verify access']) {
           await password();
           await page.getByRole('heading', { name: title }).waitFor();
@@ -262,6 +273,8 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
         await page.getByText('Enter your authenticator code').waitFor();
         await page.emulateMedia({ colorScheme: 'dark' });
         await capture('challenge-dark');
+        await t.test('activation / code field height', async () =>
+          assert.equal(await page.getByLabel('Six-digit code').evaluate((el: HTMLElement) => el.offsetHeight), 32));
         await code();
         await t.test('activation / separate enrollment and sign-in', () => assert.deepEqual(calls, [
           'accounts:signInWithPassword', 'accounts:signInWithPassword',
