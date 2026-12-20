@@ -465,6 +465,25 @@ async function checkInitialActivation(t: TestContext, db: pg.Pool, login: Login,
           }
           await t.test(prefix + 'fresh same-tenant challenge', () => assert.deepEqual(calls.slice(start),
             ['accounts:signInWithPassword', 'mfaSignIn:finalize', 'accounts:signInWithPassword', 'mfaSignIn:finalize']));
+          if (committed) {
+            // The post-logout form has no invitation hint. Enter the contact-supplied
+            // code and obtain an authentication strictly later than revocation.
+            const manual = calls.length;
+            await page.getByLabel('Firm code').fill(tenant);
+            await button('Continue').press('Enter');
+            await page.getByLabel('Password').waitFor();
+            await db.query('SELECT pg_sleep(1.1)');
+            challenge = await sign(tenant, true, email, Math.floor(Date.now() / 1000));
+            await password();
+            await code();
+            await page.locator('h1:focus').filter({ hasText: label }).waitFor();
+            await t.test('manual firm code / fresh challenge', () => assert.deepEqual(calls.slice(manual),
+              ['accounts:signInWithPassword', 'mfaSignIn:finalize']));
+            await t.test('manual firm code / correct organization', async () =>
+              assert.equal(await page.locator('h1').innerText(), label));
+            await button('Sign out').press('Enter');
+            await page.getByText('You signed out').waitFor();
+          }
           await t.test(prefix + 'one submission', () => assert.equal(submissions, 1));
           await t.test(prefix + 'membership count', async () => assert.equal((await db.query(
             'SELECT FROM firm_access.memberships WHERE organization_id=$1', [offer.firm])).rowCount, Number(committed)));
