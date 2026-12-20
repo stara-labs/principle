@@ -80,10 +80,11 @@ Record these results separately. A successful backup leaves recovery unverified.
   Resume releases only after the relevant gate passes.
 - [ ] **Before onboarding migration.** On a fresh, isolated PostgreSQL 17
   target, rehearse [database owner setup](../../infra/staging-app/private-db-bootstrap.md#apply-and-verify)
-  under the intended non-superuser owner, then migrate to 002. Verify role memberships in both directions. Creating the three
-  staff logins can give the creator automatic ADMIN membership, which the
-  [migration checks](../../deploy/database/src/migration-runner.ts) reject
-  even without SET or INHERIT. Keep the upgrade on hold until role creation,
+  under the intended non-superuser owner, then migrate to 002. Verify role
+  memberships in both directions. For staging, verify the [owner-only ADMIN
+  rule](../../infra/staging-app/private-db-bootstrap.md#staff-login-administration)
+  for all three staff logins, including rejection of SET and INHERIT.
+  Keep the upgrade on hold until role creation,
   rotation, emergency disablement and retirement work under the approved
   authority. Verify ordinary migration and role isolation again after
   temporary grants are removed. Verify that a failed upgrade from 002

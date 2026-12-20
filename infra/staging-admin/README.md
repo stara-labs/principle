@@ -37,10 +37,16 @@ Require separate owner approval for each live change. No apply in CI.
    the A record for `admin.staging.principle.tax`. Verify the managed certificate,
    Google-managed IAP client and service agent. Reject inherited or broad access.
 2. Hold the database upgrade until the shared 002 job and rollback path are
-   replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84). Rehearse restore. Install through 004 or the
+   replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
+   Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
+   Install through 004 or the
    later integrated onboarding version using migration-only authority, then
    have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
-   on that staging instance. Require isolated database permissions, no inherited
+   on that staging instance. Separately approve and time-limit the owner's
+   schema USAGE and SET on `principle_access_owner` for that script. Remove
+   those temporary rights, the migrator's SET grants and both schema owners'
+   database CREATE after setup. Verify removal on failure too and recheck
+   ordinary migration before resuming releases. Require isolated database permissions, no inherited
    privileges and private connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
    identity service can register a revocable MFA session. The trusted approval

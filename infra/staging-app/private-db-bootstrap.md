@@ -59,6 +59,36 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    strings, or credentials in commands, shell history, code, OpenTofu state, logs,
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
+
+## Staff login administration
+
+This is a separate prerequisite for the [onboarding upgrade](../staging-admin/README.md#ordered-qualification-gates).
+Leave 002 in place until the tools cutover, isolated restore and role rehearsal
+are approved and verified. Never use disposable fixture SQL on a live instance.
+
+1. Independently match the approved administrator's login and OID to the
+   owner of `principle_staging` on the intended PostgreSQL 17 instance.
+   Require a dedicated, non-superuser LOGIN with CREATEROLE, no replication
+   or RLS bypass and no members of its own. Keep this identity separate
+   from every workload, operator and migration login. Recheck after restore.
+2. Verify the three 003 staff roles (issuer, sender and observer) are members
+   of no roles. Each must have exactly one incoming membership, the database
+   owner with ADMIN only, recorded under the system grantor. Reject SET,
+   INHERIT, additional members and partial coverage. Keep staff CONNECT and
+   credentials off during this rehearsal. The [runner](../../deploy/database/src/migration-runner.ts)
+   checks the current catalog at upgrade and rerun. It grants nothing and
+   cannot establish human approval or the history of a grant. The superuser
+   fixture and other databases still require zero incoming staff memberships.
+3. Treat ADMIN as privileged. The owner can change credentials and grant
+   access. Restrict and audit its use. Rehearse rotation, emergency NOLOGIN,
+   ending existing sessions and recovery. NOLOGIN stops migration at 003
+   and later. Keep releases paused until approved recovery restores the
+   expected state. Never re-enable a suspect login to make a check pass.
+   Permanent removal requires a reviewed forward change to the role contract.
+4. Record only sanitized outcomes. Verify the [packaged rehearsal](../../tests/ops/migration-runner.test.sh)
+   and repeat on the approved private restore before proceeding. A catalog
+   mismatch or an owner that cannot manage the logins stops the upgrade.
+
 ## Abort and cleanup
 
 - If a privilege check fails or credential publication is incomplete, stop

@@ -61,7 +61,8 @@ those files with this version and apply future changes as new migrations.
 The two NOLOGIN owners need database CREATE and the migration login must
 be authorized to SET ROLE to each. The three dedicated staff logins get
 schema usage and only the named functions in 003. They must have no role
-memberships or special privileges. No runtime role setup occurs here.
+memberships or special privileges. The [staging owner rule](../../../infra/staging-app/private-db-bootstrap.md#staff-login-administration)
+limits who may administer those logins. No runtime role setup occurs here.
 After installation reruns check the longer ledger and effective privileges.
 The shared job refuses an installed 003. Before any live use, separately
 approve and verify a dedicated migration image and job contract. Keep the
