@@ -4,8 +4,12 @@
 
 The [PostgreSQL migrations](../../deploy/database/migrations/) define the schema.
 A fresh ordinary install through **002** has three tables in `public`.
-The opt-in onboarding profile through **007** has **25 tables and 20 foreign
-keys**, including the baseline. The optional staging receipt table is separate.
+The optional staging receipt table is separate.
+
+<!-- erd:summary -->
+**Onboarding through 007** includes 25 tables and 20 foreign keys, including the baseline.
+<!-- erd:rules b856b4f6b43c7a515d4103744b97ed547b5732ca7c71225e2a86010354c6f22f -->
+
 Use the migration ledger to identify an environment's installed version.
 
 Each line represents a declared foreign key. Read from parent to child.
@@ -14,7 +18,7 @@ line means the foreign key forms part of the child's primary key. Dashed
 lines are also enforced. Labels show the distinguishing child column.
 
 **PK** marks primary key columns, **FK** foreign key columns and **UK**
-single-column unique constraints. Fields are required unless marked nullable.
+single-column unique keys. Fields are required unless marked nullable.
 Each table has one detailed definition. Other diagrams may repeat its name.
 The text explains composite unique keys and partial unique indexes.
 
@@ -24,13 +28,14 @@ In `firm_access`, an identity belongs to one organization. Its provider key
 is `(issuer, tenant, subject)`. A verified email is unique within a firm.
 The tenant mapping also requires a unique `(project, tenant)` pair.
 
-**Current limit through 007.** A firm can have multiple identities.
+**Membership limit.** A firm can have multiple identities.
 The unique constraint on `memberships.organization_id` allows at most one
 membership per firm, even if inactive. Its role must be `administrator`.
 [PRI-41](https://linear.app/principle-tax/issue/PRI-41) requires a forward
 migration before staff acceptance. The intended multi-member model is
 outside this diagram.
 
+<!-- erd:tables firm_access organizations identity_tenants invitations identities memberships sessions -->
 ```mermaid
 erDiagram
     organizations {
@@ -81,6 +86,7 @@ erDiagram
         timestamptz revoked_at "nullable"
     }
     organizations ||--o| identity_tenants : "organization_id"
+    approvals ||..o| invitations : "approval_id"
     organizations ||..o{ invitations : "organization_id"
     organizations ||..o{ identities : "organization_id"
     identities ||..o| memberships : "identity_id"
@@ -101,6 +107,7 @@ Removing the operator cascades to those sessions. The provisioning log
 `firm_access.events` copies identifiers without foreign keys. Protected
 receipts live in [a separate schema](#protected-audit).
 
+<!-- erd:tables firm_access operators operator_sessions events -->
 ```mermaid
 erDiagram
     operators {
@@ -139,6 +146,7 @@ Each approval can back at most one [initial invitation](#firm-access).
 Partial unique indexes allow one current approval per partner and one
 uncancelled initial invitation per organization.
 
+<!-- erd:tables firm_access approvals initial_checks initial_handoffs -->
 ```mermaid
 erDiagram
     approvals {
@@ -165,7 +173,6 @@ erDiagram
         uuid reference UK
         text delivery
     }
-    approvals ||..o| invitations : "approval_id"
     approvals ||--o| initial_checks : "approval_id"
     invitations ||--o| initial_handoffs : "invitation_id"
 ```
@@ -181,6 +188,7 @@ the original offer and `invitation_id` its replacement. Only the `issue`
 operation has no target. Every link below includes `organization_id` and
 references the parent's `(organization_id, id)`.
 
+<!-- erd:tables firm_access staff_invitations staff_actions -->
 ```mermaid
 erDiagram
     staff_invitations {
@@ -225,6 +233,7 @@ is in `firm_access`. Initial delivery outcomes reference the protected
 event's `receipt_id` and cascade on deletion. Diagnostic records can expire
 independently.
 
+<!-- erd:tables protected_audit events initial_delivery diagnostics -->
 ```mermaid
 erDiagram
     events {
@@ -265,6 +274,7 @@ Staff receipts retain event-time snapshots. The copied identifiers have
 no foreign keys back to staff actions or invitations. A partial unique
 index limits expiry receipts to one per invitation.
 
+<!-- erd:tables protected_audit staff_issuance staff_failures -->
 ```mermaid
 erDiagram
     staff_issuance {
@@ -302,6 +312,7 @@ A hold targets a particular receipt and tier in a case. The three foreign
 keys below point to `firm_access.organizations`. See the
 [retention contract](firm-access-and-audit.md) for hold and purge behavior.
 
+<!-- erd:tables protected_audit custodians case_targets purges -->
 ```mermaid
 erDiagram
     custodians {
@@ -343,6 +354,7 @@ The [runner](../../deploy/database/src/migration-runner.ts) maintains
 for ordered migration history. The [sample table](../../deploy/database/migrations/001-synthetic-records.sql)
 holds synthetic records. These tables have no foreign keys.
 
+<!-- erd:tables public schema_migrations migration_history synthetic_records -->
 ```mermaid
 erDiagram
     schema_migrations {
@@ -363,6 +375,7 @@ Only the separate [staging bootstrap](../../infra/staging-admin/bootstrap.sql)
 creates `operator_test.receipts`. The receive function checks the attempt
 against the pending invitation. The table has no foreign key.
 
+<!-- erd:tables operator_test receipts -->
 ```mermaid
 erDiagram
     receipts {
@@ -373,14 +386,26 @@ erDiagram
 
 ## Updating this reference
 
-When a migration changes the schema, update the affected view in the same
-PR. Follow the [disposable setup](../decisions/pri-40-migration-runner.md#disposable-proof)
-to check fresh install and upgrade on PostgreSQL 17. Set `DATABASE_TOOLS_IMAGE`
-for the [packaged migration test](../../tests/ops/migration-runner.test.sh)
-to exercise the onboarding upgrade through 007.
+Run `npm run db:erd` from the repository root with Node 24 and local Docker.
+Review the diff and update the explanations in the same PR as the migration.
+Run `npm run db:erd:check` to reproduce the required PR check without editing
+files. Preview the diagrams in GitHub before review.
 
-Compare table and column names, nullability, keys, partial indexes and
-relationship cardinalities with the installed catalog. For example, use
-`\d+ firm_access.memberships` in psql on the disposable onboarding database.
-Preview each Mermaid block in GitHub. Keep data, credentials and environment
-exports out of the guide.
+The [disposable runner](../../tests/ops/database-diagrams.sh) builds the
+database tools from this checkout, applies the onboarding migrations and
+installs the separate staging sink inside a private PostgreSQL 17 container.
+It uses no live database connection. The [catalog query](../../scripts/database/catalog.sql)
+reads schema metadata and the migration version. A change to a constraint
+or unique index can change the `erd:rules` fingerprint even when a relationship
+looks identical. Review the migration and its effect on the prose.
+
+The [generator](../../scripts/database/erd.ts) updates the summary and
+marked Mermaid blocks. Each `erd:tables` comment lists a schema followed by
+its tables in display order. Assign a new table once or remove a retired
+name, then regenerate. For a new view, start with a marker followed immediately
+by a Mermaid fence containing `erDiagram`. Relationships appear in the
+child's view. A new type or ambiguous name may need a renderer change.
+
+CI checks each pull request update. It cannot check the meaning of the prose
+or verify a deployed environment. Follow the [packaged upgrade and rollback
+checks](../decisions/pri-40-migration-runner.md#disposable-proof) separately.

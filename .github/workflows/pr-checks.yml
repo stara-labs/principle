@@ -104,6 +104,11 @@ jobs:
         run: |
           docker build --target database-tools -t "$PRI20_APP_IMAGE-tools" .
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/migration-runner.test.sh
+      - name: Check database diagrams against migrated PostgreSQL 17
+        timeout-minutes: 5
+        run: |
+          node --test tests/ops/database-diagrams.test.ts
+          npm run db:erd:check
       - name: Verify application packages and offline staging smoke command
         env:
           PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}

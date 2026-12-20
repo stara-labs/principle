@@ -10,6 +10,8 @@
     "test:integration": "node --test tests/integration/api/postgres.test.ts",
     "build:operator": "vite build apps/operator/web",
     "check": "eslint --max-warnings 0 . && tsc --noEmit",
+    "db:erd": "bash tests/ops/database-diagrams.sh --write",
+    "db:erd:check": "bash tests/ops/database-diagrams.sh --check",
     "coverage": "node scripts/ci/coverage.mjs"
   },
   "devDependencies": {
