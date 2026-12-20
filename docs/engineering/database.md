@@ -1,0 +1,383 @@
+# Database entity relationship diagrams
+
+[Access](#firm-access) · [Provisioning](#first-administrator) · [Staff](#staff-invitations) · [Audit](#protected-audit) · [Retention](#retention-and-holds) · [Baseline](#baseline-and-test-sink)
+
+The [PostgreSQL migrations](../../deploy/database/migrations/) define the schema.
+A fresh ordinary install through **002** has three tables in `public`.
+The opt-in onboarding profile through **007** has **25 tables and 20 foreign
+keys**, including the baseline. The optional staging receipt table is separate.
+Use the migration ledger to identify an environment's installed version.
+
+Each line represents a declared foreign key. Read from parent to child.
+A circle means optional, a bar means one and a fork means many. A solid
+line means the foreign key forms part of the child's primary key. Dashed
+lines are also enforced. Labels show the distinguishing child column.
+
+**PK** marks primary key columns, **FK** foreign key columns and **UK**
+single-column unique constraints. Fields are required unless marked nullable.
+Each table has one detailed definition. Other diagrams may repeat its name.
+The text explains composite unique keys and partial unique indexes.
+
+## Firm access
+
+In `firm_access`, an identity belongs to one organization. Its provider key
+is `(issuer, tenant, subject)`. A verified email is unique within a firm.
+The tenant mapping also requires a unique `(project, tenant)` pair.
+
+**Current limit through 007.** A firm can have multiple identities.
+The unique constraint on `memberships.organization_id` allows at most one
+membership per firm, even if inactive. Its role must be `administrator`.
+[PRI-41](https://linear.app/principle-tax/issue/PRI-41) requires a forward
+migration before staff acceptance. The intended multi-member model is
+outside this diagram.
+
+```mermaid
+erDiagram
+    organizations {
+        uuid id PK
+        uuid partner_id UK
+        boolean active
+        integer invitation_minutes
+    }
+    identity_tenants {
+        uuid organization_id PK, FK
+        text project
+        text tenant
+    }
+    invitations {
+        uuid id PK
+        uuid organization_id FK
+        uuid approval_id FK, UK
+        text administrator_name
+        text work_email
+        timestamptz issued_at
+        timestamptz expires_at
+        timestamptz cancelled_at "nullable"
+        timestamptz consumed_at "nullable"
+    }
+    identities {
+        uuid id PK
+        uuid organization_id FK
+        text issuer
+        text tenant
+        text subject
+        text verified_email
+    }
+    memberships {
+        uuid id PK
+        uuid organization_id FK, UK
+        uuid invitation_id FK
+        uuid identity_id FK, UK
+        text role
+        boolean active
+    }
+    sessions {
+        bytea token_hash PK
+        uuid organization_id FK
+        uuid membership_id FK
+        timestamptz started_at
+        timestamptz idle_until
+        timestamptz hard_until
+        timestamptz revoked_at "nullable"
+    }
+    organizations ||--o| identity_tenants : "organization_id"
+    organizations ||..o{ invitations : "organization_id"
+    organizations ||..o{ identities : "organization_id"
+    identities ||..o| memberships : "identity_id"
+    invitations ||..o| memberships : "invitation_id"
+    memberships ||..o{ sessions : "membership_id"
+```
+
+Both membership foreign keys include `organization_id`, as does the session
+link to membership. These composite references keep the identity, initial
+invitation, membership and session in the same firm. Each references
+`(organization_id, id)` on its parent. See [activation](../../deploy/database/migrations/003-staff-invitations/activation.sql)
+and [session checks](../../deploy/database/migrations/003-staff-invitations/request-guard.sql).
+
+## First administrator
+
+In `firm_access`, each operator session references `operators.actor_id`.
+Removing the operator cascades to those sessions. The provisioning log
+`firm_access.events` copies identifiers without foreign keys. Protected
+receipts live in [a separate schema](#protected-audit).
+
+```mermaid
+erDiagram
+    operators {
+        oid login_oid PK
+        name login_name UK
+        uuid actor_id UK
+        text operator_name
+        text verified_email UK
+    }
+    operator_sessions {
+        bytea digest PK
+        uuid actor_id FK
+        timestamptz mfa_at
+        timestamptz expires_at
+        timestamptz revoked_at "nullable"
+    }
+    events {
+        uuid id PK
+        timestamptz occurred_at
+        oid login_oid
+        uuid actor_id "nullable"
+        text operator_email "nullable"
+        text action
+        text reason
+        uuid approval_id "nullable"
+        uuid organization_id "nullable"
+        uuid invitation_id "nullable"
+        uuid cancelled_invitation_id "nullable"
+        integer lifetime_minutes "nullable"
+        text outcome
+    }
+    operators ||..o{ operator_sessions : "actor_id"
+```
+
+Each approval can back at most one [initial invitation](#firm-access).
+Partial unique indexes allow one current approval per partner and one
+uncancelled initial invitation per organization.
+
+```mermaid
+erDiagram
+    approvals {
+        uuid id PK
+        uuid partner_id
+        text administrator_name
+        text work_email
+        uuid replaces "nullable"
+        boolean retired
+    }
+    initial_checks {
+        uuid approval_id PK, FK
+        uuid actor_id
+        uuid evidence_id UK
+        timestamptz mfa_at
+        text verification
+        text organization_name
+        timestamptz verified_at
+        timestamptz valid_until
+    }
+    initial_handoffs {
+        uuid invitation_id PK, FK
+        uuid attempt UK
+        uuid reference UK
+        text delivery
+    }
+    approvals ||..o| invitations : "approval_id"
+    approvals ||--o| initial_checks : "approval_id"
+    invitations ||--o| initial_handoffs : "invitation_id"
+```
+
+The [operator flow](initial-onboarding.md) checks the approval and records
+an [initial delivery attempt](../../deploy/database/migrations/004-initial-delivery.sql).
+
+## Staff invitations
+
+In `firm_access`, a staff offer is for the `member` role. Each action records
+the affected offer in `invitation_id`. On correction, `target_id` identifies
+the original offer and `invitation_id` its replacement. Only a new issue
+has no target. Every link below
+includes `organization_id` and references the parent's `(organization_id, id)`.
+
+```mermaid
+erDiagram
+    staff_invitations {
+        uuid id PK
+        uuid organization_id FK
+        uuid issuer_id FK
+        text work_email
+        text role
+        timestamptz issued_at
+        timestamptz expires_at
+        timestamptz retired_at "nullable"
+    }
+    staff_actions {
+        uuid id PK
+        uuid organization_id FK
+        uuid actor_id FK
+        uuid request_id
+        text operation
+        uuid target_id FK "nullable"
+        uuid invitation_id FK
+        uuid attempt_id UK "nullable"
+        text delivery "nullable"
+        timestamptz observed_at "nullable"
+        timestamptz sender_ack_at "nullable"
+        bigint ordinal
+    }
+    memberships ||..o{ staff_invitations : "issuer_id"
+    memberships ||..o{ staff_actions : "actor_id"
+    staff_invitations ||..o{ staff_actions : "invitation_id"
+    staff_invitations |o..o{ staff_actions : "target_id"
+```
+
+The [staff issuance rules](../../deploy/database/migrations/003-staff-invitations/staff-issue.sql)
+allow one unretired offer per firm and address, one request ID per firm
+and one unresolved delivery per offer. Acceptance needs a separate path
+from initial administrator activation.
+
+## Protected audit
+
+The following tables are in `protected_audit`. The parent `organizations`
+is in `firm_access`. Initial delivery outcomes reference the protected
+event's `receipt_id` and cascade on deletion. Diagnostic records can expire
+independently.
+
+```mermaid
+erDiagram
+    events {
+        uuid receipt_id PK
+        timestamptz occurred_at
+        uuid organization_id FK
+        uuid invitation_id
+        uuid cancelled_invitation_id "nullable"
+        uuid actor_id
+        text verified_email
+        text actor_role
+        text source
+        text action
+        text reason
+        text outcome
+    }
+    initial_delivery {
+        uuid receipt_id PK, FK
+        uuid reference
+        uuid evidence_id
+        timestamptz verified_at
+        integer lifetime_minutes
+        timestamptz observed_at
+        text outcome PK
+    }
+    diagnostics {
+        uuid receipt_id PK
+        uuid organization_id FK
+        timestamptz occurred_at
+        integer elapsed_ms
+    }
+    organizations ||..o{ events : "organization_id"
+    events ||--o{ initial_delivery : "receipt_id"
+    organizations ||..o{ diagnostics : "organization_id"
+```
+
+Staff receipts retain event-time snapshots. The copied identifiers have
+no foreign keys back to staff actions or invitations. A partial unique
+index limits expiry receipts to one per invitation.
+
+```mermaid
+erDiagram
+    staff_issuance {
+        uuid receipt_id PK
+        timestamptz occurred_at
+        uuid organization_id "nullable"
+        uuid actor_id "nullable"
+        text verified_email "nullable"
+        text actor_role "nullable"
+        text operation
+        uuid action_id "nullable"
+        uuid unknown_receipt_id UK "nullable"
+        uuid target_id "nullable"
+        uuid invitation_id "nullable"
+        text reason "nullable"
+        text outcome
+    }
+    staff_failures {
+        uuid receipt_id PK
+        timestamptz occurred_at
+        uuid organization_id "nullable"
+        uuid actor_id "nullable"
+        text verified_email "nullable"
+        text actor_role "nullable"
+        text operation
+        text stage
+        uuid action_id "nullable"
+    }
+```
+
+## Retention and holds
+
+In `protected_audit`, a custodian's actor ID is unique within the firm.
+A hold targets a particular receipt and tier in a case. The three foreign
+keys below point to `firm_access.organizations`. See the
+[retention contract](firm-access-and-audit.md) for hold and purge behavior.
+
+```mermaid
+erDiagram
+    custodians {
+        uuid organization_id PK, FK
+        oid login_oid PK
+        name login_name
+        uuid actor_id
+        boolean can_purge
+    }
+    case_targets {
+        uuid organization_id PK, FK
+        uuid case_id PK
+        text basis
+        uuid receipt_id PK
+        text tier PK
+        uuid hold_actor
+        timestamptz hold_before
+        uuid release_actor "nullable"
+        timestamptz held_at "nullable"
+        timestamptz released_at "nullable"
+    }
+    purges {
+        uuid id PK
+        uuid organization_id FK
+        uuid actor_id
+        timestamptz cutoff
+        bigint core_deleted
+        bigint supplementary_deleted
+    }
+    organizations ||--o{ custodians : "organization_id"
+    organizations ||--o{ case_targets : "organization_id"
+    organizations ||..o{ purges : "organization_id"
+```
+
+## Baseline and test sink
+
+The [runner](../../deploy/database/src/migration-runner.ts) maintains
+`public.schema_migrations` for version 1 readiness and `public.migration_history`
+for ordered migration history. The [sample table](../../deploy/database/migrations/001-synthetic-records.sql)
+holds synthetic records. These tables have no foreign keys.
+
+```mermaid
+erDiagram
+    schema_migrations {
+        integer version PK
+    }
+    migration_history {
+        integer id PK
+        text name
+        timestamp run_on
+    }
+    synthetic_records {
+        text key PK
+        text label
+    }
+```
+
+Only the separate [staging bootstrap](../../infra/staging-admin/bootstrap.sql)
+creates `operator_test.receipts`. The receive function checks the attempt
+against the pending invitation. The table has no foreign key.
+
+```mermaid
+erDiagram
+    receipts {
+        uuid attempt PK
+        timestamptz received_at
+    }
+```
+
+## Updating this reference
+
+When a migration changes the schema, update the affected view in the same
+PR. Check both fresh install and upgrade on disposable PostgreSQL 17
+using the [packaged migration test](../../tests/ops/migration-runner.test.sh).
+Compare table and column names, nullability, keys, partial indexes and
+relationship cardinalities with the installed catalog. For example, use
+`\d+ firm_access.memberships` in psql on the disposable onboarding database.
+Preview each Mermaid block in GitHub. Keep data, credentials and environment
+exports out of the guide.

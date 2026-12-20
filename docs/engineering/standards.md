@@ -34,6 +34,9 @@ diagnostic jobs deployed by default.
 
 ## Database access
 
+Use the [database diagrams](database.md) to check keys and firm boundaries.
+Update the affected diagrams alongside schema changes.
+
 Use **typed repositories** for new or materially changed application queries.
 Keep SQL out of routes, handlers and application services. Call a named operation
 such as `operatorAccess.verifyPrincipal(actor, email)`. Keep the PostgreSQL client,
