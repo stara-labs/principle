@@ -1,5 +1,8 @@
 # Internal candidate walkthrough · PRI-44 and PRI-66
 
+Use the [preproduction checklist](preproduction.md) to track the wider release
+decision, including backup, isolated restore and cleanup.
+
 ## Disposable rehearsal
 
 Use Node 24, local Docker and a clean checkout. Set `revision` to the

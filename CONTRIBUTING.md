@@ -11,6 +11,7 @@ and how to prove it before changing files. Use this guide for both human and age
 | Run the application | [Local stack and cleanup](docs/engineering/testing.md#local-stack) |
 | Change the database safely | [Synthetic API database](docs/engineering/testing.md#synthetic-api-database) · [Migration decision](docs/decisions/pri-40-migration-runner.md) |
 | Verify a release or record a failure | [Staging and closeout](docs/engineering/delivery.md#staging-and-closeout) |
+| Check a preproduction candidate | [Preproduction checklist](docs/engineering/preproduction.md) · [Internal walkthrough](docs/engineering/qualification.md) |
 
 ## Tests
 
