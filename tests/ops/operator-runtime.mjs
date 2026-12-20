@@ -22,20 +22,29 @@ const contents = run('--entrypoint', 'node', image, '-e', `
 assert.equal(contents.status, 0, contents.stderr?.match(/Error: (unexpected top-level files|unexpected server files|operator title missing|operator runs as root|configuration embedded|customer query builder in operator image)/)?.[1] ?? 'operator file inspection failed');
 // Exercise the packaged loader in one offline container, with a fresh copy per case.
 const resources = run('--entrypoint', 'node', image, '--input-type=module', '-e', `
-  import { cp, mkdtemp, unlink, writeFile } from 'node:fs/promises';
-  import assert from 'node:assert/strict';
+  import { cp, mkdtemp, realpath, unlink, writeFile } from 'node:fs/promises';
   const files = ['principal.sql', 'observer.sql'];
   const { loadPrivilegeChecks } = await import('./server/database/operator.repository.ts');
   await loadPrivilegeChecks();
-  await Promise.all(files.map(async name => {
-    const root = await mkdtemp('/tmp/checks-');
+  const results = await Promise.all(files.map(async name => {
+    const root = await realpath(await mkdtemp('/tmp/checks-'));
     await cp('server/database', root, { recursive: true });
     const checks = await import(root + '/operator.repository.ts');
     await unlink(root + '/' + name);
-    await assert.rejects(checks.loadPrivilegeChecks(), { code: 'ENOENT', path: root + '/' + name });
+    const missing = await checks.loadPrivilegeChecks().then(() => false,
+      error => error.code === 'ENOENT' && error.path === root + '/' + name);
     await writeFile(root + '/' + name, ' ');
-    await assert.rejects(checks.loadPrivilegeChecks(), /configuration unavailable/);
+    const empty = await checks.loadPrivilegeChecks().then(() => false,
+      error => error.message === 'Operator configuration unavailable');
+    return [name, { missing, empty }];
   }));
+  console.log(JSON.stringify(Object.fromEntries(results)));
 `);
-assert.equal(resources.status, 0, 'operator requires both nonempty startup SQL files');
+assert.equal(resources.status, 0, 'operator loads the complete SQL package');
+const checks = JSON.parse(resources.stdout);
+for (const file of ['principal.sql', 'observer.sql']) {
+  for (const condition of ['missing', 'empty']) {
+    assert.equal(checks[file]?.[condition], true, 'operator rejects ' + condition + ' ' + file);
+  }
+}
 console.log('Verified non-root operator runtime and fail-closed image entry');
