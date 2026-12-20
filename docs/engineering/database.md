@@ -177,9 +177,9 @@ an [initial delivery attempt](../../deploy/database/migrations/004-initial-deliv
 
 In `firm_access`, a staff offer is for the `member` role. Each action records
 the affected offer in `invitation_id`. On correction, `target_id` identifies
-the original offer and `invitation_id` its replacement. Only a new issue
-has no target. Every link below
-includes `organization_id` and references the parent's `(organization_id, id)`.
+the original offer and `invitation_id` its replacement. Only the `issue`
+operation has no target. Every link below includes `organization_id` and
+references the parent's `(organization_id, id)`.
 
 ```mermaid
 erDiagram
@@ -214,9 +214,9 @@ erDiagram
 ```
 
 The [staff issuance rules](../../deploy/database/migrations/003-staff-invitations/staff-issue.sql)
-allow one unretired offer per firm and address, one request ID per firm
-and one unresolved delivery per offer. Acceptance needs a separate path
-from initial administrator activation.
+allow at most one unretired offer per firm and address and at most one
+unresolved delivery per offer. Request IDs must be unique within a firm.
+Staff acceptance needs a separate path from initial administrator activation.
 
 ## Protected audit
 
@@ -374,8 +374,11 @@ erDiagram
 ## Updating this reference
 
 When a migration changes the schema, update the affected view in the same
-PR. Check both fresh install and upgrade on disposable PostgreSQL 17
-using the [packaged migration test](../../tests/ops/migration-runner.test.sh).
+PR. Follow the [disposable setup](../decisions/pri-40-migration-runner.md#disposable-proof)
+to check fresh install and upgrade on PostgreSQL 17. Set `DATABASE_TOOLS_IMAGE`
+for the [packaged migration test](../../tests/ops/migration-runner.test.sh)
+to exercise the onboarding upgrade through 007.
+
 Compare table and column names, nullability, keys, partial indexes and
 relationship cardinalities with the installed catalog. For example, use
 `\d+ firm_access.memberships` in psql on the disposable onboarding database.
