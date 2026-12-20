@@ -7,6 +7,7 @@
 | Responsibility | Location |
 | --- | --- |
 | Browser interactions and server behavior | [apps/web](../../apps/web/) and [apps/api](../../apps/api/). A private module can be inactive. Check runtime registration before claiming availability. |
+| Internal operator server and panel | [apps/operator](../../apps/operator/), packaged separately from the customer app |
 | Database CLI, versioned SQL and separate demo seed | [deploy/database](../../deploy/database/) |
 | Staging HTTP verifier and release orchestration | [deploy/staging-smoke](../../deploy/staging-smoke/) and [scripts/ci](../../scripts/ci/) |
 | API unit, database integration and web tests | [tests/integration/api/unit](../../tests/integration/api/unit/), [tests/integration/api](../../tests/integration/api/) and [tests/integration/web](../../tests/integration/web/) |
@@ -30,6 +31,37 @@ Add a queue, worker, scheduler, or separate service only for a concrete need
 such as work that must outlive a request, safe retries, a security boundary,
 or measured load. Explain that need in the ticket and PR. Do not leave temporary
 diagnostic jobs deployed by default.
+
+## Database access
+
+Use **typed repositories** for new or materially changed application queries.
+Keep SQL out of routes, handlers and application services. Call a named operation
+such as `operatorAccess.verifyPrincipal(actor, email)`. Keep the PostgreSQL client,
+query text, parameters and row mapping inside the data access layer. Return only
+the fields and outcomes the caller needs. Check unexpected row counts, nulls and
+security-sensitive values at runtime, even when the result has a TypeScript type.
+
+| Operation | Where it belongs |
+| --- | --- |
+| Ordinary reads and writes the role may perform directly | Use Kysely inside the owning feature's repository. Select explicit columns and keep schema types in sync with reviewed migrations. |
+| Protected transitions and cross-table invariants | Call a schema-qualified PostgreSQL function through a typed repository method. Keep authorization, locking and required audit writes in the same transaction. |
+| PostgreSQL-specific checks such as operator privileges | Use dedicated parameterized SQL under the owning server's database directory. Run the check as the actual principal. Keep startup and per-request checks distinct. |
+| Connection management, deadlines and transaction commands | Keep these in the database adapter. Use the same checked-out client for the entire transaction. |
+
+Bind values and allowlist any variable identifiers. Keep role-specific pools
+separate. For firm data, apply the [verified scope](firm-access-and-audit.md)
+and the resource key together. Never add table grants to simplify a query.
+Keep credentials, query parameters and raw database errors out of diagnostics.
+Treat an uncertain write as unconfirmed and follow its recovery contract.
+
+Use [versioned SQL and node-pg-migrate](../decisions/pri-40-migration-runner.md)
+for schema changes. Deployment checks, seeds and independent test assertions
+can use direct SQL in their own locations. Exercise the real entry point with
+disposable PostgreSQL and the intended login. Verify denials as well as success.
+
+Review this standard manually. [PRI-91](../decisions/pri-91-database-access.md)
+tracks the first Kysely installation, schema checks and existing call sites.
+The adoption plan leaves unrelated modules alone.
 
 ## Design and frontend
 
