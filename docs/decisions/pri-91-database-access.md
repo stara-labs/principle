@@ -6,7 +6,8 @@
 table access, PostgreSQL functions for protected operations and dedicated SQL
 for privilege checks. Existing functions already own most of the work. Rebuilding
 their internals in an ORM would duplicate authorization and transaction logic.
-This decision adds no dependency, migration, route or permission.
+The first implementation adds Kysely to the API. It changes no migration,
+route or permission.
 
 ## Audit of main
 
@@ -80,6 +81,15 @@ git grep -nE '\.query[(<]|SELECT |INSERT INTO |UPDATE |DELETE FROM ' "$ref" -- a
 git ls-tree -r --name-only "$ref" | grep '\.sql$'
 git grep -nE 'psql|pgm\.sql' "$ref" -- scripts deploy tests/ops
 ```
+
+## After the ordinary reads change
+
+The [record repository](../../apps/api/src/database/records.repository.ts)
+compiles two reads. The existing adapter still has one execution site for
+both. The application and deployment counts remain 27 each. Test calls
+increase to 361 in 21 files for schema checks and HTTP failure cases.
+Each ordinary read still makes four calls on one client, including transaction
+setup, the statement timeout, one data query and commit.
 
 ## Refactor order and proof
 

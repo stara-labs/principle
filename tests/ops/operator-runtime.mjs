@@ -18,5 +18,5 @@ const contents = run('--entrypoint', 'node', image, '-e', `
   if (fs.readdirSync('server').sort().join(',') !== 'operator-panel.ts,service.ts') throw Error('unexpected server files');
   if (!fs.readFileSync('web/index.html','utf8').includes('First administrator invitations')) throw Error('operator title missing');
 `);
-assert.equal(contents.status, 0, contents.stderr?.match(/Error: (unexpected top-level files|unexpected server files|operator title missing|operator runs as root|configuration embedded)/)?.[1] ?? 'operator file inspection failed');
+assert.equal(contents.status, 0, contents.stderr?.match(/Error: (unexpected top-level files|unexpected server files|operator title missing|operator runs as root|configuration embedded|customer query builder in operator image)/)?.[1] ?? 'operator file inspection failed');
 console.log('Verified non-root operator runtime and fail-closed image entry');
