@@ -120,8 +120,9 @@ the affected entry points with restricted disposable PostgreSQL logins.
 Compare [per-suite coverage](../engineering/testing.md#coverage-reports),
 query counts and round trips before and after the change.
 Check the customer, operator and tools images for unintended dependencies or
-SQL. The operator currently installs the API workspace dependencies. Review
-that footprint before adding Kysely. Keep the [image checks](../../tests/ops/app-boundary.mjs)
+SQL. At baseline the operator installed the API workspace dependencies.
+The first read change isolates its [runtime dependencies](../../apps/operator/package.json)
+so only the API runtime installs Kysely. Keep the [image checks](../../tests/ops/app-boundary.mjs)
 and disabled registrations intact. Require independent review and CI on the
 integrated head. Revert application code to the prior compatible build if a
 contract changes. Any necessary schema change follows the separate

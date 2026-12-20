@@ -10,6 +10,7 @@ assert.equal(result.stderr.trim(), 'operator.startup.unavailable');
 assert.equal(result.stdout, '');
 const contents = run('--entrypoint', 'node', image, '-e', `
   const fs = require('node:fs');
+  if (fs.existsSync('node_modules/kysely')) throw Error('customer query builder in operator image');
   if (!process.getuid()) throw Error('operator runs as root');
   if (fs.existsSync('/var/run/operator/config.json')) throw Error('configuration embedded');
   const files = fs.readdirSync('/operator').sort();

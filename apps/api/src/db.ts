@@ -1,15 +1,15 @@
 import { performance } from 'node:perf_hooks';
-import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import type { CompiledQuery } from 'kysely';
+import { createRecordRepository, requiredSchemaVersion, sampleRecordKey } from './database/records.repository.ts';
 
-export const databaseDeadlineMs = 750;
-export const requiredSchemaVersion = 1;
-export const sampleRecordKey = 'sample-return';
+const databaseDeadlineMs = 750;
 
-export function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
+function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
   // An idle connection can fail independently of any request.
   pool.on('error', () => {});
 
-  async function read<Row extends QueryResultRow>(sql: string, values: unknown[]) {
+  async function readOne<Row extends Record<string, unknown>>(statement: CompiledQuery<Row>) {
     const deadline = performance.now() + databaseDeadlineMs;
     const timedOut = new Error('Database deadline exceeded');
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,12 +64,13 @@ export function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
           if (expired || remainingMs < 1) throw timedOut;
           await acquired.query("SELECT set_config('statement_timeout', $1, true)", [`${remainingMs}ms`]);
           if (expired || performance.now() >= deadline) throw timedOut;
-          const { rows: [row] } = await acquired.query<Row>(sql, values);
+          const { rows } = await acquired.query<Row>(statement.sql, [...statement.parameters]);
           if (expired || performance.now() >= deadline) throw timedOut;
           await acquired.query('COMMIT');
           if (expired || performance.now() >= deadline) throw timedOut;
           discard = false;
-          return row;
+          if (rows.length !== 1) throw new Error('Expected one database row');
+          return rows[0];
         })(),
       ]);
     } finally {
@@ -78,29 +79,10 @@ export function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
     }
   }
 
-  function assertMigrated(row: { migrated: boolean }) {
-    if (!row.migrated) throw new Error('Required database migration is missing');
-  }
-
   return {
-    async checkReadiness() {
-      const row = await read<{ migrated: boolean }>(`
-        SELECT EXISTS (
-          SELECT 1 FROM public.schema_migrations WHERE version = $1
-        ) AS migrated
-      `, [requiredSchemaVersion]);
-      assertMigrated(row);
-    },
-    async readSample() {
-      const row = await read<{ migrated: boolean; key: string | null; label: string | null }>(`
-        SELECT migration.version IS NOT NULL AS migrated, record.key, record.label
-        FROM (VALUES ($1::integer)) AS required(version)
-        LEFT JOIN public.schema_migrations AS migration USING (version)
-        LEFT JOIN public.synthetic_records AS record ON record.key = $2
-      `, [requiredSchemaVersion, sampleRecordKey]);
-      assertMigrated(row);
-      return row.key === null ? null : { key: row.key, label: row.label };
-    },
+    ...createRecordRepository(readOne),
     close: closePool ?? (() => pool.end()),
   };
 }
+
+export { createDatabase, databaseDeadlineMs, requiredSchemaVersion, sampleRecordKey };
