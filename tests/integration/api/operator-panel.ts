@@ -16,7 +16,7 @@ async function operatorFixture(t: TestContext, db: Pool, operator: Pool, observe
   const keys = await generateKeyPair('ES256');
   const subject = 'accounts.google.com:123456789012345';
   const email = 'operator@example.test';
-  const { verifyPrincipal, verifyObserver } = loadPrivilegeChecks();
+  const { verifyPrincipal, verifyObserver } = await loadPrivilegeChecks();
   const check = () => verifyPrincipal(operator, actor, email);
   // Restore the exact grants before the next case, even on an unexpected result.
   await check();
