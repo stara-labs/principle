@@ -171,14 +171,8 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO principle_staging_migrator;
 GRANT USAGE ON SCHEMA public TO principle_staging_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE principle_staging_migrator IN SCHEMA public GRANT SELECT ON TABLES TO principle_staging_runtime;
-CREATE ROLE principle_access_owner NOLOGIN;
-CREATE ROLE principle_audit_owner NOLOGIN;
-CREATE ROLE principle_staff_issuer LOGIN;
-CREATE ROLE principle_staff_observer LOGIN;
-CREATE ROLE principle_staff_sender LOGIN;
-GRANT CREATE ON DATABASE principle_staging TO principle_access_owner, principle_audit_owner;
-GRANT principle_access_owner, principle_audit_owner TO principle_staging_migrator WITH INHERIT FALSE, SET TRUE;
 SQL
+  sql < tests/integration/fixtures/access/onboarding-roles.sql
   release_job() {
     docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE" \
       sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'

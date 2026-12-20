@@ -34,6 +34,11 @@ diagnostic jobs deployed by default.
 
 ## Database access
 
+Use the [database diagrams](database.md) to check keys and firm boundaries.
+Run `npm run db:erd` alongside schema changes and review the explanations.
+Commit the updated guide with the migration. PR checks run
+[`npm run db:erd:check`](database.md#updating-this-reference) to catch drift.
+
 Use **typed repositories** for new or materially changed application queries.
 Keep SQL out of routes, handlers and application services. Call a named operation
 such as `operatorAccess.verifyPrincipal(actor, email)`. Keep the PostgreSQL client,
