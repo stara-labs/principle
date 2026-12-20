@@ -75,19 +75,24 @@ are approved and verified. Never use disposable fixture SQL on a live instance.
    of no roles. Each must have exactly one incoming membership, the database
    owner with ADMIN only, recorded under the system grantor. Reject SET,
    INHERIT, additional members and partial coverage. Keep staff CONNECT and
-   credentials off during this rehearsal. The [runner](../../deploy/database/src/migration-runner.ts)
-   checks the current catalog at upgrade and rerun. It grants nothing and
-   cannot establish human approval or the history of a grant. The superuser
-   fixture and other databases still require zero incoming staff memberships.
+   credentials off on the staging source. The [role check](../../deploy/database/src/migration-runner.ts)
+   reads the catalog at upgrade and rerun. It grants no membership and
+   cannot establish human approval or the history of a grant. Migration 003
+   still grants limited schema usage and function execution. The superuser
+   fixture and other databases require zero incoming staff memberships.
 3. Treat ADMIN as privileged. The owner can change credentials and grant
-   access. Restrict and audit its use. Rehearse rotation, emergency NOLOGIN,
-   ending existing sessions and recovery. NOLOGIN stops migration at 003
-   and later. Keep releases paused until approved recovery restores the
-   expected state. Never re-enable a suspect login to make a check pass.
+   access. Restrict and audit its use. The [packaged rehearsal](../../tests/ops/migration-runner.test.sh)
+   uses passwordless staff roles without CONNECT and verifies that the
+   owner can issue `NOLOGIN PASSWORD NULL`. On a separately approved isolated
+   disposable restore, rehearse rotation with synthetic credentials, fresh
+   login checks, emergency NOLOGIN, ending existing sessions and recovery.
+   NOLOGIN stops migration at 003 and later. Keep releases paused until
+   approved recovery restores the expected state. Never re-enable a suspect
+   login to make a check pass.
    Permanent removal requires a reviewed forward change to the role contract.
-4. Record only sanitized outcomes. Verify the [packaged rehearsal](../../tests/ops/migration-runner.test.sh)
-   and repeat on the approved private restore before proceeding. A catalog
-   mismatch or an owner that cannot manage the logins stops the upgrade.
+4. Record only sanitized outcomes. Verify the packaged checks and the
+   private restore rehearsal before proceeding. A catalog mismatch or
+   an owner that cannot manage the logins stops the upgrade.
 
 ## Abort and cleanup
 

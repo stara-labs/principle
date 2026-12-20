@@ -279,7 +279,7 @@ SQL
     [[ $(owner_sql -c "SELECT pg_has_role(current_user,'$staff','USAGE')") == f ]]
     echo "$staff has no staging connection grant"
     [[ $(sql -c "SELECT has_database_privilege('$staff',current_database(),'CONNECT')") == f ]]
-    echo "Owner can disable $staff and invalidate its password"
+    echo "Owner can issue NOLOGIN PASSWORD NULL for passwordless $staff"
     owner_sql -c "ALTER ROLE $staff NOLOGIN PASSWORD NULL"
     reject_role_state "disabled $staff" migrate
     echo "Failed release leaves $staff disabled"
