@@ -1,8 +1,7 @@
 import type pg from 'pg';
 import { sessionDigest } from './request-guard.ts';
+import { staffIssuer, staffObserver, type Delivery, type SendAction, type Status } from './database/staff-invitations.repository.ts';
 
-type Delivery = 'sent' | 'failed' | 'unknown';
-type Status = Readonly<{ reference: string; expiresAt: Date; delivery: Delivery }>;
 type Acknowledgment = Readonly<{ delivery: 'sent'; actionId: string }>;
 type SyntheticSender = (email: string, reference: string, actionId: string) => Promise<Delivery | Acknowledgment>;
 
@@ -15,49 +14,37 @@ function confirms(result: Delivery | Acknowledgment, correlation: string) {
 // The caller retains one request ID across retries, including a lost response.
 async function issueStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, email: string): Promise<Status | null> {
-  return act(issuer, observer, send, session, firm, requestId, 'issue', null, email);
+  return act(issuer, observer, send, session, firm, requestId, { operation: 'issue', target: null, email });
 }
 
 function resendStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, reference: string) {
-  return act(issuer, observer, send, session, firm, requestId, 'resend', reference, null);
+  return act(issuer, observer, send, session, firm, requestId, { operation: 'resend', target: reference, email: null });
 }
 
 function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
   session: unknown, firm: string, requestId: string, reference: string, email: string) {
-  return act(issuer, observer, send, session, firm, requestId, 'correct', reference, email);
+  return act(issuer, observer, send, session, firm, requestId, { operation: 'correct', target: reference, email });
 }
 
-async function command(issuer: pg.Pool, session: unknown, firm: string, requestId: string,
-  operation: 'issue' | 'resend' | 'correct' | 'cancel', target: string | null, email: string | null) {
-  // Let the protected command record malformed denials without storing input
-  // or failing a PostgreSQL UUID/text cast before it can check authority.
-  const id = (value: unknown) => typeof value === 'string'
-    && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value) ? value : null;
-  const recipient = typeof email === 'string' && email.length <= 254 && !email.includes('\0') ? email : null;
+async function cancelStaffInvitation(issuer: pg.Pool, session: unknown, firm: string,
+  requestId: string, reference: string): Promise<boolean | null> {
   try {
-    const { rows } = await issuer.query('SELECT * FROM firm_access.staff_action($1,$2,$3,$4,$5,$6)',
-      [sessionDigest(session), id(firm), id(requestId), operation, id(target), recipient]);
-    return rows.length === 1 ? rows[0] : null;
+    return await staffIssuer(issuer).cancel(sessionDigest(session), firm, requestId, reference);
   } catch {
     return null;
   }
 }
 
-async function cancelStaffInvitation(issuer: pg.Pool, session: unknown, firm: string,
-  requestId: string, reference: string): Promise<boolean | null> {
-  const result = await command(issuer, session, firm, requestId, 'cancel', reference, null);
-  return result ? true : null;
-}
-
 async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, session: unknown,
-  firm: string, requestId: string, operation: 'issue' | 'resend' | 'correct', target: string | null,
-  email: string | null): Promise<Status | null> {
-  const resultRow = await command(issuer, session, firm, requestId, operation, target, email);
-  if (!resultRow) return null;
-  const { reference, expires_at: expiresAt, delivery, dispatch, address, correlation } = resultRow;
-  if (!dispatch) return { reference, expiresAt, delivery };
-
+  firm: string, requestId: string, action: SendAction): Promise<Status | null> {
+  const receipt = await staffIssuer(issuer).prepareSend(sessionDigest(session), firm, requestId, action)
+    .catch(() => null);
+  if (!receipt) return null;
+  const { status, dispatch } = receipt;
+  if (!dispatch) return status;
+  const { address, attempt, correlation } = dispatch;
+  const { reference } = status;
   // Only the first committed action response carries the internal attempt identifier.
   // Even if the sender accepted before losing its reply, never send again.
   let result: Delivery = 'unknown';
@@ -79,31 +66,28 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
     clearTimeout(timer);
   }
   try {
-    const recorded = await observer.query('SELECT firm_access.finish_staff_send($1,$2) AS outcome',
-      [dispatch, result]);
-    result = recorded.rows[0]?.outcome ?? 'unknown';
-    if (timedOut && recorded.rows[0]?.outcome === 'unknown') {
+    const observation = staffObserver(observer);
+    const recorded = await observation.finish(attempt, result);
+    result = recorded ?? 'unknown';
+    if (timedOut && recorded === 'unknown') {
       // Observe only this original promise, after unknown commits. No new
       // lookup, sender call or client-supplied verdict. Process loss is safe.
       void pending.then(async late => {
         if (!confirms(late, correlation)) return;
-        await observer.query("SELECT firm_access.finish_staff_send($1,'sent',$2)", [dispatch, correlation]);
+        await observation.confirm(attempt, correlation);
       }).catch(() => { /* No evidence or failed recording leaves the attempt unresolved. */ });
     }
   } catch {
     result = 'unknown';
   }
-  return { reference, expiresAt, delivery: result };
+  return { ...status, delivery: result };
 }
 
 // Internal observer only. No send dependency, session or caller-supplied verdict.
 // A customer-facing retry must still go through the authorized original command.
 async function reconcileStaffSend(observer: pg.Pool, firm: string, requestId: string): Promise<Status | null> {
   try {
-    const { rows } = await observer.query('SELECT * FROM firm_access.reconcile_staff_send($1,$2)', [firm, requestId]);
-    if (rows.length !== 1) return null;
-    const { reference, expires_at: expiresAt, delivery } = rows[0];
-    return { reference, expiresAt, delivery };
+    return await staffObserver(observer).reconcile(firm, requestId);
   } catch {
     return null;
   }
