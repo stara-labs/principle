@@ -4,13 +4,13 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { render, type Catalog } from '../../scripts/database/erd.ts';
+import { render, type Catalog } from '../../scripts/database/render.ts';
 
 const template = [
   'Handwritten context',
   '<!-- erd:summary -->', 'Old count', '<!-- erd:rules 0 -->',
   '<!-- erd:tables app firms members -->',
-  '```mermaid', 'erDiagram', '```',
+  '```mermaid', 'erDiagram', '```', '<!-- /erd:tables -->',
   'Handwritten guidance',
 ].join('\n');
 
@@ -88,13 +88,13 @@ test('changes outside Mermaid cardinalities still update the rules fingerprint',
   assert.notEqual(render(original, catalog), original);
 });
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, original = template) {
   const cwd = await mkdtemp(join(tmpdir(), 'erd-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const root = join(cwd, 'docs', 'engineering');
   await mkdir(root, { recursive: true });
   const guide = join(root, 'database.md');
-  await writeFile(guide, template);
+  await writeFile(guide, original);
   return {
     read: () => readFile(guide, 'utf8'),
     run(mode: string) {
@@ -125,4 +125,16 @@ test('the generated guide passes a fresh CLI check', async t => {
   const { run } = await fixture(t);
   assert.equal(run('--write').status, 0, 'write must succeed before checking the guide');
   await t.test('the regenerated file matches', () => assert.equal(run('--check').status, 0));
+});
+
+for (const marker of ['<!-- erd:summary -->', '<!-- erd:rules 0 -->', '<!-- /erd:tables -->']) {
+  test('refuse a duplicate ' + marker, () =>
+    assert.throws(() => render(template + '\n' + marker, snapshot()), /markers/));
+}
+
+test('a following code sample cannot close a damaged view during regeneration', async t => {
+  const damaged = template.replace('\n```\n', '\n') + '\n## Notes\nPreserve this.\n```\nexample\n```';
+  const { run, read } = await fixture(t, damaged);
+  assert.equal(run('--write').status, 1, 'the damaged block must be rejected');
+  await t.test('the file remains byte-for-byte intact', async () => assert.equal(await read(), damaged));
 });

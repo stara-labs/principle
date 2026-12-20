@@ -93,6 +93,7 @@ erDiagram
     invitations ||..o| memberships : "invitation_id"
     memberships ||..o{ sessions : "membership_id"
 ```
+<!-- /erd:tables -->
 
 Both membership foreign keys include `organization_id`, as does the session
 link to membership. These composite references keep the identity, initial
@@ -141,6 +142,7 @@ erDiagram
     }
     operators ||..o{ operator_sessions : "actor_id"
 ```
+<!-- /erd:tables -->
 
 Each approval can back at most one [initial invitation](#firm-access).
 Partial unique indexes allow one current approval per partner and one
@@ -176,6 +178,7 @@ erDiagram
     approvals ||--o| initial_checks : "approval_id"
     invitations ||--o| initial_handoffs : "invitation_id"
 ```
+<!-- /erd:tables -->
 
 The [operator flow](initial-onboarding.md) checks the approval and records
 an [initial delivery attempt](../../deploy/database/migrations/004-initial-delivery.sql).
@@ -220,6 +223,7 @@ erDiagram
     staff_invitations ||..o{ staff_actions : "invitation_id"
     staff_invitations |o..o{ staff_actions : "target_id"
 ```
+<!-- /erd:tables -->
 
 The [staff issuance rules](../../deploy/database/migrations/003-staff-invitations/staff-issue.sql)
 allow at most one unretired offer per firm and address and at most one
@@ -269,6 +273,7 @@ erDiagram
     events ||--o{ initial_delivery : "receipt_id"
     organizations ||..o{ diagnostics : "organization_id"
 ```
+<!-- /erd:tables -->
 
 Staff receipts retain event-time snapshots. The copied identifiers have
 no foreign keys back to staff actions or invitations. A partial unique
@@ -304,6 +309,7 @@ erDiagram
         uuid action_id "nullable"
     }
 ```
+<!-- /erd:tables -->
 
 ## Retention and holds
 
@@ -346,6 +352,7 @@ erDiagram
     organizations ||--o{ case_targets : "organization_id"
     organizations ||..o{ purges : "organization_id"
 ```
+<!-- /erd:tables -->
 
 ## Baseline and test sink
 
@@ -370,6 +377,7 @@ erDiagram
         text label
     }
 ```
+<!-- /erd:tables -->
 
 Only the separate [staging bootstrap](../../infra/staging-admin/bootstrap.sql)
 creates `operator_test.receipts`. The receive function checks the attempt
@@ -383,6 +391,7 @@ erDiagram
         timestamptz received_at
     }
 ```
+<!-- /erd:tables -->
 
 ## Updating this reference
 
@@ -403,8 +412,9 @@ The [generator](../../scripts/database/erd.ts) updates the summary and
 marked Mermaid blocks. Each `erd:tables` comment lists a schema followed by
 its tables in display order. Assign a new table once or remove a retired
 name, then regenerate. For a new view, start with a marker followed immediately
-by a Mermaid fence containing `erDiagram`. Relationships appear in the
-child's view. A new type or ambiguous name may need a renderer change.
+by a Mermaid fence containing `erDiagram` and put `<!-- /erd:tables -->`
+on the next line after the closing fence. Relationships appear in the child's
+view. A new type or ambiguous name may need a [renderer](../../scripts/database/render.ts) change.
 
 CI checks each pull request update. It cannot check the meaning of the prose
 or verify a deployed environment. Follow the [packaged upgrade and rollback

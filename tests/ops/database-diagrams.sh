@@ -15,7 +15,7 @@ unset DOCKER_CONTEXT BUILDX_BUILDER
 export DOCKER_HOST="$endpoint"
 tools=$(docker build --quiet --target database-tools .)
 cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=principle_staging postgres:17)
-cleanup() { docker rm -f "$cid" >/dev/null; }
+cleanup() { docker rm -fv "$cid" >/dev/null; }
 trap cleanup EXIT
 sql() { docker exec -i "$cid" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d principle_staging; }
 for ((i=0; i<45; i++)); do
