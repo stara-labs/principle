@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import type { Pool } from 'pg';
+import type { Confirmation, DeliveryAccess, Dispatch, Observation, OperatorAccess } from './database/operator.repository.ts';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import type { ServerResponse } from 'node:http';
@@ -16,50 +16,32 @@ async function serve(response: ServerResponse, root: string, path: string) {
   response.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length }).end(bytes);
 }
 
-type Dispatch = Readonly<{ address: string; firm: string; invitation: string; attempt: string; expiresAt: Date }>;
-type Observation = Readonly<{ attempt: string; verdict: 'accepted' | 'failed' }>;
 type Sender = (dispatch: Dispatch, signal: AbortSignal) => Promise<Observation | null>;
 type Receipt = Readonly<{ firm: string; reference: string; expiresAt: Date; status: 'unknown' | 'accepted' | 'failed' }>;
 
-// An independent adapter may reconcile a durable, exact-attempt observation
-// after restart. No operator or recipient input may supply that observation.
-async function observeInitial(observer: Pool, evidence: Observation) {
+async function dispatchConfirmed(operator: OperatorAccess, observer: DeliveryAccess, send: Sender,
+  approval: string, panel: Confirmation): Promise<Receipt | null> {
   try {
-    const { rows } = await observer.query('SELECT firm_access.observe_initial($1,$2) AS confirmed',
-      [evidence.attempt, evidence.verdict]);
-    return rows[0]?.confirmed === true;
-  } catch {
-    return false;
-  }
-}
-
-// The operator pool must belong to the individual MFA-authenticated principal.
-// A fresh autocommit statement seals the receipt before any external handoff.
-async function dispatchConfirmed(operator: Pool, observer: Pool, send: Sender, approval: string,
-  panel: { digest: Buffer; evidence: string; email: string; reason: string }): Promise<Receipt | null> {
-  const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(approval) ? approval : null;
-  try {
-    const { rows: [row] } = await operator.query('SELECT * FROM firm_access.panel_issue($1,$2,$3,$4,$5)',
-        [panel.digest, id, panel.evidence, panel.email, panel.reason]);
-    if (!row) return null;
-    const { reference, expires_at: expiresAt, status, attempt, address, firm, invitation } = row;
-    if (!attempt) return { firm, reference, expiresAt, status };
+    const result = await operator.issue(approval, panel);
+    if (!result) return null;
+    const { dispatch, receipt } = result;
+    if (!dispatch) return receipt;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<null>(resolve => {
         timer = setTimeout(() => { controller.abort(); resolve(null); }, 3000);
       });
-      const evidence = await Promise.race([timeout, send({ address, firm, invitation, attempt, expiresAt }, controller.signal)]);
-      if (evidence && evidence.attempt === attempt && await observeInitial(observer, evidence)) {
-        return { firm, reference, expiresAt, status: evidence.verdict };
+      const evidence = await Promise.race([timeout, send(dispatch, controller.signal)]);
+      if (evidence && evidence.attempt === dispatch.attempt && await observer.observe(evidence)) {
+        return { ...receipt, status: evidence.verdict };
       }
     } catch {
       // Never echo sender diagnostics or infer failure after an ambiguous send.
     } finally {
       clearTimeout(timer);
     }
-    return { firm, reference, expiresAt, status: 'unknown' };
+    return receipt;
   } catch {
     // A lost commit response must be retried with the same approval only.
     return null;
@@ -70,10 +52,10 @@ type Host = {
   origin: string;
   webRoot: string;
   // The internal identity host owns the per-principal pool mapping.
-  resolve(digest: Buffer, assertion?: string): Promise<Pool | null>;
+  resolve(digest: Buffer, assertion?: string): Promise<OperatorAccess | null>;
   // Restricted diagnostics sink, never browser-controlled values.
   denied(): void;
-  observer: Pool;
+  observer: DeliveryAccess;
   send: Sender;
 };
 
@@ -110,7 +92,7 @@ function createOperatorServer(host: Host) {
       const assertion = request.headers['x-goog-iap-jwt-assertion'];
       const operator = await host.resolve(digest, typeof assertion === 'string' ? assertion : undefined);
       if (!operator) return reply(403);
-      const { rows } = await operator.query('SELECT *, clock_timestamp() AS sampled FROM firm_access.operator_queue($1)', [digest]);
+      const rows = await operator.queue(digest);
       if (page) {
         await serve(response, host.webRoot, 'index.html');
         return;
@@ -121,7 +103,7 @@ function createOperatorServer(host: Host) {
       if (get) return reply(200, rows.map(row => ({
         key: fingerprint(row), organization: row.organization, recipient: row.recipient, email: row.email,
         replacement: row.replacement, firm: row.firm, expiry: row.expiry, delivery: row.delivery,
-        reference: row.reference, until: row.until_at, remaining: row.until_at.getTime() - row.sampled.getTime(),
+        reference: row.reference, until: row.until, remaining: row.remaining,
       })));
       if (request.method !== 'POST' || request.headers.origin !== host.origin ||
           request.headers['content-type'] !== 'application/json') return reply(403);

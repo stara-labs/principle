@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { settings, syntheticSink } from '../../../../apps/operator/server/service.ts';
-import type pg from 'pg';
+
 
 function fixture() {
   const operator = { subject: 'accounts.google.com:123456789012345', email: 'synthetic@stara.co',
@@ -39,7 +39,7 @@ test('rejects production profile', () => assert.throws(() => settings('productio
 
 async function deliver(address: string) {
   let calls = 0;
-  const sink = syntheticSink({ async query() { calls++; return { rows: [{ accepted: true }] }; } } as unknown as pg.Pool);
+  const sink = syntheticSink({ async receive() { calls++; return true; }, async observe() { throw new Error('unexpected observation'); } });
   const offer = { address, attempt: 'attempt', firm: 'firm', invitation: 'offer', expiresAt: new Date() };
   const signal = AbortSignal.timeout(1000);
   const result = await sink(offer, signal);

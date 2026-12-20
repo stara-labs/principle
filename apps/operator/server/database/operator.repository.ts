@@ -1,0 +1,102 @@
+import { readFileSync } from 'node:fs';
+import type { Pool } from 'pg';
+
+type Delivery = 'unknown' | 'accepted' | 'failed';
+type Dispatch = Readonly<{ address: string; firm: string; invitation: string; attempt: string; expiresAt: Date }>;
+type Observation = Readonly<{ attempt: string; verdict: Exclude<Delivery, 'unknown'> }>;
+type Confirmation = { digest: Buffer; evidence: string; email: string; reason: string };
+
+function requireValid(valid: unknown): asserts valid {
+  if (!valid) throw new Error('Operator configuration unavailable');
+}
+
+// Read both fixed resources before opening any pools. Never substitute a weaker check.
+function loadPrivilegeChecks() {
+  const principal = readFileSync(new URL('./principal.sql', import.meta.url), 'utf8');
+  const observer = readFileSync(new URL('./observer.sql', import.meta.url), 'utf8');
+  requireValid(principal.trim() && observer.trim());
+  return {
+    async verifyPrincipal(db: Pool, actor: string, email: string) {
+      const { rows } = await db.query(principal, [actor, email]);
+      requireValid(rows.length === 1 && rows[0].valid === true);
+    },
+    async verifyObserver(db: Pool) {
+      const { rows } = await db.query(observer);
+      requireValid(rows.length === 1 && rows[0].valid === true);
+    },
+  };
+}
+
+function uuid(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
+}
+
+function date(value: unknown): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+function delivery(value: unknown): value is Delivery {
+  return value === 'unknown' || value === 'accepted' || value === 'failed';
+}
+
+// Bound to the individual login selected by the signed identity, never the observer.
+function operatorAccess(db: Pool) {
+  return {
+    async isBound(actor: string, email: string) {
+      const { rows } = await db.query('SELECT firm_access.operator_binding($1,$2) AS valid', [actor, email]);
+      return rows.length === 1 && rows[0].valid === true;
+    },
+    async queue(digest: Buffer) {
+      const { rows } = await db.query<Record<string, unknown>>(`
+        SELECT approval, evidence, organization, recipient, email, replacement,
+          firm, expiry, delivery, reference, until_at, clock_timestamp() AS sampled
+        FROM firm_access.operator_queue($1)`, [digest]);
+      return rows.map(row => {
+        const { approval, evidence, organization, recipient, email, replacement, firm,
+          expiry, delivery: status, reference, until_at: until, sampled } = row;
+        requireValid(uuid(approval) && uuid(evidence) && typeof organization === 'string' &&
+          typeof recipient === 'string' && typeof email === 'string' && typeof replacement === 'boolean' &&
+          (firm === null || uuid(firm)) && (expiry === null || date(expiry)) &&
+          (status === null || delivery(status)) && (reference === null || uuid(reference)) &&
+          date(until) && date(sampled));
+        return { approval, evidence, organization, recipient, email, replacement, firm, expiry,
+          delivery: status, reference, until, remaining: until.getTime() - sampled.getTime() };
+      });
+    },
+    // A fresh autocommit statement seals the receipt before any external handoff.
+    async issue(approval: string, panel: Confirmation) {
+      const { rows } = await db.query<Record<string, unknown>>(`
+        SELECT reference, expires_at, status, attempt, address, firm, invitation
+        FROM firm_access.panel_issue($1,$2,$3,$4,$5)`,
+      [panel.digest, uuid(approval) ? approval : null, panel.evidence, panel.email, panel.reason]);
+      if (rows.length !== 1) return null;
+      const { reference, expires_at: expiresAt, status, attempt, address, firm, invitation } = rows[0];
+      if (!uuid(firm) || !uuid(reference) || !date(expiresAt) || !delivery(status)) return null;
+      const receipt = { firm, reference, expiresAt, status };
+      if (attempt === null && address === null && invitation === null) return { receipt, dispatch: null };
+      if (status !== 'unknown' || !uuid(attempt) || !uuid(invitation) || address !== panel.email) return null;
+      return { receipt, dispatch: { address, firm, invitation, attempt, expiresAt } };
+    },
+  };
+}
+
+function deliveryAccess(observer: Pool) {
+  return {
+    async receive(offer: Dispatch) {
+      const { rows } = await observer.query('SELECT operator_test.receive($1,$2,$3,$4) AS accepted',
+        [offer.attempt, offer.firm, offer.invitation, offer.address]);
+      return rows.length === 1 && rows[0].accepted === true;
+    },
+    async observe(evidence: Observation) {
+      const { rows } = await observer.query('SELECT firm_access.observe_initial($1,$2) AS confirmed',
+        [evidence.attempt, evidence.verdict]);
+      return rows.length === 1 && rows[0].confirmed === true;
+    },
+  };
+}
+
+type OperatorAccess = ReturnType<typeof operatorAccess>;
+type DeliveryAccess = ReturnType<typeof deliveryAccess>;
+
+export { deliveryAccess, loadPrivilegeChecks, operatorAccess };
+export type { Confirmation, DeliveryAccess, Dispatch, Observation, OperatorAccess };
