@@ -208,3 +208,5 @@ Only the loopback test supplies a dedicated entry login and the optional
 handlers. The serving image includes inactive customer browser assets, excludes the
 entry handler and carries only migrations 001–002. The dedicated database
 tools image includes 003–007. No serving routes or live grants are enabled.
+
+Run the [disposable rehearsal and internal qualification walkthrough](qualification.md) before candidate review.

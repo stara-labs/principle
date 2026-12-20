@@ -24,8 +24,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Lint and type check
         run: npm run check
-      - name: Verify coverage reporting
-        run: node --test tests/ops/coverage.test.mjs
+      - name: Verify coverage reporting and onboarding packet checks
+        run: node --test tests/ops/coverage.test.mjs tests/ops/onboarding-evidence.test.mjs
       - name: Build web workspace
         run: npm run build --workspace apps/web
       - name: Test web workspace
@@ -136,7 +136,7 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
           ./node_modules/.bin/playwright install --with-deps chromium
           cd "$GITHUB_WORKSPACE"
-          INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" npm run test:integration
+          INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" bash tests/ops/onboarding-rehearsal.sh "$GITHUB_SHA"
           PRI20_APP_IMAGE="principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}" node --test "$smoke_dir/local-stack.test.mjs"
           node --test "$smoke_dir/local-stack.test.mjs"
       - name: Capture local stack diagnostics
