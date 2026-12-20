@@ -22,8 +22,22 @@ set to `true`. Manual publish remains available.
 To pause future automatic deploys, set the same repository variable to
 `false`. Future pushes still run preflight and build but skip automatic
 publish and deploy. Pausing does not cancel a run already in progress or
-roll back staging traffic. Manual publish and the separate manual deployment
-approval stay unchanged. This switch does not control production.
+roll back staging traffic. Manual publication and manual candidate verification
+remain available. This switch does not control production.
+
+## Staging environment review · PRI-84
+
+Staging uses reviewed code on `main` and automated checks without a second
+GitHub environment reviewer. Production requires independent deployment
+approval. These workflows have no production target. PR review, human merge
+approval, authorization for live changes and pilot sign-off still apply.
+
+An authorized dispatcher selects **publish-only** or **verify-candidate**
+on the [manual staging workflow](../../.github/workflows/staging-app.yml).
+The first tests and publishes the app and tools images. The second publishes
+the app, runs the pinned migration and seed, and verifies a private candidate.
+Neither manual operation promotes traffic. Verify the [environment and
+transition](../../infra/staging-app/README.md#manual-staging-environment) first.
 
 ## Deployment safeguards
 
@@ -32,9 +46,8 @@ the publisher's existing manual dispatch route. Allow push only for the
 exact publisher workflow, numeric repository ID, main ref and publisher
 environment. The automatic `staging-app-auto` job uses its own push-only pool and
 `stage-main-release` identity, with the provider configured through
-`STAGING_MAIN_RELEASE_WIF_PROVIDER`. This leaves the manual deployment
-identity, branch policy, required reviewers, self-review and admin bypass
-rules unchanged. Configure `staging-app-auto` with only the exact `main`
+`STAGING_MAIN_RELEASE_WIF_PROVIDER`. Keep the manual deployment identity
+separate. Configure `staging-app-auto` with only the exact `main`
 branch policy and no required deployment reviewers. Its cloud federation
 accepts only that environment on the named workflow's main push.
 The reviewed merge and automated checks replace the per-run approval.
@@ -42,12 +55,13 @@ The automatic identity reads the app registry repository
 but cannot publish. Verify the separate identity and permissions before
 activation, including denial outside the approved staging scope.
 
-After publication succeeds, the same run hands the manifest digest directly
-to the protected candidate job. The job does not rebuild, republish, or
-download the temporary build archive. It verifies the immutable registry tag
-for that run attempt, rechecks current main before mutation, and uses only that digest
-for migration and private smoke. A rerun of a subset of jobs can leave a
-different attempt tag; it fails closed rather than selecting an older image.
+After publication succeeds, the same run hands the app digest directly
+to the protected candidate job. The job verifies the immutable registry tag
+for that run attempt and rechecks current main before mutation. An attempt
+tag mismatch stops the run. The service and smoke job use the new app digest.
+Migration and seed use the [independently pinned image](../../infra/staging-app/README.md#independent-migration-image-pri-84).
+Before cutover, only the frozen 002 image is accepted. After cutover the job
+must match the approved database-tools digest in `STAGING_MIGRATION_DIGEST`.
 
 Candidate verification does not move serving traffic, but migration/seed
 already targets the shared staging database. For database changes, verify
@@ -56,10 +70,12 @@ staging migration implications before merging.
 
 The same protected, serialized job checks the fixed edge/backend/NEG route
 and anonymous redirects, rechecks exact main, and assigns 100% of Cloud Run
-traffic to the verified app revision. The deploy identity has update access to the named Cloud Run app service and
-the named migration and smoke jobs, not just their traffic or image fields.
-It may read the fixed backend and the staging project's URL maps, network
-endpoint groups and Cloud Run operation status; it must not be able to
+traffic to the verified app revision. Limit update permissions to the named
+Cloud Run app service and smoke job. Those permissions cover the whole
+resource. Both release identities require only read and execute on the
+migration job. Verify effective permissions before cutover.
+The automatic identity may read the fixed backend and the staging project's
+URL maps, network endpoint groups and Cloud Run operation status. It must never
 modify Compute edge/IAP, publish to the registry, or access production. If
 authorized reads are denied, keep the flag off and investigate rather than
 widening the role.

@@ -55,12 +55,9 @@ tofu test
   Verify effective Cloud Run write denial after legacy runs finish and
   confirm that the existing marker still serves through IAP. See
   [the retirement checklist](../staging/README.md#retire-the-marker-release-path).
-- Provision the GitHub `staging-app` environment with only the custom
-  `main` branch rule, a required reviewer, and self-review disabled. Disable
-  administrator bypass in the environment. Name distinct dispatch and approval
-  actors and confirm both have the right access; self-review cannot satisfy
-  this workflow. The release preflight rejects a missing environment, no
-  reviewers, self-review enabled, or an environment that admits another ref.
+- Verify the [manual staging environment](#manual-staging-environment)
+  before dispatch. Use the single custom `main` branch rule with
+  administrator bypass disabled.
 - Provision the dedicated `stage-app-release` account and
   `github-staging-app/principle-app` workload identity provider. Restrict
   federation to this repository's numeric ID, `refs/heads/main`,
@@ -108,6 +105,31 @@ and a server identity verification method for both app connections. Keep any
 temporary administration workload distinct from the runtime, migrator and HTTP
 smoke identities.
 
+## Manual staging environment
+
+Use the [staging review policy](../../docs/decisions/pri-77-main-staging.md#staging-environment-review--pri-84).
+Only the `staging-app` environment is used for manual app and tools preparation.
+Users who can dispatch the workflow on current `main` can run either operation
+without a separate environment reviewer. Confirm the authorized dispatcher
+list and the intended operation before release. **verify-candidate** changes
+shared staging state. **publish-only** leaves the database and workloads alone.
+
+1. Drain manual runs. Before changing an existing environment, record the
+   current rules and reviewer configuration privately for rollback. Confirm
+   the matching [gate](../../scripts/ci/staging-app-gate.sh) is on `main`.
+2. In GitHub **Settings → Environments → staging-app**, remove required
+   reviewers. Keep administrator bypass disabled and the single custom branch
+   rule for `main`. Require no wait timer, tag rules or other refs. Preserve
+   the environment, secrets, variables, federation and deployment identities.
+   Production keeps independent approval.
+3. Read back the rules and branch list before dispatch. A missing environment,
+   extra rule or stale SHA stops the run. Verify **publish-only** first on
+   the approved revision and match both immutable tags and digests to the run.
+   Confirm the migration and candidate steps were skipped.
+4. On mismatch, hold manual dispatch. Restore the saved environment rules
+   and matching gate through a reviewed revert before using the old path.
+   Do not rerun earlier workflows or change the migration job.
+
 ## First release sequence
 
 1. Apply the isolated `infra/staging-app-network` prerequisite separately.
@@ -131,7 +153,7 @@ smoke identities.
    workflow. Only `stage-app-publish` may be impersonated by this pool; grant
    it Artifact Registry Writer on `staging-app-images` only. No project roles,
    Cloud Run access, secret access, or credentials from the deploy environment
-   are needed. Keep the existing `staging-app` reviewers and federation unchanged.
+   are needed. Keep the `staging-app` identity and federation separate.
 3. In a separately approved OpenTofu plan, use both approved digests (see below) and
    credential references to create the app and migration and smoke Jobs.
    Do not route the protected hostname yet. The release workflow owns only
