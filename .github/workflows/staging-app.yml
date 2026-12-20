@@ -19,6 +19,7 @@ concurrency:
   group: principle-staging-app-candidate
   cancel-in-progress: false
 env:
+  OPERATION: ${{ inputs.operation }}
   PROJECT: principle-staging-202611
   REGION: us-central1
   MIGRATION_DIGEST: ${{ vars.STAGING_MIGRATION_DIGEST }}
@@ -52,7 +53,6 @@ jobs:
       actions: read
       id-token: write
     env:
-      OPERATION: ${{ inputs.operation }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       PROVIDER: ${{ vars.STAGING_APP_WIF_PROVIDER }}
       SERVICE_ACCOUNT: stage-app-release@principle-staging-202611.iam.gserviceaccount.com
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Recheck current main and approval configuration after waiting
+      - name: Recheck current main, operation and staging environment
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

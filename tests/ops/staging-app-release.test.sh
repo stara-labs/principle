@@ -27,9 +27,11 @@ case "$2" in
   */git/ref/heads/main) printf '%s\n' "${FIXTURE_HEAD:-$GITHUB_SHA}";;
   */deployment-branch-policies) printf '%s\n' "$FIXTURE_RULES";;
   */environments/staging-app)
-    jq -nc --argjson review "${FIXTURE_REVIEW:-true}" --argjson bypass "${FIXTURE_BYPASS:-false}" '
+    [[ "${FIXTURE_MANUAL_READ:-ok}" == ok ]] || exit 1
+    default_rules='[{"type":"branch_policy"}]'
+    jq -nc --argjson rules "${FIXTURE_MANUAL_RULES:-$default_rules}" --argjson bypass "${FIXTURE_BYPASS:-false}" '
       {can_admins_bypass:$bypass,deployment_branch_policy:{custom_branch_policies:true,protected_branches:false},
-       protection_rules:[{type:"required_reviewers",prevent_self_review:$review,reviewers:[{type:"User"}]}]}';;
+       protection_rules:$rules}';;
   */environments/staging-app-auto)
     default_rules='[{"type":"branch_policy"}]'
     jq -nc --argjson rules "${FIXTURE_AUTO_RULES:-$default_rules}" '
@@ -58,14 +60,32 @@ grep -Fq 'github-staging-main/providers/principle-main' <<<"$candidate"
 grep -Fq 'stage-main-release@principle-staging-202611.iam.gserviceaccount.com' <<<"$candidate"
 expect_rejection 'customer gate must exclude candidate identities' grep -Eq 'STAGING_APP_WIF_PROVIDER|github-staging-app/providers|stage-app-(release|publish)@' <<<"$candidate"
 grep -Fq 'vars.STAGING_APP_WIF_PROVIDER' .github/workflows/staging-app.yml
+echo 'Manual preflight and candidate receive the same operation input'
+sed -n '/^env:$/,/^jobs:$/p' .github/workflows/staging-app.yml | grep -Fxq '  OPERATION: ${{ inputs.operation }}'
 
+export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-app.yml@refs/heads/main
+export OPERATION=publish-only
+echo 'Manual staging accepts publish-only with main branch protection alone'
 bash scripts/ci/staging-app-gate.sh
+echo 'Manual staging accepts explicit candidate verification with the same protection'
+OPERATION=verify-candidate bash scripts/ci/staging-app-gate.sh
+OPERATION='' expect_rejection 'missing manual operation' bash scripts/ci/staging-app-gate.sh
+OPERATION=deploy expect_rejection 'unknown manual operation' bash scripts/ci/staging-app-gate.sh
+GITHUB_WORKFLOW_REF=untrusted expect_rejection 'wrong manual workflow' bash scripts/ci/staging-app-gate.sh
+expect_rejection 'production environment is outside staging' bash scripts/ci/staging-app-gate.sh production
 GITHUB_REF=refs/heads/not-main expect_rejection 'non-main ref' bash scripts/ci/staging-app-gate.sh
 FIXTURE_HEAD=wrong expect_rejection 'stale head' bash scripts/ci/staging-app-gate.sh
-FIXTURE_REVIEW=false expect_rejection 'absent approval' bash scripts/ci/staging-app-gate.sh
+FIXTURE_MANUAL_READ=fail expect_rejection 'manual environment unavailable' bash scripts/ci/staging-app-gate.sh
+FIXTURE_MANUAL_RULES='[]' expect_rejection 'missing manual branch protection' bash scripts/ci/staging-app-gate.sh
+FIXTURE_MANUAL_RULES='[{"type":"required_reviewers"},{"type":"branch_policy"}]' expect_rejection 'manual policy transition incomplete' bash scripts/ci/staging-app-gate.sh
 FIXTURE_BYPASS=true expect_rejection 'bypass enabled' bash scripts/ci/staging-app-gate.sh
 FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' expect_rejection 'wildcard policy' bash scripts/ci/staging-app-gate.sh
+FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"main","type":"tag"}]}' expect_rejection 'manual policy names a tag' bash scripts/ci/staging-app-gate.sh
+FIXTURE_RULES='{"total_count":2,"branch_policies":[{"name":"main","type":"branch"},{"name":"other","type":"branch"}]}' expect_rejection 'extra permitted ref' bash scripts/ci/staging-app-gate.sh
 
+expect_rejection 'manual app workflow cannot select the publisher' bash scripts/ci/staging-app-gate.sh staging-image-publish
+export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main
+expect_rejection 'publisher cannot select the manual app environment' bash scripts/ci/staging-app-gate.sh
 bash scripts/ci/staging-app-gate.sh staging-image-publish
 expect_rejection 'unknown gate' bash scripts/ci/staging-app-gate.sh unknown
 FIXTURE_PUBLISH_RULES='[{"type":"required_reviewers"}]' expect_rejection 'publish lacks branch policy' bash scripts/ci/staging-app-gate.sh staging-image-publish
@@ -73,7 +93,6 @@ FIXTURE_PUBLISH_RULES='[]' expect_rejection 'publish lacks protection' bash scri
 FIXTURE_RULES='{"total_count":1,"branch_policies":[{"name":"*","type":"branch"}]}' expect_rejection 'publish wildcard policy' bash scripts/ci/staging-app-gate.sh staging-image-publish
 FIXTURE_HEAD=wrong expect_rejection 'publish stale head' bash scripts/ci/staging-app-gate.sh staging-image-publish
 
-export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-image-publish.yml@refs/heads/main
 GITHUB_EVENT_NAME=push bash scripts/ci/staging-app-gate.sh staging-app-auto
 GITHUB_EVENT_NAME=push expect_rejection 'push on manual gate' bash scripts/ci/staging-app-gate.sh
 expect_rejection 'manual trigger on automatic gate' bash scripts/ci/staging-app-gate.sh staging-app-auto
