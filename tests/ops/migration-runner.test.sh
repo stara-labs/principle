@@ -220,10 +220,10 @@ SQL
   reject
   job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 6 ]]
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 7 ]]
   reject
   upgraded=$(ledger)
-  echo 'Checking follow-on customer release at 006'
+  echo 'Checking follow-on customer release at 007'
   release_job
   [[ $(ledger) == "$upgraded" ]]
   if [[ -n "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-}}" ]]; then

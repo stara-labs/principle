@@ -12,7 +12,7 @@ COPY deploy/database/migrations/001-synthetic-records.sql deploy/database/migrat
 RUN chmod -R a+rX deploy/database apps/api
 
 FROM database-files AS database-tools
-COPY deploy/database/migrations/004-initial-delivery.sql deploy/database/migrations/005-initial-confirmation.sql deploy/database/migrations/006-organization-entry.sql deploy/database/migrations/
+COPY deploy/database/migrations/004-initial-delivery.sql deploy/database/migrations/005-initial-confirmation.sql deploy/database/migrations/006-organization-entry.sql deploy/database/migrations/007-return.sql deploy/database/migrations/
 COPY deploy/database/migrations/003-staff-invitations/activation-audit.sql \
     deploy/database/migrations/003-staff-invitations/activation.sql \
     deploy/database/migrations/003-staff-invitations/audit.sql \
@@ -26,7 +26,7 @@ COPY deploy/database/migrations/003-staff-invitations/activation-audit.sql \
     deploy/database/migrations/003-staff-invitations/
 # Set directory traversal separately. Some builders propagate COPY --chmod
 # to the destination directory as well as to the input files.
-RUN chmod 0444 deploy/database/migrations/004-initial-delivery.sql deploy/database/migrations/005-initial-confirmation.sql deploy/database/migrations/006-organization-entry.sql && chmod 0755 deploy/database/migrations/003-staff-invitations && \
+RUN chmod 0444 deploy/database/migrations/004-initial-delivery.sql deploy/database/migrations/005-initial-confirmation.sql deploy/database/migrations/006-organization-entry.sql deploy/database/migrations/007-return.sql && chmod 0755 deploy/database/migrations/003-staff-invitations && \
     chmod 0444 deploy/database/migrations/003-staff-invitations/*.sql
 ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev --workspace deploy/database

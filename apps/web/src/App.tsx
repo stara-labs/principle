@@ -1,5 +1,5 @@
 import { Organization } from './Organization';
-import { InitialActivation } from './InitialActivation';
+import { InitialActivation, SignIn } from './InitialActivation';
 import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
 import ShellPreview from './ShellPreview';
@@ -37,6 +37,7 @@ export default function App() {
     return () => { document.title = previousTitle; };
   }, [path]);
   if (path === '/organization') return <Organization />;
+  if (path === '/sign-in') return <SignIn />;
   if (path === '/activate') return <InitialActivation />;
   if (path === '/admin/invitations') return <Invitations />;
   if (path === '/preview/cpa') {

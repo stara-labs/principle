@@ -107,7 +107,7 @@ sign-in the server checks exact email, current standing, tenant and TOTP before
 returning the firm name. The explicit accept action rechecks identity and
 calls the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
 is restricted to the trusted verifier in the exercise. The same opt-in
-onboarding command now installs through 006. The ordinary job stays at 002.
+onboarding command now installs through 007. The ordinary job stays at 002.
 
 Only a confirmed commit sets the Secure, HttpOnly, host-only, SameSite=Strict
 cookie. Neither response body nor persistent browser storage holds the handle.
@@ -123,7 +123,34 @@ for the actual HTTP, PostgreSQL and keyboard journey. The sink is synthetic.
 The disposable exercise leaves provider MFA enrollment, current-account
 propagation, secure host behavior and the candidate checks below open.
 
-The host must supply fresh sign-in and dispose of ended sessions before launch.
+## Interrupted setup and return · PRI-38
+
+The composed host serves `/sign-in`. Provide the tenant code through the
+established onboarding contact. It selects the managed challenge only. A
+fresh password and TOTP proof must still match the current provider record
+and locked active administrator in that exact firm. The restricted verifier
+alone needs execute on [sign_in](../../deploy/database/migrations/007-return.sql).
+No login is granted by the migration. Keep the host disabled pending approval.
+
+One browser exercise interrupts the protected writer before commit and
+drops the HTTP reply. Expect a neutral setup message, no membership,
+session or success receipt, an unused offer and `activation.unconfirmed`.
+A fresh sign-in fails safely and directs the user to verified help. Confirm
+current state before supporting a retry or replacement. Never ask for codes.
+
+Repeat after commit with the reply and cookie withheld. Expect the same
+message, one activation request, membership and protected activation receipt,
+and `activation.committed`. Sign in again explicitly. The browser first
+retires any presented session. Require an authentication later than all
+prior starts and revocations, including same-second ambiguity. Successful
+return rotates this membership’s other sessions, records a separate protected
+sign-in in the same transaction and opens the correct organization. Test
+the old handle, idle warning, keyboard Continue, fixed cap and logout.
+Receipt failure rolls rotation back. Repeat both cases on the approved
+candidate without disabling its audit writer. Use a controlled test boundary
+and restricted evidence. Operational callbacks alone cannot prove commit.
+
+
 Migration 005 locks the handoff on consumption so late failure cannot pass
 the earlier label check and commit access.
 
@@ -149,14 +176,14 @@ the disposable owner. The test also interrupts receipt storage and checks
 that restoring a revoked membership cannot renew its session.
 
 * PRI-38 covers fresh sign-in, accessible support and verified recovery.
-  The host still needs an approved sign-in destination. Explicit sign-out
+  Explicit sign-out
   can retire the presented cookie even after a failed initial entry read. Help uses the established onboarding
   contact. There is no self-service override.
 * PRI-51 supplies the countdown, read-only time checks and idle-only Continue.
   A failed read removes protected content. A lost continuation result triggers
   a fresh read. Explicit sign-out revokes the presented session and clears
   its cookie on confirmation. An uncertain reply leaves a sign-out retry.
-* PRI-52 protects successful provisioning, activation and entry. Denial and
+* PRI-52 protects successful provisioning, activation, return and entry. Denial and
   logout signals here are bounded callbacks. Durable monitoring, failure
   attribution and retention operations still require qualification.
 * Under PRI-32 and PRI-44, internal reviewers run an uncoached walkthrough
@@ -172,4 +199,4 @@ that restoring a revoked membership cannot renew its session.
 Only the loopback test supplies a dedicated entry login and the optional
 handlers. The serving image includes inactive customer browser assets, excludes the
 entry handler and carries only migrations 001–002. The dedicated database
-tools image includes 003–006. No serving routes or live grants are enabled.
+tools image includes 003–007. No serving routes or live grants are enabled.

@@ -77,9 +77,9 @@ function createApiServer(
 ) {
   const server = createServer(async (request, response) => {
     const get = request.method === 'GET';
-    if (activation && (request.url === '/api/initial/provider' || request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
+    if (activation && (request.url === '/api/initial/sign-in' || request.url === '/api/initial/provider' || request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
     if (organization && staff && request.url?.startsWith('/api/organization/')) return organization(request, response);
-    if (get && webRoot && ((activation && request.url === '/activate') ||
+    if (get && webRoot && ((activation && (request.url === '/activate' || request.url === '/sign-in')) ||
         (organization && staff && request.url === '/organization'))) {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Referrer-Policy', 'no-referrer');

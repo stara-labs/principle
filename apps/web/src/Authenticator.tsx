@@ -22,7 +22,7 @@ function required(value: unknown) {
   return value;
 }
 
-function Authenticator({ tenant, complete }: { tenant: string; complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void }) {
+function Authenticator({ tenant, complete, returning }: { returning?: boolean; tenant: string; complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void }) {
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
@@ -63,7 +63,7 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
           setStep({ pending: required(result.mfaPendingCredential), enrollment: required(factors[0].mfaEnrollmentId) });
         } else {
           // A password-only token may start enrollment. Never send it to Principle.
-          if (retry) return complete(null, 'access');
+          if (retry || returning) return complete(null, 'access');
           enrolling = true;
           const token = required(result.idToken);
           const { totpSessionInfo } = await google(api.current, 'v2/accounts/mfaEnrollment:start',
@@ -97,6 +97,7 @@ function Authenticator({ tenant, complete }: { tenant: string; complete(token: s
     {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
       'Use the verified account from your invitation. If you need help, contact your Principle onboarding contact.'}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
+    {returning && <p>Signing in again will end your previous sessions for this firm.</p>}
     <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">
       {step ? <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label> :
         <><label>Work email<input type="email" name="email" autoComplete="username" required /></label>
