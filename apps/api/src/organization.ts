@@ -27,7 +27,8 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
     if (request.method !== 'POST' || request.headers.origin !== origin ||
         request.headers.host !== site.host || request.headers['content-type'] !== 'application/json') return deny();
     if (!digest) {
-      if (request.url === '/api/organization/logout' && !request.headers.cookie) return reply(204);
+      if (request.url === '/api/organization/logout' &&
+          !request.headers.cookie?.split(';').some(pair => pair.split('=', 1)[0].trim() === '__Host-principle')) return reply(204);
       return deny();
     }
     try {

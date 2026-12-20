@@ -93,11 +93,11 @@ function Authenticator({ tenant, complete, returning }: { returning?: boolean; t
   }
 
   return <main className={styles.entry}>
-    <h1 aria-describedby={!step ? 'signin-instruction' : undefined} tabIndex={-1} ref={heading}>{setup ? 'Set up your authenticator' : step ? 'Enter your authenticator code' : 'Sign in with your work email'}</h1>
+    <h1 aria-describedby={!step ? (returning ? 'signin-instruction rotation' : 'signin-instruction') : undefined} tabIndex={-1} ref={heading}>{setup ? 'Set up your authenticator' : step ? 'Enter your authenticator code' : 'Sign in with your work email'}</h1>
     {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
       'Use the verified account from your invitation. If you need help, contact your Principle onboarding contact.'}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
-    {returning && <p>Signing in again will end your previous sessions for this firm.</p>}
+    {returning && <p id="rotation">Signing in again will end your previous sessions for this firm.</p>}
     <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">
       {step ? <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label> :
         <><label>Work email<input type="email" name="email" autoComplete="username" required /></label>

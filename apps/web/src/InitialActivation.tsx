@@ -26,12 +26,12 @@ function SignIn({ hint }: { hint?: string }) {
   if (status) return <EntryFailure reason={status} startSignIn={restart} />;
   if (!tenant) return <main className={styles.entry}>
     <h1 tabIndex={-1} ref={heading}>Return to your firm</h1>
-    <p>Use the firm code supplied by your onboarding contact. Never enter a sign-in code or invitation link here.</p>
+    <p id="firm-instruction">Use the firm code supplied by your onboarding contact. Never enter a sign-in code or invitation link here.</p>
     <form method="post" onSubmit={event => {
       event.preventDefault();
       setTenant(String(new FormData(event.currentTarget).get('firm')));
     }}>
-      <label>Firm code<input required name="firm" autoComplete="off" pattern="[A-Za-z0-9\-]{1,128}" /></label>
+      <label>Firm code<input aria-describedby="firm-instruction" required name="firm" autoComplete="off" pattern="[A-Za-z0-9\-]{1,128}" /></label>
       <button>Continue</button>
     </form>
     <Help />
@@ -146,8 +146,8 @@ function InitialActivation() {
     </main>;
   }
   if (state === 'uncertain' || state === 'retire') {
-    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1}>We couldn’t confirm setup</h1>
-      <p>Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p>
+    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1} aria-describedby="recovery">We couldn’t confirm setup</h1>
+      <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p>
       {state === 'retire' && <p role="status">Sign-out unconfirmed. Try again or contact support.</p>}
       <button onClick={recover}>Sign in again</button>
       <Help />
