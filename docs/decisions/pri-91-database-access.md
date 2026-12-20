@@ -6,7 +6,8 @@
 table access, PostgreSQL functions for protected operations and dedicated SQL
 for privilege checks. Existing functions already own most of the work. Rebuilding
 their internals in an ORM would duplicate authorization and transaction logic.
-This decision adds no dependency, migration, route or permission.
+The first implementation adds Kysely to the API. It changes no migration,
+route or permission.
 
 ## Audit of main
 
@@ -81,6 +82,15 @@ git ls-tree -r --name-only "$ref" | grep '\.sql$'
 git grep -nE 'psql|pgm\.sql' "$ref" -- scripts deploy tests/ops
 ```
 
+## After the ordinary reads change
+
+The [record repository](../../apps/api/src/database/records.repository.ts)
+compiles two reads. The existing adapter still has one execution site for
+both. The application and deployment counts remain 27 each. Test calls
+increase to 361 in 21 files for schema checks and HTTP failure cases.
+Each ordinary read still makes four calls on one client, including transaction
+setup, the statement timeout, one data query and commit.
+
 ## Refactor order and proof
 
 1. **Prove the small read path first.** Pin a Node 24 compatible Kysely release
@@ -120,8 +130,9 @@ the affected entry points with restricted disposable PostgreSQL logins.
 Compare [per-suite coverage](../engineering/testing.md#coverage-reports),
 query counts and round trips before and after the change.
 Check the customer, operator and tools images for unintended dependencies or
-SQL. The operator currently installs the API workspace dependencies. Review
-that footprint before adding Kysely. Keep the [image checks](../../tests/ops/app-boundary.mjs)
+SQL. At baseline the operator installed the API workspace dependencies.
+The first read change isolates its [runtime dependencies](../../apps/operator/package.json)
+so only the API runtime installs Kysely. Keep the [image checks](../../tests/ops/app-boundary.mjs)
 and disabled registrations intact. Require independent review and CI on the
 integrated head. Revert application code to the prior compatible build if a
 contract changes. Any necessary schema change follows the separate

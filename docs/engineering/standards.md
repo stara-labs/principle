@@ -59,9 +59,12 @@ for schema changes. Deployment checks, seeds and independent test assertions
 can use direct SQL in their own locations. Exercise the real entry point with
 disposable PostgreSQL and the intended login. Verify denials as well as success.
 
-Review this standard manually. [PRI-91](../decisions/pri-91-database-access.md)
-tracks the first Kysely installation, schema checks and existing call sites.
-The adoption plan leaves unrelated modules alone.
+Use the [record repository](../../apps/api/src/database/records.repository.ts)
+as a small read example. Kysely compiles parameterized statements once. The
+[adapter](../../apps/api/src/db.ts) executes them on its existing client.
+Update the [schema check](../../tests/integration/api/record-schema.ts)
+when changing its typed tables. Review the standard manually and reconcile
+the remaining [PRI-91 inventory](../decisions/pri-91-database-access.md).
 
 ## Design and frontend
 
