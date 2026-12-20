@@ -9,6 +9,9 @@
 !apps/api/src/db.ts
 !apps/api/src/database/
 !apps/api/src/database/records.repository.ts
+!apps/api/src/database/identifier.ts
+!apps/api/src/database/session.repository.ts
+!apps/api/src/database/staff-invitations.repository.ts
 !deploy/
 !deploy/database/
 !deploy/database/package.json
@@ -63,7 +66,6 @@
 apps/api/src/identity.ts
 apps/api/src/database/activation.repository.ts
 apps/api/src/database/organization.repository.ts
-apps/api/src/database/identifier.ts
 apps/api/src/managed-identity.ts
 apps/api/src/onboarding.ts
 apps/api/src/initial-activation.ts

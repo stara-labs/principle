@@ -45,7 +45,7 @@ function imageFiles(tag) {
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
   for (const module of ['identity', 'organization', 'initial-activation', 'database/activation.repository',
-    'database/organization.repository', 'database/identifier', 'managed-identity', 'onboarding']) {
+    'database/organization.repository', 'managed-identity', 'onboarding']) {
     assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from shared images');
   }
   return paths;
@@ -58,9 +58,14 @@ function migrations(paths) {
   return paths.filter(path => path.endsWith('.sql')).map(path => path.replace(/^deploy\/database\/migrations\//, '')).sort();
 }
 assert.deepEqual(migrations(files), base);
-for (const module of ['invitations', 'request-guard', 'staff-issue']) {
-  assert.ok(files.includes('apps/api/src/' + module + '.ts'));
+for (const module of ['invitations', 'request-guard', 'staff-issue', 'database/identifier',
+  'database/session.repository', 'database/staff-invitations.repository']) {
+  assert.ok(files.includes('apps/api/src/' + module + '.ts'), module + ' packaged for the customer API');
 }
+const imports = spawnSync('docker', [...args, '--input-type=module', '-e',
+  "await Promise.all([import('./src/invitations.ts'), import('./src/request-guard.ts'), import('./src/staff-issue.ts')]);"],
+{ encoding: 'utf8', timeout: 30000 });
+assert.equal(imports.status, 0, 'customer image resolves session and invitation dependencies offline');
 if (process.argv[3]) {
   const tools = imageFiles(process.argv[3]);
   const parts = ['activation-audit', 'activation', 'audit', 'firm-access', 'identity',
