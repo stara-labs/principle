@@ -2,6 +2,7 @@
 !package.json
 !package-lock.json
 !apps/api/package.json
+!apps/operator/package.json
 !apps/web/package.json
 !deploy/database/package.json
 !apps/web/src/Theme.module.css
