@@ -73,20 +73,41 @@ configured by this change.
 
 ## Verified administrator · PRI-45, PRI-57 and PRI-58
 
-The [disposable host](../../tests/integration/api/initial-activation.ts)
-composes the [HTTP handler](../../apps/api/src/initial-activation.ts) with
-the existing verifier and a dedicated activation pool. Only this test
-host provides the managed sign-in callback, in-memory signing certificate,
-tenant mapping and current-account reader. No production identity SDK or
-real account is configured. The serving CLI omits these routes and
-the Docker image excludes the verifier and handler. The browser bundle
-contains the inactive screen.
+The [candidate server](../../apps/api/src/onboarding.ts) binds the
+[HTTP handler](../../apps/api/src/initial-activation.ts) to a restricted
+activation pool, an independent entry pool, staff invitation dependencies
+and [Google Identity Platform](../../apps/api/src/managed-identity.ts).
+The host supplies the fixed project, a restricted public browser API key and
+a short-lived OAuth token source limited to scoped account lookup. Neither
+a service credential nor a user token belongs in the URL. Customer startup
+does not install these routes. The default Docker image omits this server.
 
-The trusted sender builds `/activate#<firm>/<invitation>` from the committed
-offer. The fragment is removed on entry. It is a locator only. After managed
+The upstream identity owner must pre-provision the intended account, verify
+mailbox ownership and support password setup. Disable public signup and use
+a separate tenant with mandatory TOTP per firm. Confirm tenant identifiers
+are opaque. The tenant hint is for routing only. The server independently
+resolves the expected tenant, issuer and exact email from the committed offer.
+No tenant, email or provider claim from the browser selects the database
+principal. Stop on missing or ambiguous current account fields. Keep the
+browser key restricted to the intended origin and Identity Toolkit.
+
+The browser talks directly to Google's [password](https://cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/signInWithPassword)
+and [MFA](https://cloud.google.com/identity-platform/docs/reference/rest/v2/accounts.mfaSignIn/finalize)
+interfaces. A password-only result may begin setup. After enrollment the
+recipient signs in again and completes a separate challenge. Principle
+receives only the final ID token. Never capture the setup key or a filled
+form. The [disposable test](../../tests/integration/api/initial-activation.ts)
+intercepts Google requests and uses an ephemeral signing certificate.
+Mailbox ownership, key restrictions and effective provider behavior remain
+unqualified.
+
+The trusted sender builds `/activate#<firm>/<invitation>/<tenant>` from the committed
+offer and its provisioned tenant. The fragment is removed on entry. It is a locator only. After managed
 sign-in the server checks exact email, current standing, tenant and TOTP before
 returning the firm name. The explicit accept action rechecks identity and
-calls the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
+uses the [activation repository](../../apps/api/src/database/activation.repository.ts)
+to read the exact invitation before and after the account lookup. A separate
+autocommit call runs the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
 is restricted to the trusted verifier in the exercise. The same opt-in
 onboarding command now installs through 006. The ordinary job stays at 002.
 

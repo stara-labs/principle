@@ -3,6 +3,8 @@ import { Invitations } from './Invitations';
 import { SessionCountdown } from './SessionCountdown';
 import styles from './Organization.module.css';
 
+declare global { interface Window { principleIdentity?: { startSignIn?(): void } } }
+
 type Scope = { name: string; role: 'administrator'; member: string; firm: string };
 type Status = 'checking' | 'open' | 'unavailable' | 'ending' | 'uncertain' | 'ended';
 

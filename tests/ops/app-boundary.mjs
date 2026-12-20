@@ -44,7 +44,7 @@ function imageFiles(tag) {
   assert.equal(queryBuilder, tag === image, 'only the customer API image needs Kysely');
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') || path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
-  for (const module of ['identity', 'organization', 'initial-activation']) {
+  for (const module of ['identity', 'organization', 'initial-activation', 'database/activation.repository', 'managed-identity', 'onboarding']) {
     assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from shared images');
   }
   return paths;

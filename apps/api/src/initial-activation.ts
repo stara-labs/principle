@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
+import { activationAccess } from './database/activation.repository.ts';
 import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from './identity.ts';
 
 type ActivationHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -22,7 +23,7 @@ async function proof(request: IncomingMessage) {
 
 // Only composed by an authenticated identity host. No route in the serving CLI.
 // The protected activation transaction owns the durable success receipt.
-function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal): ActivationHandler {
+function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal, browserKey?: string): ActivationHandler {
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && !(site.protocol === 'http:' && site.hostname === '127.0.0.1'))) {
     throw new Error('Invalid activation origin');
@@ -30,6 +31,11 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
   return async (request, response) => {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('Referrer-Policy', 'no-referrer');
+    if (request.url === '/api/initial/provider') {
+      if (request.method !== 'GET' || request.headers.host !== site.host || !browserKey) return void response.writeHead(404).end();
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ key: browserKey }));
+      return;
+    }
     let session = null;
     let label: string | undefined;
     try {
@@ -40,11 +46,10 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
         if (input) {
           const verified = await verifyFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
           if (verified) {
-            const result = await verifier.query('SELECT firm_access.initial_label($1,$2) AS label',
-              [verified.organizationId, verified.invitationId]);
+            const name = await activationAccess(verifier).label(verified.organizationId, verified.invitationId);
             if (request.url === '/api/initial/verification') {
-              label = result.rows[0]?.label;
-            } else if (request.url === '/api/initial/activation' && result.rows[0]?.label) {
+              label = name;
+            } else if (request.url === '/api/initial/activation' && name) {
               // Recheck account standing after label resolution, then take the database locks.
               session = await activateFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
             }
