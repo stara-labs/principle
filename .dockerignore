@@ -62,6 +62,8 @@
 
 apps/api/src/identity.ts
 apps/api/src/database/activation.repository.ts
+apps/api/src/database/organization.repository.ts
+apps/api/src/database/identifier.ts
 apps/api/src/managed-identity.ts
 apps/api/src/onboarding.ts
 apps/api/src/initial-activation.ts

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { importX509, jwtVerify } from 'jose';
 import type pg from 'pg';
-import { activationAccess } from './database/activation.repository.ts';
+import { activationAccess, signIn } from './database/activation.repository.ts';
 
 const certificates = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -74,9 +74,10 @@ async function returnSession(db: pg.Pool, project: string, token: string, readAc
   if (!await standing(readAccount, project, firebase.tenant, sub, email, auth_time)) return null;
   const handle = randomBytes(32).toString('base64url');
   const digest = createHash('sha256').update(handle).digest();
-  const result = await db.query('SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
-    [issuer, firebase.tenant, sub, email, auth_time, exp, digest]);
-  return result.rows[0]?.member ? { sessionToken: handle } : null;
+  const confirmed = await signIn(db, {
+    issuer, tenant: firebase.tenant, subject: sub, email, authenticatedAt: auth_time, exp,
+  }, digest);
+  return confirmed ? { sessionToken: handle } : null;
 }
 
 // Internal observation only. Never accept this result from a client or use it as a session.

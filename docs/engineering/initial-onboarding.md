@@ -134,6 +134,12 @@ and locked active administrator in that exact firm. The restricted verifier
 alone needs execute on [sign_in](../../deploy/database/migrations/007-return.sql).
 No login is granted by the migration. Keep the host disabled pending approval.
 
+The [verifier repository](../../apps/api/src/database/activation.repository.ts)
+requires exactly one confirmed membership before returning a new handle.
+The [home repository](../../apps/api/src/database/organization.repository.ts)
+checks the firm, member, label and Administrator role for entry. Only a
+single positive database confirmation ends a session through logout.
+
 One browser exercise interrupts the protected writer before commit and
 drops the HTTP reply. Expect a neutral setup message, no membership,
 session or success receipt, an unused offer and `activation.unconfirmed`.

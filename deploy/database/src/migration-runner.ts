@@ -33,10 +33,12 @@ async function staffSql(folder: string) {
   requireState(entries.length === names.size && entries.every(file => file.isFile() && names.has(file.name)));
   let source = await readFile(join(folder, 'install.sql'), 'utf8');
   const includes = [...source.matchAll(/^-- include ([a-z-]+)$/gm)];
-  requireState(includes.length === fragments.length);
-  for (const [index, [directive, part]] of includes.entries()) {
-    requireState(part === fragments[index]);
-    const sql = await readFile(join(folder, part + '.sql'), 'utf8');
+  requireState(includes.length === fragments.length &&
+    includes.every(([, part], index) => part === fragments[index]));
+  // Read only the fixed set in parallel. Assembly and checksum verification stay ordered.
+  const parts = await Promise.all(fragments.map(part => readFile(join(folder, part + '.sql'), 'utf8')));
+  for (const [index, [directive]] of includes.entries()) {
+    const sql = parts[index];
     // The direct SQL exercises use the outer transaction. Only its body
     // belongs in the runner's transaction. Reject extra statements outside it.
     const body = sql.match(/^-- [^\n]*\nBEGIN;\n([\s\S]*\n)COMMIT;\n$/);

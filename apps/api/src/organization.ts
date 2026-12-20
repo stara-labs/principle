@@ -1,4 +1,6 @@
 import type { Pool } from 'pg';
+import { identifier } from './database/identifier.ts';
+import { organizationAccess } from './database/organization.repository.ts';
 import type { ActivationHandler } from './initial-activation.ts';
 import { credential } from './invitations.ts';
 import { continueSession, sessionDigest, sessionTime } from './request-guard.ts';
@@ -7,6 +9,7 @@ type Signal = (event: 'entry.denied' | 'entry.unavailable' | 'session.ended') =>
 
 // Only the disposable composition supplies this restricted database principal.
 function organization(origin: string, pool: Pool, signal: Signal): ActivationHandler {
+  const access = organizationAccess(pool);
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && origin !== 'http://127.0.0.1:' + site.port)) {
     throw new Error('Invalid organization origin');
@@ -33,15 +36,14 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
     }
     try {
       if (request.url === '/api/organization/entry') {
-        const { rows: [row] } = await pool.query('SELECT * FROM firm_access.organization_entry($1)', [digest]);
-        if (!row?.label || row.actor_role !== 'administrator') return deny();
-        return reply(200, { name: row.label, role: row.actor_role, member: row.member, firm: row.firm });
+        const entry = await access.enter(digest);
+        if (!entry) return deny();
+        return reply(200, entry);
       }
       const member = request.headers['x-principle-member'];
-      if (member !== undefined && (typeof member !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(member))) return deny();
+      if (member !== undefined && !identifier(member)) return deny();
       if (request.url === '/api/organization/logout') {
-        const result = await pool.query('SELECT firm_access.end_session($1,$2) AS ended', [digest, member]);
-        if (!result.rows[0]?.ended) return deny();
+        if (!await access.logout(digest, member)) return deny();
         report('session.ended');
         response.setHeader('Set-Cookie', '__Host-principle=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict');
         return reply(204);
