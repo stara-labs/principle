@@ -24,7 +24,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Lint and type check
         run: npm run check
-      - name: Verify coverage reporting
+      - name: Verify coverage reporting and onboarding packet checks
         run: node --test tests/ops/coverage.test.mjs tests/ops/onboarding-evidence.test.mjs
       - name: Build web workspace
         run: npm run build --workspace apps/web

@@ -14,9 +14,12 @@ INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" \
 ```
 
 The rehearsal builds the web clients and checks the PostgreSQL suite including
-operator reissue, tenant isolation, keyboard interaction, interruptions and
-session retirement. CI supplies the packaged operator web root. Use the local
-build outside CI. The provider, inbox, data and identities are synthetic.
+operator and observer privileges, reissue, tenant isolation, sign-in field
+sizes, keyboard interaction, interruptions and session retirement. It requires
+named observations for a single submission, membership and receipt after a
+lost reply. Missing observations, skipped tests and pending tests fail the run.
+CI supplies the packaged operator web root. Use the local build outside CI.
+The provider, inbox, data and identities are synthetic.
 Keep the rehearsal result separate from candidate evidence.
 
 ## Approved candidate only

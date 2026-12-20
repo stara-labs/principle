@@ -17,10 +17,19 @@ if [[ -z ${OPERATOR_WEB_ROOT:-} ]]; then npm run build:operator; fi
 log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
 node --test --test-reporter=tap tests/integration/api/postgres.test.ts | tee "$log"
-for check in 'operator-panel / stable firm' 'organization / other firm hidden' \
+for check in 'operator startup rejects role membership' 'operator startup rejects elevated login' \
+    'observer startup requires sink access' 'operator-panel / stable firm' \
+    'activation / Work email field height' 'activation / Password field height' \
+    'activation / code field height' 'activation / compact submit height' \
+    'activation / enrollment grants no session' 'organization / other firm hidden' \
     'organization / logout clears cookies' 'activation interruption / before commit / no session' \
+    'activation interruption / before commit / offer unconsumed' \
+    'activation interruption / after commit / one submission' \
+    'activation interruption / after commit / membership count' \
+    'activation interruption / after commit / activation receipt count' \
     'activation interruption / after commit / previous handle denied' \
     'activation interruption / after commit / Continue preserves absolute cap' \
+    'manual firm code / fresh challenge' 'manual firm code / correct organization' \
     'return / failed rotation preserves prior handle'; do
   grep -Eq "^[[:space:]]*ok [0-9]+ - $check$" "$log" ||
     { echo "Missing required browser or database observation: $check" >&2; exit 1; }

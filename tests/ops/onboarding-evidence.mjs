@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -44,8 +44,12 @@ function complete(candidate, packet) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let valid = false;
   try {
-    const read = path => JSON.parse(readFileSync(path, 'utf8'));
-    valid = process.argv.length === 4 && complete(read(process.argv[2]), read(process.argv[3]));
+    if (process.argv.length === 4) {
+      const [expected, packet] = await Promise.all([
+        readFile(process.argv[2], 'utf8'), readFile(process.argv[3], 'utf8'),
+      ]);
+      valid = complete(JSON.parse(expected), JSON.parse(packet));
+    }
   } catch {
     // Never include evidence, paths or parser details in diagnostic output.
   }

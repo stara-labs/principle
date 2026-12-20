@@ -20,10 +20,37 @@ function fixture() {
   return { candidate, packet: { candidate: structuredClone(candidate), reviews } };
 }
 
+test('matching independent reviews satisfy the packet structure', () => {
+  const { candidate, packet } = fixture();
+  assert.equal(complete(candidate, packet), true);
+});
+
+for (const [field, value] of [
+  ['revision', 'e'.repeat(40)], ['builder', id()],
+  ...['customer', 'operator', 'tools'].map(key => [key, 'sha256:' + 'e'.repeat(64)]),
+]) {
+  test('reject a well-formed but mismatched ' + field, () => {
+    const { candidate, packet } = fixture();
+    packet.candidate[field] = value;
+    assert.equal(complete(candidate, packet), false);
+  });
+}
+
+test('reject a shared customer and tools digest even when both records agree', () => {
+  const { candidate, packet } = fixture();
+  candidate.tools = packet.candidate.tools = candidate.customer;
+  assert.equal(complete(candidate, packet), false);
+});
+
 for (const field of ['revision', 'target', 'customer', 'operator', 'tools', 'builder']) {
   test('reject a different candidate ' + field, () => {
     const { candidate, packet } = fixture();
     packet.candidate[field] = field === 'target' ? 'disposable' : 'stale';
+    assert.equal(complete(candidate, packet), false);
+  });
+  test('reject a malformed candidate ' + field, () => {
+    const { candidate, packet } = fixture();
+    candidate[field] = packet.candidate[field] = field === 'target' ? 'disposable' : 'stale';
     assert.equal(complete(candidate, packet), false);
   });
 }
@@ -52,19 +79,24 @@ for (const [name, change] of [
   });
 }
 
-function run(t, invalid) {
+function run(t, invalid = '') {
   const dir = mkdtempSync(join(tmpdir(), 'onboarding-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { candidate, packet } = fixture();
-  writeFileSync(join(dir, 'expected'), JSON.stringify(candidate));
-  writeFileSync(join(dir, 'actual'), invalid ? 'private input' : JSON.stringify(packet));
+  if (invalid !== 'missing') writeFileSync(join(dir, 'expected'), JSON.stringify(candidate));
+  writeFileSync(join(dir, 'actual'), invalid === 'json' ? 'private input' : JSON.stringify(packet));
   const executable = fileURLToPath(new URL('./onboarding-evidence.mjs', import.meta.url));
   return spawnSync(process.execPath, [executable, 'expected', 'actual'], { cwd: dir, encoding: 'utf8' });
 }
-test('CLI accepts a matching structural example', t => assert.equal(run(t, false).status, 0));
-test('CLI requires human verification', t => assert.match(run(t, false).stdout, /Human verification required/));
-test('CLI fails closed on unreadable JSON', t => assert.equal(run(t, true).status, 1));
+test('CLI accepts a matching structural example', t => assert.equal(run(t).status, 0));
+test('CLI requires human verification', t => assert.match(run(t).stdout, /Human verification required/));
+test('CLI fails closed on unreadable JSON', t => assert.equal(run(t, 'json').status, 1));
 test('CLI excludes parser details', t => {
-  const result = run(t, true);
+  const result = run(t, 'json');
+  assert.equal(result.stdout + result.stderr, 'Incomplete or mismatched qualification packet.\n');
+});
+test('CLI fails closed on missing expected record', t => assert.equal(run(t, 'missing').status, 1));
+test('CLI excludes filesystem details', t => {
+  const result = run(t, 'missing');
   assert.equal(result.stdout + result.stderr, 'Incomplete or mismatched qualification packet.\n');
 });
