@@ -163,7 +163,9 @@ echo 'Verified adoption, rollback, concurrency, rerun, runtime isolation, readin
 # install and verify the staff profile. Use a second disposable database.
 if [[ -n "${DATABASE_TOOLS_IMAGE:-}" ]]; then
   sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO legacy_test'
-  sql -d postgres -c 'CREATE DATABASE principle_staging'
+  sql -d postgres -c 'CREATE ROLE bootstrap_owner LOGIN CREATEROLE NOSUPERUSER'
+  sql -d postgres -c 'CREATE DATABASE principle_staging OWNER bootstrap_owner'
+  owner_sql() { sql -U bootstrap_owner "$@"; }
   sql <<'SQL'
 REVOKE ALL ON DATABASE principle_staging FROM PUBLIC;
 GRANT CONNECT ON DATABASE principle_staging TO principle_staging_migrator, principle_staging_runtime;
@@ -172,7 +174,6 @@ GRANT USAGE, CREATE ON SCHEMA public TO principle_staging_migrator;
 GRANT USAGE ON SCHEMA public TO principle_staging_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE principle_staging_migrator IN SCHEMA public GRANT SELECT ON TABLES TO principle_staging_runtime;
 SQL
-  sql < tests/integration/fixtures/access/onboarding-roles.sql
   release_job() {
     docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" "$DATABASE_TOOLS_IMAGE" \
       sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'
@@ -194,6 +195,9 @@ SQL
   release_job
   echo 'Switching images alone cannot upgrade the restored schema'
   [[ $(ledger) == "$baseline" ]]
+  echo 'Restore retained the non-superuser database owner'
+  [[ $(sql -c "SELECT datdba = 'bootstrap_owner'::regrole FROM pg_database WHERE datname=current_database()") == t ]]
+  owner_sql < tests/integration/fixtures/access/onboarding-roles.sql
   if message=$(job "$PRI20_APP_IMAGE" migrate-staff 2>&1); then echo 'shared image must reject staff migration' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   # Change only a temporary copy in an isolated container. An otherwise
@@ -207,9 +211,31 @@ SQL
     node /tmp/deploy/database/src/migrate.ts migrate-staff' 2>&1); then echo 'modified staff SQL must be rejected' >&2; exit 1; fi
   [[ "$message" == "Database migrate-staff failed." ]]
   [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 2 ]]
+  # The creator retains PostgreSQL's ADMIN-only grants. Check the same restored
+  # database through failure, recovery, upgrade and subsequent release commands.
+  reject_role_state() {
+    local reason=$1 action=$2 result
+    echo "Rejecting $reason"
+    if result=$(job "$DATABASE_TOOLS_IMAGE" "$action" 2>&1); then
+      echo "Unexpected $action success for $reason" >&2
+      exit 1
+    fi
+    [[ "$result" == "Database $action failed." ]]
+  }
+  sql -c 'CREATE ROLE other_owner LOGIN CREATEROLE'
+  sql -c 'GRANT principle_staff_sender TO other_owner WITH ADMIN TRUE, SET FALSE, INHERIT FALSE'
+  reject_role_state 'additional administrator on one staff login' migrate-onboarding
+  echo 'Rejected upgrade preserves the entire 002 ledger'
+  [[ $(ledger) == "$baseline" ]]
+  echo 'Rejected upgrade rolls back both onboarding schemas'
+  [[ $(sql -c "SELECT count(*) FROM pg_namespace WHERE nspname IN ('firm_access','protected_audit')") == 0 ]]
+  sql -c 'REVOKE principle_staff_sender FROM other_owner'
+  release_job
   job "$DATABASE_TOOLS_IMAGE" migrate-staff
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -c 'SELECT name FROM public.migration_history WHERE id = 3') == \
+  # Rollback preserves the ledger but can consume sequence values.
+  echo 'The third committed migration has the approved 003 digest'
+  [[ $(sql -c 'SELECT name FROM public.migration_history ORDER BY id OFFSET 2') == \
     003-staff-invitations-1995a7679cebe2b4ef130edb7c6f2e85d4993ed53ddfeed8547d57cd7f9b1ec8 ]]
   reject
   job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
@@ -217,6 +243,51 @@ SQL
   [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 7 ]]
   reject
   upgraded=$(ledger)
+  # Each case changes one condition on the same approved profile, then
+  # restores it before the next check. All role changes die with this cluster.
+  sql -c 'ALTER DATABASE principle_staging OWNER TO other_owner'
+  reject_role_state 'staff administrator is not the database owner' migrate
+  sql -c 'ALTER DATABASE principle_staging OWNER TO bootstrap_owner'
+  sql -c 'GRANT bootstrap_owner TO other_owner WITH INHERIT FALSE, SET TRUE'
+  reject_role_state 'delegated database owner' migrate
+  sql -c 'REVOKE bootstrap_owner FROM other_owner'
+  sql -c 'ALTER ROLE bootstrap_owner NOCREATEROLE'
+  reject_role_state 'owner cannot manage credentials' migrate
+  sql -c 'ALTER ROLE bootstrap_owner CREATEROLE'
+  sql -c 'GRANT principle_staff_sender TO bootstrap_owner WITH SET TRUE'
+  reject_role_state 'owner can switch into sender' migrate
+  sql -c 'GRANT principle_staff_sender TO bootstrap_owner WITH SET FALSE, INHERIT TRUE'
+  reject_role_state 'owner inherits sender privileges' migrate
+  sql -c 'GRANT principle_staff_sender TO bootstrap_owner WITH INHERIT FALSE, ADMIN FALSE'
+  reject_role_state 'missing ADMIN option' migrate
+  sql -c 'REVOKE principle_staff_sender FROM bootstrap_owner'
+  reject_role_state 'missing sender administrator' migrate
+  sql -c 'GRANT principle_staff_sender TO bootstrap_owner WITH ADMIN TRUE, SET FALSE, INHERIT FALSE'
+  sql -c 'GRANT other_owner TO principle_staff_issuer WITH INHERIT FALSE, SET FALSE'
+  reject_role_state 'outgoing issuer membership' migrate
+  sql -c 'REVOKE other_owner FROM principle_staff_issuer'
+  sql -d postgres -c 'ALTER DATABASE principle_staging RENAME TO other_database'
+  migrator=${migrator%/*}/other_database
+  reject_role_state 'staging exception in a different database' migrate
+  sql -d postgres -c 'ALTER DATABASE other_database RENAME TO principle_staging'
+  migrator=${migrator%/*}/principle_staging
+  job "$DATABASE_TOOLS_IMAGE" migrate
+  for staff in principle_staff_issuer principle_staff_observer principle_staff_sender; do
+    echo "Owner cannot switch into $staff"
+    [[ $(owner_sql -c "SELECT pg_has_role(current_user,'$staff','SET')") == f ]]
+    echo "Owner cannot inherit $staff privileges"
+    [[ $(owner_sql -c "SELECT pg_has_role(current_user,'$staff','USAGE')") == f ]]
+    echo "$staff has no staging connection grant"
+    [[ $(sql -c "SELECT has_database_privilege('$staff',current_database(),'CONNECT')") == f ]]
+    echo "Owner can issue NOLOGIN PASSWORD NULL for passwordless $staff"
+    owner_sql -c "ALTER ROLE $staff NOLOGIN PASSWORD NULL"
+    reject_role_state "disabled $staff" migrate
+    echo "Failed release leaves $staff disabled"
+    [[ $(sql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname='$staff'") == f ]]
+    owner_sql -c "ALTER ROLE $staff LOGIN"
+  done
+  echo 'Role checks and recovery preserve the upgraded ledger'
+  [[ $(ledger) == "$upgraded" ]]
   echo 'Checking follow-on customer release at 007'
   release_job
   [[ $(ledger) == "$upgraded" ]]
@@ -227,7 +298,35 @@ SQL
   fi
   verify_customer
   [[ $(ledger) == "$upgraded" ]]
-  sql < infra/staging-admin/bootstrap.sql
+  # Rehearse explicit operator setup and retire its temporary authority.
+  owner_sql <<'SQL'
+REVOKE principle_access_owner, principle_audit_owner FROM principle_staging_migrator;
+REVOKE CREATE ON DATABASE principle_staging FROM principle_audit_owner;
+GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+SET ROLE principle_access_owner;
+GRANT USAGE ON SCHEMA firm_access TO bootstrap_owner;
+RESET ROLE;
+SQL
+  owner_sql < infra/staging-admin/bootstrap.sql
+  owner_sql <<'SQL'
+SET ROLE principle_access_owner;
+REVOKE USAGE ON SCHEMA firm_access FROM bootstrap_owner;
+RESET ROLE;
+REVOKE SET OPTION FOR principle_access_owner FROM CURRENT_USER;
+REVOKE CREATE ON DATABASE principle_staging FROM principle_access_owner;
+SQL
+  echo 'Temporary operator bootstrap role switching is retired'
+  [[ $(owner_sql -c "SELECT pg_has_role(current_user,'principle_access_owner','SET')") == f ]]
+  echo 'Temporary operator bootstrap schema usage is retired'
+  [[ $(owner_sql -c "SELECT has_schema_privilege(current_user,'firm_access','USAGE')") == f ]]
+  for role in principle_access_owner principle_audit_owner; do
+    echo "Migration login cannot switch into $role after setup"
+    [[ $(sql -c "SELECT pg_has_role('principle_staging_migrator','$role','SET')") == f ]]
+    echo "$role no longer has database CREATE"
+    [[ $(sql -c "SELECT has_database_privilege('$role',current_database(),'CREATE')") == f ]]
+  done
+  echo 'Ordinary release remains compatible after setup grants are retired'
+  release_job
   sql < tests/ops/operator-sink.sql
   echo 'Verified staging-only receipt and backend grants.'
   echo 'Verified tooling-only staff upgrade, digest, rerun and shared-job refusal.'
