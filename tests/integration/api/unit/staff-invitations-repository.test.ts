@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { test } from 'node:test';
 import { staffIssuer, staffObserver } from '../../../../apps/api/src/database/staff-invitations.repository.ts';
 import { issueStaffInvitation } from '../../../../apps/api/src/staff-issue.ts';
@@ -14,12 +15,16 @@ const empty = { firm, reference: null, email: null, expires_at: null, delivery: 
 const offer = { firm, reference, email, expires_at: new Date(1000), delivery: 'unknown', recovery: request };
 const action = { ...offer, address: email, dispatch, correlation };
 
-test('authorized empty list retains the verified firm', async t =>
-  assert.deepEqual(await staffIssuer(returnedRows(t, [empty])).list(Buffer.alloc(32)), { firm, offers: [] }));
+test('authorized empty list retains the verified firm', async t => {
+  const list = await staffIssuer(returnedRows(t, [empty])).list(Buffer.alloc(32));
+  assert.equal(isDeepStrictEqual(list, { firm, offers: [] }), true, 'expected an authorized empty list');
+});
 
-test('the list omits the private recovery and sender fields', async t =>
-  assert.deepEqual(await staffIssuer(returnedRows(t, [action])).list(Buffer.alloc(32)),
-    { firm, offers: [{ reference, email, expiresAt: offer.expires_at, delivery: 'unknown' }] }));
+test('the list omits the private recovery and sender fields', async t => {
+  const list = await staffIssuer(returnedRows(t, [action])).list(Buffer.alloc(32));
+  const expected = { firm, offers: [{ reference, email, expiresAt: offer.expires_at, delivery: 'unknown' }] };
+  assert.equal(isDeepStrictEqual(list, expected), true, 'expected only the public invitation fields');
+});
 
 for (const [reason, rows] of [
   ['no authority', []], ['invalid firm', [{ ...offer, firm: false }]], ['mixed firms', [offer, { ...offer, firm: request, reference: firm }]],
@@ -28,7 +33,7 @@ for (const [reason, rows] of [
   ['invalid expiry', [{ ...offer, expires_at: new Date(NaN) }]], ['invalid delivery', [{ ...offer, delivery: 1 }]],
 ] as const) {
   test('pending list denies ' + reason, async t =>
-    assert.equal(await staffIssuer(returnedRows(t, rows)).list(Buffer.alloc(32)), null));
+    assert.equal(await staffIssuer(returnedRows(t, rows)).list(Buffer.alloc(32)) === null, true));
 }
 
 for (const [reason, rows] of [
@@ -37,7 +42,7 @@ for (const [reason, rows] of [
   ['unknown status vocabulary', [{ ...offer, delivery: 'pending' }]],
 ] as const) {
   test('status check withholds recovery on ' + reason, async t =>
-    assert.equal(await staffIssuer(returnedRows(t, rows)).check(Buffer.alloc(32), firm, reference), null));
+    assert.equal(await staffIssuer(returnedRows(t, rows)).check(Buffer.alloc(32), firm, reference) === null, true));
 }
 
 for (const [reason, rows] of [
@@ -55,30 +60,32 @@ for (const [reason, rows] of [
 
 test('a resend cannot move to another offer', async t =>
   assert.equal(await staffIssuer(returnedRows(t, [action])).prepareSend(Buffer.alloc(32), firm, request,
-    { operation: 'resend', target: request, email: null }), null));
+    { operation: 'resend', target: request, email: null }) === null, true));
 
 test('a correction requires a new offer', async t =>
   assert.equal(await staffIssuer(returnedRows(t, [action])).prepareSend(Buffer.alloc(32), firm, request,
-    { operation: 'correct', target: reference, email }), null));
+    { operation: 'correct', target: reference, email }) === null, true));
 
 test('a cancellation never accepts a dispatch', async t =>
   assert.equal(await staffIssuer(returnedRows(t, [{ ...action, delivery: null }])).cancel(
-    Buffer.alloc(32), firm, request, reference), null));
+    Buffer.alloc(32), firm, request, reference) === null, true));
 
 for (const [reason, rows] of [
   ['missing', []], ['ambiguous', [{ outcome: 'unknown' }, { outcome: 'unknown' }]],
   ['contradictory', [{ outcome: 'sent' }]],
 ] as const) {
   test('a ' + reason + ' observation cannot confirm delivery', async t =>
-    assert.equal(await staffObserver(returnedRows(t, rows)).finish(dispatch, 'unknown'), null));
+    assert.equal(await staffObserver(returnedRows(t, rows)).finish(dispatch, 'unknown') === null, true));
 }
 
 test('a late observation needs positive confirmation', async t =>
   assert.equal(await staffObserver(returnedRows(t, [{ outcome: null }])).confirm(dispatch, correlation), false));
 
 test('reconciliation withholds ambiguous recovery data', async t =>
-  assert.equal(await staffObserver(returnedRows(t, [offer, offer])).reconcile(firm, request), null));
+  assert.equal(await staffObserver(returnedRows(t, [offer, offer])).reconcile(firm, request) === null, true));
 
-test('reconciliation exposes only the bounded offer status', async t =>
-  assert.deepEqual(await staffObserver(returnedRows(t, [action])).reconcile(firm, request),
-    { reference, expiresAt: offer.expires_at, delivery: 'unknown' }));
+test('reconciliation exposes only the bounded offer status', async t => {
+  const result = await staffObserver(returnedRows(t, [action])).reconcile(firm, request);
+  const expected = { reference, expiresAt: offer.expires_at, delivery: 'unknown' };
+  assert.equal(isDeepStrictEqual(result, expected), true, 'expected only the bounded offer status');
+});

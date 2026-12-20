@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { test, type TestContext } from 'node:test';
 import pg from 'pg';
 import { continueSession, sessionTime, withFirmAccess } from '../../../../apps/api/src/request-guard.ts';
@@ -17,11 +18,11 @@ for (const [kind, measure] of [['read', sessionTime], ['continue', continueSessi
     ['invalid deadline', [{ ...time, deadline: 'other' }]], ['string duration', [{ ...time, remaining_ms: '3000' }]],
   ] as const) {
     test('session ' + kind + ' withholds ' + reason + ' result', async t =>
-      assert.equal(await measure(returnedRows(t, rows), token, member), null));
+      assert.equal(await measure(returnedRows(t, rows), token, member) === null, true));
   }
   test('session ' + kind + ' returns only the public timing contract', async t =>
-    assert.deepEqual(await measure(returnedRows(t, [{ ...time, ...scope }]), token, member),
-      { remainingMs: 3000, deadline: 'idle' }));
+    assert.equal(isDeepStrictEqual(await measure(returnedRows(t, [{ ...time, ...scope }]), token, member),
+      { remainingMs: 3000, deadline: 'idle' }), true, 'expected only the public response fields'));
 }
 
 test('an uncertain continuation is attempted only once', async t => {
