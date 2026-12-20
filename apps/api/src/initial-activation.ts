@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
+import { activationAccess } from './database/activation.repository.ts';
 import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from './identity.ts';
 
 type ActivationHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
@@ -45,11 +46,10 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
         if (input) {
           const verified = await verifyFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
           if (verified) {
-            const result = await verifier.query('SELECT firm_access.initial_label($1,$2) AS label',
-              [verified.organizationId, verified.invitationId]);
+            const name = await activationAccess(verifier).label(verified.organizationId, verified.invitationId);
             if (request.url === '/api/initial/verification') {
-              label = result.rows[0]?.label;
-            } else if (request.url === '/api/initial/activation' && result.rows[0]?.label) {
+              label = name;
+            } else if (request.url === '/api/initial/activation' && name) {
               // Recheck account standing after label resolution, then take the database locks.
               session = await activateFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
             }

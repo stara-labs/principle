@@ -61,6 +61,9 @@
 !deploy/database/migrations/005-initial-confirmation.sql
 
 apps/api/src/identity.ts
+apps/api/src/database/activation.repository.ts
+apps/api/src/managed-identity.ts
+apps/api/src/onboarding.ts
 apps/api/src/initial-activation.ts
 !deploy/database/migrations/006-organization-entry.sql
 !apps/web/src/Organization.tsx
