@@ -7,7 +7,7 @@ import { correctStaffInvitation, issueStaffInvitation, resendStaffInvitation } f
 
 type Session = { organizationId: string; sessionToken: string };
 
-export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool, a: Session, b: Session) {
+function outstandingSends(app: pg.Pool, sink: pg.Pool, home: Session, otherFirm: Session) {
   // Separate outstanding sends. Only the original sender sees its correlation.
   function held(session: Session, email: string) {
     const request = randomUUID();
@@ -22,20 +22,13 @@ export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Po
     return { issue, calls: () => calls, id: () => correlation,
       confirm: (actionId = correlation) => reply.resolve({ delivery: 'sent', actionId }) };
   }
-  const old = held(a, 'held@firm.example');
-  const other = held(b, 'held@firm.example');
-  const live = held(a, 'live@firm.example');
-  const [prior, foreign, current] = await Promise.all([old.issue(), other.issue(), live.issue()]);
-  assert.ok(prior && foreign && current);
-  for (const [index, status] of [prior, foreign, current].entries()) {
-    await t.test('staff-recovery / unknown delivery ' + index, () => assert.equal(status.delivery, 'unknown'));
-    await t.test('staff-recovery / safe status ' + index, () => assert.deepEqual(Object.keys(status).sort(), ['delivery', 'expiresAt', 'reference']));
-  }
-  assert.deepEqual(await live.issue(), current);
-  assert.equal(await live.issue(b), null);
-  assert.equal(await other.issue(a), null);
-  assert.ok(old.id() && live.id() && other.id());
+  const old = held(home, 'held@firm.example');
+  const other = held(otherFirm, 'held@firm.example');
+  const live = held(home, 'live@firm.example');
+  return { old, other, live };
+}
 
+function recoveryQueries(db: pg.Pool) {
   const rows = async (sql: string, params: string[]) => (await db.query(sql, params)).rows;
   const confirmations = (id: string) => rows(`SELECT e.invitation_id, e.outcome
     FROM protected_audit.staff_issuance c
@@ -45,6 +38,24 @@ export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Po
     FROM firm_access.staff_invitations ORDER BY id`, []);
   const observe = (pool: pg.Pool, handle: string, id: string) =>
     pool.query("SELECT firm_access.finish_staff_send($1, 'sent', $2) AS result", [handle, id]);
+  return { rows, confirmations, state, observe };
+}
+
+async function checkUnconfirmedAttempts(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool,
+  home: Session, otherFirm: Session, queries: ReturnType<typeof recoveryQueries>) {
+  const { old, other, live } = outstandingSends(app, sink, home, otherFirm);
+  const [prior, foreign, current] = await Promise.all([old.issue(), other.issue(), live.issue()]);
+  assert.ok(prior && foreign && current);
+  for (const [index, status] of [prior, foreign, current].entries()) {
+    await t.test('staff-recovery / unknown delivery ' + index, () => assert.equal(status.delivery, 'unknown'));
+    await t.test('staff-recovery / safe status ' + index, () => assert.deepEqual(Object.keys(status).sort(), ['delivery', 'expiresAt', 'reference']));
+  }
+  assert.deepEqual(await live.issue(), current);
+  assert.equal(await live.issue(otherFirm), null);
+  assert.equal(await other.issue(home), null);
+  assert.ok(old.id() && live.id() && other.id());
+
+  const { rows, confirmations, observe } = queries;
   // The fixture owner can inspect private dispatch handles. Neither caller can.
   const [{ attempt_id: dispatch }] = await rows('SELECT attempt_id FROM firm_access.staff_actions WHERE id = $1',
     [live.id()]);
@@ -62,9 +73,17 @@ export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Po
   await db.query('ALTER TABLE protected_audit.staff_issuance DROP CONSTRAINT offline');
   assert.deepEqual(await live.issue(), current);
   assert.deepEqual(await confirmations(live.id()), []);
+  return { old, other, live, prior, foreign, current, dispatch };
+}
 
+async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Pool, sink: pg.Pool,
+  home: Session, otherFirm: Session) {
+  const queries = recoveryQueries(db);
+  const { rows, state, observe, confirmations } = queries;
+  const { old, other, live, prior, foreign, current, dispatch } =
+    await checkUnconfirmedAttempts(t, db, app, sink, home, otherFirm, queries);
   const replacement = await correctStaffInvitation(app, sink, async () => 'failed',
-    a.sessionToken, a.organizationId, randomUUID(), prior.reference, 'replacement2@firm.example');
+    home.sessionToken, home.organizationId, randomUUID(), prior.reference, 'replacement2@firm.example');
   assert.ok(replacement && replacement.delivery === 'failed');
   const offers = await state();
   assert.ok(offers.find(row => row.id === prior.reference).retired_at);
@@ -86,10 +105,12 @@ export async function checkStaffRecovery(t: TestContext, db: pg.Pool, app: pg.Po
   assert.deepEqual(await confirmations(other.id()), []);
   assert.deepEqual(await other.issue(), foreign);
   assert.equal(await resendStaffInvitation(app, sink, async () => 'sent',
-    a.sessionToken, a.organizationId, randomUUID(), prior.reference), null);
+    home.sessionToken, home.organizationId, randomUUID(), prior.reference), null);
   assert.deepEqual(await state(), offers);
   assert.deepEqual(await replacementState(), untouched);
   for (const [name, attempt] of Object.entries({ old, live, other })) {
     await t.test('staff-recovery / one attempt for ' + name, () => assert.equal(attempt.calls(), 1));
   }
 }
+
+export { checkStaffRecovery };

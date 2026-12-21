@@ -6,10 +6,10 @@ import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { continueSession, sessionTime, withFirmAccess } from '../../../apps/api/src/request-guard.ts';
 
-const hour = 3_600_000;
+const hourMs = 3_600_000;
 
-export async function checkSessionTime(t: TestContext, db: pg.Pool, service: pg.Pool,
-  session: { sessionToken: string; membershipId: string }, foreign: string) {
+function sessionTimeline(t: TestContext, db: pg.Pool, service: pg.Pool,
+  session: { sessionToken: string; membershipId: string }) {
   const member = session.membershipId;
   const digest = (token: string) => createHash('sha256').update(token).digest();
   const original = digest(session.sessionToken);
@@ -34,14 +34,13 @@ export async function checkSessionTime(t: TestContext, db: pg.Pool, service: pg.
     const readResult = await read(token);
     await t.test(scenario + ' denies read', () => assert.equal(readResult, null));
   };
-  // Temporarily substitute only the post-lock clock sample in this disposable database.
-  const { rows: [{ definition }] } = await db.query(`SELECT pg_get_functiondef(
-    'firm_access.checked_session(bytea,text,uuid,boolean)'::regprocedure) AS definition`);
-  const sample = 'checked_at := clock_timestamp();';
-  assert.equal(definition.split(sample).length, 2, 'fixture requires exactly one post-lock clock sample');
-  const clock = await readFile(new URL('../fixtures/session/clock.sql', import.meta.url), 'utf8');
-  await db.query(clock);
-  await db.query(definition.replace(sample, 'checked_at := (SELECT instant FROM firm_access.fixture_clock);'));
+  return { at, copy, digest, member, poll, read, resume, denied, db, service };
+}
+
+type Timeline = ReturnType<typeof sessionTimeline>;
+
+async function checkReadAndContinue(timeline: Timeline, foreign: string) {
+  const { at, copy, digest, member, poll, read, resume, service, db } = timeline;
   await at(0);
   const idle = await copy();
   const active = await copy();
@@ -50,68 +49,98 @@ export async function checkSessionTime(t: TestContext, db: pg.Pool, service: pg.
     [digest(idle), member]), { code: '42501' });
   assert.equal(await poll(idle), null);
   await db.query('GRANT EXECUTE ON FUNCTION firm_access.session_time(bytea,uuid) TO request_reader');
-  assert.deepEqual(await poll(idle), { remainingMs: hour, deadline: 'idle' });
-  await at(hour / 2);
+  assert.deepEqual(await poll(idle), { remainingMs: hourMs, deadline: 'idle' });
+  await at(hourMs / 2);
   assert.equal(await resume(idle), null);
   await db.query('GRANT EXECUTE ON FUNCTION firm_access.continue_session(bytea,uuid) TO request_reader');
   assert.equal(await continueSession(service, idle, foreign), null);
   assert.equal(await sessionTime(service, idle, foreign), null);
-  assert.deepEqual(await poll(idle), { remainingMs: hour / 2, deadline: 'idle' });
+  assert.deepEqual(await poll(idle), { remainingMs: hourMs / 2, deadline: 'idle' });
   assert.equal(await read(idle), true);
-  await at(hour - 1);
+  await at(hourMs - 1);
   assert.deepEqual(await poll(idle), { remainingMs: 1, deadline: 'idle' });
-  assert.deepEqual(await resume(active), { remainingMs: hour, deadline: 'idle' });
+  assert.deepEqual(await resume(active), { remainingMs: hourMs, deadline: 'idle' });
+  return { idle, active, revoked };
+}
 
-  // Observe real contention before committing revocation or crossing the idle deadline.
-  const waitForContinue = async (token: string, revoke: boolean) => {
-    const blocker = await db.connect();
-    try {
-      await blocker.query('BEGIN');
-      await blocker.query(revoke
-        ? 'UPDATE firm_access.sessions SET revoked_at = now() WHERE token_hash = $1'
-        : 'SELECT FROM firm_access.sessions WHERE token_hash = $1 FOR UPDATE', [digest(token)]);
-      const pending = resume(token);
-      for (let i = 0; ; i++) {
-        const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'request_reader'
-          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.continue_session(%'`);
-        if (wait.rowCount) break;
-        assert.ok(i < 100, 'expected Continue to wait for session lock');
-        await delay(20);
-      }
-      if (!revoke) await at(hour);
-      await blocker.query('COMMIT');
-      assert.equal(await pending, null);
-      await denied(token, revoke ? 'revoked' : 'idle deadline');
-    } finally {
-      blocker.release(true);
+// Observe real contention before committing revocation or crossing the idle deadline.
+async function waitForContinue(timeline: Timeline, token: string, reason: 'revoked' | 'idle deadline') {
+  const { db, resume, denied, digest, at } = timeline;
+  const revoke = reason === 'revoked';
+  const blocker = await db.connect();
+  let waiting: Promise<unknown> | undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query(revoke
+      ? 'UPDATE firm_access.sessions SET revoked_at = now() WHERE token_hash = $1'
+      : 'SELECT FROM firm_access.sessions WHERE token_hash = $1 FOR UPDATE', [digest(token)]);
+    const pending = resume(token);
+    waiting = Promise.allSettled([pending]);
+    for (let i = 0; ; i++) {
+      const wait = await db.query(`SELECT FROM pg_stat_activity WHERE usename = 'request_reader'
+        AND wait_event_type = 'Lock' AND query LIKE '%firm_access.continue_session(%'`);
+      if (wait.rowCount) break;
+      assert.ok(i < 100, 'expected Continue to wait for session lock');
+      await delay(20);
     }
-  };
-  await waitForContinue(revoked, true);
-  await waitForContinue(idle, false);
+    if (!revoke) await at(hourMs);
+    await blocker.query('COMMIT');
+    assert.equal(await pending, null);
+    await denied(token, reason);
+  } finally {
+    blocker.release(true);
+    await waiting;
+  }
+}
+
+async function checkAbsoluteLimit(t: TestContext, timeline: Timeline, active: string, idle: string) {
+  const { at, resume, digest, db, read, poll, denied } = timeline;
   for (let i = 2; i <= 7; i++) {
-    await at(i * (hour - 1));
-    assert.deepEqual(await resume(active), { remainingMs: hour, deadline: 'idle' });
+    await at(i * (hourMs - 1));
+    assert.deepEqual(await resume(active), { remainingMs: hourMs, deadline: 'idle' });
   }
   // Both callers request more than the time left. The second sees the absolute tie.
-  await at(7 * hour + 1);
+  await at(7 * hourMs + 1);
   const attempts = await Promise.all([resume(active), resume(active)]);
-  await t.test('session-time / one continuation', () => assert.deepEqual(attempts.filter(Boolean), [{ remainingMs: hour - 1, deadline: 'absolute' }]));
+  await t.test('session-time / one continuation', () => assert.deepEqual(attempts.filter(Boolean), [{ remainingMs: hourMs - 1, deadline: 'absolute' }]));
   await t.test('session-time / losers denied', () => assert.equal(attempts.filter(result => result === null).length, 1));
   const persisted = await db.query(`SELECT idle_until = hard_until AS capped,
     hard_until = started_at + interval '8 hours' AS fixed FROM firm_access.sessions WHERE token_hash = $1`,
     [digest(active)]);
   await t.test('session-time / absolute cap persisted', () => assert.deepEqual(persisted.rows, [{ capped: true, fixed: true }]));
-  await at(8 * hour - 1);
+  await at(8 * hourMs - 1);
   assert.equal(await resume(active), null);
   assert.deepEqual(await poll(active), { remainingMs: 1, deadline: 'absolute' });
   assert.equal(await read(active), true);
-  await at(8 * hour);
+  await at(8 * hourMs);
   await denied(active, 'absolute deadline');
-  await at(8 * hour + 1);
+  await at(8 * hourMs + 1);
   await denied(active, 'after absolute expiry');
   await denied(idle, 'after idle expiry');
-  await db.query(definition);
-  await db.query('DROP TABLE firm_access.fixture_clock');
-  const liveClock = await resume(await copy());
+}
+
+async function checkSessionTime(t: TestContext, db: pg.Pool, service: pg.Pool,
+  session: { sessionToken: string; membershipId: string }, foreign: string) {
+  const timeline = sessionTimeline(t, db, service, session);
+  // Temporarily substitute only the post-lock clock sample in this disposable database.
+  const { rows: [{ definition }] } = await db.query(`SELECT pg_get_functiondef(
+    'firm_access.checked_session(bytea,text,uuid,boolean)'::regprocedure) AS definition`);
+  const sample = 'checked_at := clock_timestamp();';
+  assert.equal(definition.split(sample).length, 2, 'fixture requires exactly one post-lock clock sample');
+  const clock = await readFile(new URL('../fixtures/session/clock.sql', import.meta.url), 'utf8');
+  await db.query(clock);
+  try {
+    await db.query(definition.replace(sample, 'checked_at := (SELECT instant FROM firm_access.fixture_clock);'));
+    const { idle, active, revoked } = await checkReadAndContinue(timeline, foreign);
+    await waitForContinue(timeline, revoked, 'revoked');
+    await waitForContinue(timeline, idle, 'idle deadline');
+    await checkAbsoluteLimit(t, timeline, active, idle);
+  } finally {
+    await db.query(definition);
+    await db.query('DROP TABLE firm_access.fixture_clock');
+  }
+  const liveClock = await timeline.resume(await timeline.copy());
   await t.test('session-time / live idle limit', () => assert.equal(liveClock?.deadline, 'idle'));
 }
+
+export { checkSessionTime };
