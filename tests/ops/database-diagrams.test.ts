@@ -32,6 +32,9 @@ function snapshot(): Catalog {
 test('regeneration preserves editorial notes around a view', () =>
   assert.match(render(template, snapshot()), /^Handwritten context\n[\s\S]*\nHandwritten guidance$/));
 
+test('the summary reports the installed schema version independently of the onboarding profile', () =>
+  assert.match(render(template, { ...snapshot(), version: 9 }), /\*\*Schema through 009\*\*/));
+
 test('physical catalog order does not affect the authored layout', () => {
   const catalog = snapshot();
   const original = render(template, catalog);
@@ -64,6 +67,16 @@ test('a unique subset limits composite references to one child', () => {
   }
   catalog.tables[1].foreign[0].fields.unshift('scope');
   assert.ok(render(template, catalog).includes('firms ||..o| members'));
+});
+
+test('a partial key limits only references matching its non-null predicate', () => {
+  const catalog = snapshot();
+  const child = catalog.tables[1];
+  child.unique = [];
+  child.columns.push({ name: 'offer_id', type: 'uuid', required: false });
+  child.foreign.push({ parent: 'app.firms', fields: ['firm_id', 'offer_id'], uniqueOnMatch: true });
+  const edges = render(template, catalog).split('\n').filter(line => line.includes('..'));
+  assert.deepEqual(edges, ['    firms ||..o{ members : "firm_id"', '    firms |o..o| members : "offer_id"']);
 });
 
 test('a nullable foreign key makes the parent optional', () => {

@@ -3,7 +3,7 @@
 Run `env -u API_HOST npm test` and `npm run test:integration` with Node 24
 and local Docker. The latter runs the private TypeScript commands on fresh
 PostgreSQL 17 via postgres.test.ts, firm-access.ts, identity.ts and request-guard.ts.
-The admin API uses a disposable mail sink. No mailbox or recipient sign-in participates.
+The admin API uses a disposable mail sink. No real mailbox or provider sign-in participates.
 
 | Criterion | Required observation | Executable evidence |
 | --- | --- | --- |
@@ -35,8 +35,9 @@ npm run build:operator
 INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" npm run test:integration
 ```
 
-- `admin-invites.ts` runs version 003 in the verified disposable cluster with
-  separate logins. It checks rollback, rerun, privilege drift, two firms,
+- `admin-invites.ts` starts with version 003 in the verified disposable cluster
+  and upgrades through 008 and [009](../../../docs/engineering/database.md#member-upgrade-and-recovery)
+  with separate logins. It checks rollback, rerun, privilege drift, two firms,
   authorized and denied HTTP requests, concurrent replay and revocation.
   The fixture supplies synthetic verifier results to the existing activation
   transaction. Only test code can supply the disposable sender.
@@ -60,7 +61,8 @@ SQL, including the transaction bodies of the nine SQL fragments. Freeze
 those files with this version and apply future changes as new migrations.
 The two NOLOGIN owners need database CREATE and the migration login must
 be authorized to SET ROLE to each. The three dedicated staff logins get
-schema usage and only the named functions in 003. They must have no role
+schema usage and only the named functions in 003 at that version. The
+009 upgrade adds `staff_delivery` for the issuer only. They must have no role
 memberships or special privileges. The [staging owner rule](../../../infra/staging-app/private-db-bootstrap.md#staff-login-administration)
 limits who may administer those logins. No runtime role setup occurs here.
 After installation reruns check the longer ledger and effective privileges.

@@ -28,7 +28,7 @@ sql <<< 'ALTER ROLE principle_staging_migrator LOGIN'
 sql < tests/integration/fixtures/access/onboarding-roles.sql
 docker run --rm --pull never --network "container:$cid" \
   -e DATABASE_URL=postgresql://principle_staging_migrator@127.0.0.1/principle_staging \
-  "$tools" node src/migrate.ts migrate-onboarding
+  "$tools" node src/migrate.ts migrate-members
 sql < infra/staging-admin/bootstrap.sql
 # Require successful catalog collection before allowing a documentation write.
 catalog=$(sql < scripts/database/catalog.sql)

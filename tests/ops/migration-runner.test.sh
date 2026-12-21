@@ -303,6 +303,22 @@ SQL
   fi
   verify_customer
   [[ $(ledger) == "$upgraded" ]]
+  echo 'Only the explicit member upgrade can move 008 to 009'
+  job "$DATABASE_TOOLS_IMAGE" migrate-members
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 9 ]]
+  echo 'The member upgrade retains every existing onboarding migration'
+  [[ $(sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id LIMIT 8') == "$upgraded" ]]
+  echo 'The ninth migration has the reviewed member digest'
+  [[ $(sql -c 'SELECT name FROM public.migration_history ORDER BY id OFFSET 8') == \
+    009-members-042bb425470a0329a973e85a9c1aa51539781964c275a1ab3f5b63eca2b516c1 ]]
+  members=$(ledger)
+  job "$DATABASE_TOOLS_IMAGE" migrate-members
+  job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
+  reject
+  echo 'Older profiles and customer rollback must not change the member ledger'
+  release_job
+  verify_customer
+  [[ $(ledger) == "$members" ]]
   # Rehearse explicit operator setup and retire its temporary authority.
   owner_sql <<'SQL'
 REVOKE principle_access_owner, principle_audit_owner FROM principle_staging_migrator;

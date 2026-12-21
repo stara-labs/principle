@@ -73,6 +73,7 @@ apps/api/src/initial-activation.ts
 !deploy/database/migrations/006-organization-entry.sql
 !deploy/database/migrations/007-return.sql
 !deploy/database/migrations/008-invitation-rollout.sql
+!deploy/database/migrations/009-members.sql
 !apps/web/src/Organization.tsx
 !apps/web/src/Organization.module.css
 !apps/web/src/SessionCountdown.tsx
