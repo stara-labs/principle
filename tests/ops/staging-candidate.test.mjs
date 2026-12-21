@@ -34,13 +34,15 @@ for (const target of ['candidate', 'serving']) {
 }
 
 for (const [reason, options] of [
+  ['unknown target', { origin, target: 'unknown' }],
+  ['missing audience', { origin, audience: undefined }],
   ['foreign host', { origin: 'https://candidate---other.run.app' }],
   ['tagged serving URL', { origin, target: 'serving' }],
   ['untagged candidate URL', { origin: audience }],
 ]) {
   test(reason, async t => {
     const { request, calls } = fixtures();
-    const result = verifyCandidate({ ...options, audience, request });
+    const result = verifyCandidate({ audience, ...options, request });
     await t.test('rejects the origin', () => assert.rejects(result));
     await t.test('never requests an identity token', () => assert.equal(calls.length, 0));
   });
