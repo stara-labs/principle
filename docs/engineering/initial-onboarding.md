@@ -308,3 +308,74 @@ and human approval. For rollback disable the member composition, stop
 dispatching links and follow authorized session revocation. Keep the upgraded
 ledger, compatible tools, consumed offers and protected history. Follow the
 [forward repair and restore rules](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+
+## Staff access changes (PRI-39)
+
+Engineering owns the default-off `membershipManagement` rollout for PRI-39.
+The [protected candidate](../../apps/api/src/onboarding.ts) requires organization
+entry, the [010 migration and restricted roles](database.md#membership-lifecycle-upgrade),
+separate manager and observer pools and a trusted firm notification adapter.
+Only the disposable rehearsal provides these dependencies. The shared web
+bundle contains the UI. The customer service excludes the handlers.
+
+For a synthetic firm set
+`features: { organization: true, membershipManagement: [firm] }`.
+Withdrawing invitations or new member entry does not disable offboarding.
+An active administrator who joined through a staff invitation can still
+sign in and open the firm if the initial administrator is suspended. This
+holds even with both optional entry and management settings off. Ordinary
+members cannot enter while member entry is off.
+Only a verified administrator in an included firm receives
+`capabilities.manageMembers: true`. The database checks the session's
+actual firm on every directory read, change and replay. It records a scoped
+denial for an excluded actor before looking up any target.
+
+1. As a current Organization Administrator, choose **Manage staff access**.
+   Review the exact name, current work email, role and status. Staff, other
+   firms and operators cannot use this action. You cannot change your own
+   standing. Changing another administrator requires your own fresh managed
+   password and authenticator verification under the locked firm policy.
+2. **Suspend** or **Remove from firm** closes every session for that membership
+   and cancels only its outstanding offers. If acceptance committed first,
+   the accepted member retains access. Otherwise acceptance fails. The
+   administrator count cannot fall below one. Removal is terminal.
+3. **Reactivate** restores the same suspended membership only after explicit
+   role confirmation. If the address changed, obtain approved verification
+   before proceeding. Refresh after any change. Require fresh sign-in and
+   MFA. Prior sessions and canceled invitations stay invalid.
+4. The next protected request on a known, otherwise current cut-off session
+   clears its cookie and returns to sign-in with firm administrator guidance.
+   An unknown handle or outage cannot establish access loss. For a lost
+   change reply, refresh the staff list before acting. Never retry blindly.
+
+The [transaction](../../deploy/database/migrations/010-membership-lifecycle.sql)
+serializes with invitation acceptance. It requires protected evidence before
+commit. A failure rolls back the transition, sessions, offers and command
+record. A confirmed replay reports a historical acknowledgment only. After
+an administrator change the server requests one firm notice by opaque
+reference. Missing evidence, including process loss after commit, means
+unknown delivery. A failed or unconfirmed notice does not restore access.
+Monitor bounded `membership.*` outcomes. Escalate failed or missing notices
+through the approved restricted process and reconcile against the protected
+receipt before considering any further delivery. Never send account details,
+tokens or invitation links to support.
+
+Run the [onboarding rehearsal](../../tests/ops/onboarding-rehearsal.sh)
+with a clean revision and local Playwright. Its
+[browser exercise](../../tests/integration/api/membership-page.ts) uses
+separate signed-in contexts, synthetic provider responses and disposable
+PostgreSQL. Compare included and excluded administrator homes, then withdraw
+access while a confirmation is open. The stale change and fresh directory
+read must both fail without ending the affected member’s session.
+Set `MEMBERSHIP_CAPTURES` to an empty directory outside the checkout to recapture [review images](evidence/pri-39/). The same pinned
+Stara reference above yields 44px rows, 13px/16px names, 12px/15px supporting
+text and a 3px gap. The written 10px button padding and 32px destructive
+action height take provisional precedence over the rendered 8px and 28px.
+Design confirmation remains open.
+
+Before enablement qualify current managed identity, the approved firm channel,
+dispatch recovery, assistive technology and independent candidate review.
+Role changes, policy editing and exceptional recovery are separate controls.
+For rollback omit the setting and restart. Keep every cutoff, receipt
+and the upgraded ledger intact. Retire the switch only after full rollout
+approval and rollback review. Keep per-request authorization in place.

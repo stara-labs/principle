@@ -319,6 +319,22 @@ SQL
   release_job
   verify_customer
   [[ $(ledger) == "$members" ]]
+  echo 'Only the explicit lifecycle upgrade can move 009 to 010'
+  job "$DATABASE_TOOLS_IMAGE" migrate-lifecycle
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 10 ]]
+  echo 'The lifecycle upgrade retains the complete member ledger'
+  [[ $(sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id LIMIT 9') == "$members" ]]
+  echo 'The tenth migration has the reviewed lifecycle digest'
+  [[ $(sql -c 'SELECT name FROM public.migration_history ORDER BY id OFFSET 9') == \
+    010-membership-lifecycle-2e76b84b6fed931e9d4baae02dc8b854fc949acd694303c094318611c0cc93e0 ]]
+  lifecycle=$(ledger)
+  job "$DATABASE_TOOLS_IMAGE" migrate-lifecycle
+  job "$DATABASE_TOOLS_IMAGE" migrate-members
+  reject
+  echo 'A follow-on release and customer rollback must preserve the lifecycle ledger'
+  release_job
+  verify_customer
+  [[ $(ledger) == "$lifecycle" ]]
   # Rehearse explicit operator setup and retire its temporary authority.
   owner_sql <<'SQL'
 REVOKE principle_access_owner, principle_audit_owner FROM principle_staging_migrator;

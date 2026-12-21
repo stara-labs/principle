@@ -16,6 +16,7 @@ const manifest = [
   ['007-return', '5351809023c1066dc34d86280be1622b83837d3089ea2f338da787f2592f1073'],
   ['008-invitation-rollout', '2b9bb75320b696f1c95111f0a0ee6114e3f0ba5c6de248995b0cd1c8bcdec4b2'],
   ['009-members', '042bb425470a0329a973e85a9c1aa51539781964c275a1ab3f5b63eca2b516c1'],
+  ['010-membership-lifecycle', '2e76b84b6fed931e9d4baae02dc8b854fc949acd694303c094318611c0cc93e0'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -300,6 +301,68 @@ async function verifyMemberIntegrity(client: PoolClient) {
   requireState(state.valid);
 }
 
+// Pin the version invalidation events and the scoped keys that make a
+// confirmation and the corresponding protected receipt single-use.
+const lifecycleIntegrity = `
+    WITH tables AS (
+      SELECT c.oid, n.nspname || '.' || c.relname AS rel FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname IN ('firm_access','protected_audit') AND c.relkind='r'
+    ), expected(rel, name, definition) AS (VALUES
+      ('firm_access.organizations', 'organizations_reauthentication_minutes_check',
+        $$CHECK (((reauthentication_minutes >= 1) AND (reauthentication_minutes <= 10)))$$),
+      ('firm_access.sessions', 'membership_cutoff',
+        $$CHECK (((NOT membership_ended) OR (revoked_at IS NOT NULL)))$$),
+      ('firm_access.membership_actions', 'membership_actions_target_role_check',
+        $$CHECK ((target_role = ANY (ARRAY['administrator'::text, 'member'::text])))$$),
+      ('firm_access.membership_actions', 'membership_actions_operation_check',
+        $$CHECK ((operation = ANY (ARRAY['suspend'::text, 'reactivate'::text, 'remove'::text])))$$),
+      ('firm_access.membership_actions', 'membership_actions_check',
+        $$CHECK ((actor_id <> target_id))$$),
+      ('firm_access.membership_actions', 'membership_actions_pkey',
+        $$PRIMARY KEY (id)$$),
+      ('firm_access.membership_actions', 'membership_actions_organization_id_request_id_key',
+        $$UNIQUE (organization_id, request_id)$$),
+      ('firm_access.membership_actions', 'membership_actions_organization_id_target_id_prior_version_key',
+        $$UNIQUE (organization_id, target_id, prior_version)$$),
+      ('firm_access.membership_actions', 'membership_actions_organization_id_actor_id_fkey',
+        $$FOREIGN KEY (organization_id, actor_id) REFERENCES firm_access.memberships(organization_id, id)$$),
+      ('firm_access.membership_actions', 'membership_actions_organization_id_target_id_fkey',
+        $$FOREIGN KEY (organization_id, target_id) REFERENCES firm_access.memberships(organization_id, id)$$),
+      ('protected_audit.membership_effects', 'membership_effects_pkey',
+        $$PRIMARY KEY (receipt_id)$$),
+      ('protected_audit.membership_effects', 'membership_effects_receipt_id_fkey',
+        $$FOREIGN KEY (receipt_id) REFERENCES protected_audit.events(receipt_id) ON DELETE CASCADE$$),
+      ('protected_audit.membership_notices', 'membership_notices_outcome_check',
+        $$CHECK ((outcome = ANY (ARRAY['accepted'::text, 'failed'::text, 'unknown'::text])))$$),
+      ('protected_audit.membership_notices', 'membership_notices_pkey',
+        $$PRIMARY KEY (receipt_id)$$),
+      ('protected_audit.membership_notices', 'membership_notices_receipt_id_fkey',
+        $$FOREIGN KEY (receipt_id) REFERENCES protected_audit.membership_effects(receipt_id) ON DELETE CASCADE$$)
+    )
+    SELECT NOT EXISTS (
+      SELECT * FROM expected EXCEPT
+      SELECT t.rel, c.conname, pg_get_constraintdef(c.oid)
+        FROM pg_constraint c JOIN tables t ON t.oid=c.conrelid LEFT JOIN pg_index i ON i.indexrelid=c.conindid
+        WHERE c.convalidated AND (c.conindid=0 OR i.indisvalid AND i.indisready)
+    ) AND (SELECT count(*)=2 FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+      WHERE t.tgenabled='O' AND p.pronamespace='firm_access'::regnamespace AND p.proname='refresh_access_version'
+        AND pg_get_triggerdef(t.oid) IN (
+          'CREATE TRIGGER refresh_member_version BEFORE UPDATE OF active, removed_at, role, display_name ON firm_access.memberships FOR EACH ROW EXECUTE FUNCTION firm_access.refresh_access_version()',
+          'CREATE TRIGGER refresh_address_version AFTER UPDATE OF verified_email ON firm_access.identities FOR EACH ROW WHEN ((old.verified_email IS DISTINCT FROM new.verified_email)) EXECUTE FUNCTION firm_access.refresh_access_version()'
+        )
+    ) AND EXISTS (
+      SELECT FROM pg_index JOIN tables t ON t.oid=indrelid WHERE t.rel='protected_audit.membership_effects'
+        AND indisvalid AND indisready AND indisunique AND pg_get_indexdef(indexrelid)=
+          'CREATE UNIQUE INDEX one_required_membership_notice ON protected_audit.membership_effects USING btree (action_id) WHERE notification_required'
+    ) AND (SELECT count(*)=4 FROM pg_attribute a JOIN tables t ON a.attrelid=t.oid
+      WHERE a.attnotnull AND NOT a.attisdropped AND (t.rel,a.attname) IN (
+        ('firm_access.organizations','reauthentication_minutes'),
+        ('firm_access.memberships','access_version'),
+        ('firm_access.sessions','membership_ended'),
+        ('firm_access.membership_actions','prior_version')
+      )
+    ) AS valid`;
+
 // Match the installed catalog to its ledger before applying any new SQL.
 // Reuse these selectors for the stricter ownership and grant checks after upgrade.
 const entryFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -319,6 +382,11 @@ const membershipFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=
       'organization_entry_with_members','rotate_session','sign_in_with_members','staff_delivery')
       OR (n.nspname='protected_audit' AND p.proname='record_staff_acceptance'))`;
 
+const lifecycleFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname='firm_access' AND p.proname IN
+        ('member_directory','membership_ended','change_membership','refresh_access_version','fresh_membership_proof','retire_member_offers')
+      OR n.nspname='protected_audit' AND p.proname IN ('record_membership','observe_membership_notice'))`;
+
 async function verifyInstalledObjects(client: PoolClient, installed: number) {
   const schemas = await client.query(`SELECT FROM pg_namespace
     WHERE nspname IN ('firm_access','protected_audit')`);
@@ -334,6 +402,7 @@ async function verifyInstalledObjects(client: PoolClient, installed: number) {
   requireState((await client.query(returnFunctions)).rowCount === (installed >= 7 ? 2 : 0));
   requireState((await client.query(rolloutFunctions)).rowCount === (installed >= 8 ? 2 : 0));
   requireState((await client.query(membershipFunctions)).rowCount === (installed >= 9 ? 9 : 0));
+  requireState((await client.query(lifecycleFunctions)).rowCount === (installed >= 10 ? 8 : 0));
 }
 
 async function verifyOperatorPanel(client: PoolClient) {
@@ -368,11 +437,34 @@ async function verifyInvitationReads(client: PoolClient) {
   requireState(reads.rowCount === 2);
 }
 
+async function verifyLifecycleAccess(client: PoolClient) {
+  const functions = await client.query(lifecycleFunctions + ` AND p.proowner=n.nspowner AND p.prosecdef
+      AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
+      AND (p.proname NOT IN ('member_directory','change_membership')
+        OR (p.pronargdefaults=0 AND p.proargtypes[p.pronargs-1]='text[]'::regtype))
+      AND (p.proname NOT IN ('refresh_access_version','record_membership','fresh_membership_proof','retire_member_offers') OR NOT EXISTS (
+        SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner)))
+          WHERE grantee<>p.proowner AND (p.proname<>'record_membership' OR grantee<>'principle_access_owner'::regrole)))`);
+  requireState(functions.rowCount === 8);
+  const { rows: [integrity] } = await client.query(lifecycleIntegrity);
+  requireState(integrity.valid);
+  const privateTables = await client.query(`
+      SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE (n.nspname,c.relname) IN (('firm_access','membership_actions'),
+        ('protected_audit','membership_effects'),('protected_audit','membership_notices'))
+      AND c.relkind='r' AND c.relowner=n.nspowner
+      AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) WHERE grantee<>c.relowner)
+      AND NOT EXISTS (SELECT FROM pg_attribute a, LATERAL aclexplode(a.attacl)
+        WHERE a.attrelid=c.oid AND grantee<>c.relowner)`);
+  requireState(privateTables.rowCount === 3);
+}
+
 async function verifyMigratedObjects(client: PoolClient, version: number) {
   if (version >= 3) {
     await verifyInvitationSchema(client);
     await verifyInvitationRoles(client, version >= 9);
   }
+  if (version >= 10) await verifyLifecycleAccess(client);
   if (version >= 9) {
     const functions = await client.query(membershipFunctions + ` AND p.proowner=n.nspowner
       AND p.prosecdef = (p.proname <> 'member_included')
@@ -415,7 +507,7 @@ async function verifyMigratedObjects(client: PoolClient, version: number) {
 }
 
 // Preserve the original boolean API for the baseline and staff profiles.
-const profileVersions = { onboarding: 8, members: 9 } as const;
+const profileVersions = { onboarding: 8, members: 9, lifecycle: 10 } as const;
 type Profile = boolean | keyof typeof profileVersions;
 
 function requestedVersion(profile: Profile) {

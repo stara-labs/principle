@@ -18,6 +18,8 @@ async function checkCapabilities(t: TestContext, actor: Participant, label: stri
     assert.equal(scope.capabilities?.inviteMembers, expected.inviteMembers));
   await t.test(label + ' / own profile capability', () =>
     assert.equal(scope.capabilities?.viewOwnProfile, expected.viewOwnProfile));
+  await t.test(label + ' / no management capability in staff entry rollout', () =>
+    assert.equal(scope.capabilities?.manageMembers, false));
   return scope.member;
 }
 

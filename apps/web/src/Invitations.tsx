@@ -16,10 +16,11 @@ const outcomes = {
 type InvitationsProps = {
   expectedFirm?: string;
   onDenied?: () => void;
+  onAccessEnded: () => void;
   retain?: (pending: boolean) => void;
 };
 
-type Update = { uncertain?: Command; affected?: string; notice?: string };
+type Update = { cutoff?: boolean; uncertain?: Command; affected?: string; notice?: string };
 
 async function send(command: Command): Promise<Update> {
   try {
@@ -27,6 +28,7 @@ async function send(command: Command): Promise<Update> {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
       signal: AbortSignal.timeout(10000),
     });
+    if (response.status === 410) return { cutoff: true };
     if (response.status === 200) {
       const affected = (await response.json()).reference;
       if (!affected || (command.operation === 'cancel' && affected !== command.reference)) {
@@ -73,7 +75,27 @@ function useRefreshFocus(busy: boolean) {
   return { reload, restore };
 }
 
-function useInvitations({ expectedFirm, onDenied, retain }: InvitationsProps) {
+async function readList(update: Update, { onAccessEnded, onDenied, expectedFirm }: InvitationsProps): Promise<List | undefined> {
+  const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (response.status === 410) {
+    onAccessEnded();
+    return;
+  }
+  if (response.status === 403) {
+    update.uncertain = undefined;
+    onDenied?.();
+  }
+  if (!response.ok) throw new Error('Invitation list unavailable');
+  const current: List = await response.json();
+  if (expectedFirm && current.firm !== expectedFirm) {
+    onDenied?.();
+    return;
+  }
+  return current;
+}
+
+function useInvitations(props: InvitationsProps) {
+  const { onAccessEnded, retain } = props;
   const [list, setList] = useState<List>();
   const [message, setMessage] = useState('Loading invitations…');
   const [busy, setBusy] = useState(true);
@@ -89,19 +111,11 @@ function useInvitations({ expectedFirm, onDenied, retain }: InvitationsProps) {
     active.current = true;
     setBusy(true);
     setEdit(undefined);
-    const update = command ? await send(command) : { uncertain: retry };
+    const update: Update = command ? await send(command) : { uncertain: retry };
     try {
-      const response = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      if (response.status === 403) {
-        update.uncertain = undefined;
-        onDenied?.();
-      }
-      if (!response.ok) throw new Error();
-      const current: List = await response.json();
-      if (expectedFirm && current.firm !== expectedFirm) {
-        onDenied?.();
-        return;
-      }
+      if (update.cutoff) return onAccessEnded();
+      const current = await readList(update, props);
+      if (!current) return;
       setList(current);
       const next = reconcile(current, list, update, command);
       setRetry(next.retry);

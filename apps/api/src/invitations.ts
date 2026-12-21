@@ -1,4 +1,5 @@
 import type { FirmEntitlement } from './features.ts';
+import type { EndIfCutOff } from './memberships.ts';
 import type { RegisterRoutes } from './server.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
@@ -15,6 +16,7 @@ type Invitations = {
   observer: Pool;
   send: SyntheticSender;
   memberEntry?: FirmEntitlement;
+  endIfCutOff?: EndIfCutOff;
 };
 
 function credential(request: IncomingMessage) {
@@ -55,12 +57,15 @@ function permittedWrite(request: IncomingMessage, origin: string) {
     request.headers.origin === origin && request.headers['content-type'] === 'application/json';
 }
 
+// An uncertain delivery receipt does not imply a loss of membership.
+const unconfirmedDelivery = Symbol('unconfirmed delivery');
+
 async function checkDelivery(deps: Invitations, digest: Buffer, firm: string, reference: string) {
   const offer = await staffIssuer(deps.issuer).check(digest, firm, reference);
   if (!offer) return null;
   if (offer.delivery === 'unknown') {
     const reconciled = await reconcileStaffSend(deps.observer, offer.firm, offer.recovery);
-    if (reconciled?.reference !== reference) return null;
+    if (reconciled?.reference !== reference) return unconfirmedDelivery;
   }
   return reference;
 }
@@ -102,6 +107,11 @@ async function executeCommand(deps: Invitations, available: FirmEntitlement,
   }
 }
 
+async function authorizedList(issuer: Pool, digest: Buffer, available: FirmEntitlement) {
+  const list = await staffIssuer(issuer).list(digest, available.scope);
+  return list && available.includes(list.firm) ? list : null;
+}
+
 async function invitations(request: IncomingMessage, response: ServerResponse,
   deps: Invitations, available: FirmEntitlement, render?: () => Promise<boolean>) {
   response.setHeader('Cache-Control', 'private, no-store');
@@ -117,9 +127,13 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
   try {
     const digest = sessionDigest(token);
     if (!digest) return reply(403);
+    // Preserve ordinary denials and conflicts unless membership loss is confirmed.
+    const reject = async (status: 403 | 409) => {
+      if (!await deps.endIfCutOff?.(digest, response)) reply(status);
+    };
     if (request.method === 'GET') {
-      const list = await staffIssuer(issuer).list(digest, available.scope);
-      if (!list || !available.includes(list.firm)) return reply(403);
+      const list = await authorizedList(issuer, digest, available);
+      if (!list) return await reject(403);
       if (render) {
         if (!await render()) reply(404);
         return;
@@ -132,7 +146,8 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
     const reference = await executeCommand(deps, available, token, digest, command);
     // Always reload authorized state. Never expose internal receipts or a
     // possibly stale historical delivery result from an idempotent replay.
-    if (!reference) return reply(409);
+    if (reference === unconfirmedDelivery) return reply(409);
+    if (!reference) return await reject(409);
     reply(200, { reference });
   } catch {
     reply(503);

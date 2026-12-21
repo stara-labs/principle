@@ -37,6 +37,11 @@ type ViewState =
 
 function App() {
   const path = window.location.pathname;
+  const [accessEnded, setAccessEnded] = useState(false);
+  function leaveFirm() {
+    window.history.replaceState(null, '', '/sign-in');
+    setAccessEnded(true);
+  }
   useEffect(() => {
     const previewName = path === '/preview/cpa' ? 'CPA workspace'
       : path === '/preview/client' ? 'Client workspace' : undefined;
@@ -45,11 +50,11 @@ function App() {
     document.title = `${previewName} | Principle synthetic preview`;
     return () => { document.title = previousTitle; };
   }, [path]);
-  if (path === '/organization') return <Organization />;
-  if (path === '/sign-in') return <SignIn />;
+  if (path === '/organization') return <Organization onAccessEnded={leaveFirm} />;
+  if (path === '/sign-in') return <SignIn accessEnded={accessEnded} />;
   if (path === '/join') return <InitialActivation staff />;
   if (path === '/activate') return <InitialActivation />;
-  if (path === '/admin/invitations') return <Invitations />;
+  if (path === '/admin/invitations') return <Invitations onAccessEnded={leaveFirm} />;
   if (path === '/preview/cpa') {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
   }

@@ -4,6 +4,7 @@ import { identifier } from './database/identifier.ts';
 import { organizationAccess } from './database/organization.repository.ts';
 import type { Handler, RegisterRoutes } from './server.ts';
 import { entryCapabilities, type Features } from './features.ts';
+import type { EndIfCutOff } from './memberships.ts';
 import { credential } from './invitations.ts';
 import { continueSession, sessionDigest, sessionTime } from './request-guard.ts';
 
@@ -31,28 +32,34 @@ async function clockResponse(pool: Pool, token: string | undefined, member: stri
   return time ? { status: 200, time } : { status: 503 };
 }
 
+// Logout may retire a credential before a membership is known. If the
+// caller supplied one, require it to be well-formed and bound by the DB.
+async function endSession(access: ReturnType<typeof organizationAccess>, request: IncomingMessage, digest: Buffer) {
+  const member = request.headers['x-principle-member'];
+  if (member !== undefined && !identifier(member)) return false;
+  return access.logout(digest, member);
+}
+
 // Only the disposable composition supplies this restricted database principal.
-function organization(origin: string, pool: Pool, signal: Signal, features: Features): Handler {
+function organization(origin: string, pool: Pool, signal: Signal, features: Features,
+  endIfCutOff?: EndIfCutOff): Handler {
   const access = organizationAccess(pool, features.memberEntry);
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && origin !== 'http://127.0.0.1:' + site.port)) {
     throw new Error('Invalid organization origin');
   }
 
-  // Logout may retire a credential before a membership is known. If the
-  // caller supplied one, require it to be well-formed and bound by the DB.
-  async function endSession(request: IncomingMessage, digest: Buffer) {
-    const member = request.headers['x-principle-member'];
-    if (member !== undefined && !identifier(member)) return false;
-    return access.logout(digest, member);
-  }
-
   async function scopedResponse(request: IncomingMessage, token: string | undefined, digest: Buffer) {
+    if (request.url === '/api/organization/entry') {
+      const entry = await access.enter(digest);
+      if (!entry) return { status: 403 };
+      return { status: 200, result: { ...entry, capabilities: entryCapabilities(features, entry) } };
+    }
     const member = request.headers['x-principle-member'];
     if (!identifier(member)) return null;
     if (features.memberEntry && request.url === '/api/organization/profile') {
       const profile = await access.profile(digest, member);
-      return profile ? { status: 200, result: profile } : null;
+      return profile ? { status: 200, result: profile } : { status: 403 };
     }
     const clock = await clockResponse(pool, token, member, request.url);
     return clock && { status: clock.status, result: clock.time };
@@ -77,20 +84,18 @@ function organization(origin: string, pool: Pool, signal: Signal, features: Feat
       return deny();
     }
     try {
-      if (request.url === '/api/organization/entry') {
-        const entry = await access.enter(digest);
-        if (!entry) return deny();
-        return reply(200, { ...entry, capabilities: entryCapabilities(features, entry) });
-      }
       if (request.url === '/api/organization/logout') {
-        if (!await endSession(request, digest)) return deny();
+        if (!await endSession(access, request, digest)) return deny();
         report('session.ended');
         response.setHeader('Set-Cookie', '__Host-principle=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict');
         return reply(204);
       }
       const scoped = await scopedResponse(request, token, digest);
       if (!scoped) return deny();
-      return reply(scoped.status, scoped.result);
+      if (scoped.status === 200) return reply(200, scoped.result);
+      // Only a confirmed cutoff overrides denial or a clock outage.
+      if (await endIfCutOff?.(digest, response)) return;
+      return scoped.status === 403 ? deny() : reply(503);
     } catch {
       report('entry.unavailable');
       reply(503);

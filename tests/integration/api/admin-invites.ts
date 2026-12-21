@@ -3,6 +3,7 @@ import { invitationRoutes } from '../../../apps/api/src/invitations.ts';
 import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
+import { checkLifecycle } from './membership-lifecycle.ts';
 import { checkMemberData } from './member-data.ts';
 import { checkMemberEntry } from './member-entry.ts';
 import { checkPanel } from './operator-panel.ts';
@@ -287,6 +288,7 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       await t.test('managed staff invitation and entry', scenario =>
         checkMemberEntry(scenario, db, login, onboarding, roles));
     }
+    await checkLifecycle(t, db, roles.runner, login, roles.issuer, roles.observer, onboarding);
     const home = await activate(db);
     const other = await activate(db);
     await checkPanel(t, db, onboarding);

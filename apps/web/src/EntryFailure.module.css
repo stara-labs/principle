@@ -33,7 +33,7 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.entry button:hover { background: var(--principle-color-interaction-hover); }
+.entry button:not(.destructive):hover { background: var(--principle-color-interaction-hover); }
 .entry :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 
 @media (forced-colors: active) {
@@ -64,4 +64,28 @@
 
 @media (prefers-color-scheme: dark) {
   body:has(.entry) { background: var(--principle-color-surface-primary); }
+}
+
+.verification {
+  composes: entry;
+  margin: var(--principle-space-3) 0;
+  padding: 0;
+}
+.verification h3 {
+  color: var(--principle-color-text-primary);
+  font: var(--principle-type-section-title);
+  margin: 0 0 var(--principle-space-related-text);
+}
+.verification > p { margin: 0; }
+.verification h3 + p { margin: var(--principle-space-related-text) 0 0; }
+.verification button { min-block-size: var(--principle-control-standard); }
+.verification .destructive {
+  color: var(--principle-color-failure);
+  background: var(--principle-color-failure-subtle);
+  border: 1px solid currentColor;
+}
+.verification .destructive:hover {
+  color: var(--principle-color-failure-subtle);
+  background: var(--principle-color-failure);
+  border-color: var(--principle-color-failure);
 }

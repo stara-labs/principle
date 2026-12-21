@@ -7,6 +7,7 @@ type FeatureSettings = Readonly<{
   organization?: boolean;
   staffInvitations?: Rollout;
   memberEntry?: Rollout;
+  membershipManagement?: Rollout;
 }>;
 
 type FirmEntitlement = Readonly<{
@@ -17,6 +18,7 @@ type Features = Readonly<{
   organization: boolean;
   staffInvitations?: FirmEntitlement;
   memberEntry?: FirmEntitlement;
+  membershipManagement?: FirmEntitlement;
 }>;
 
 function firmEntitlement(value: Rollout | undefined, feature: string): FirmEntitlement | undefined {
@@ -34,20 +36,26 @@ function firmEntitlement(value: Rollout | undefined, feature: string): FirmEntit
   });
 }
 
-function resolveFeatures(settings: FeatureSettings = {}): Features {
+function validateSettings(settings: FeatureSettings) {
   if (!settings || typeof settings !== 'object' || Object.getPrototypeOf(settings) !== Object.prototype ||
-      Object.keys(settings).some(key => !['organization', 'staffInvitations', 'memberEntry'].includes(key))) {
+      Object.keys(settings).some(key => !['organization', 'staffInvitations', 'memberEntry', 'membershipManagement'].includes(key))) {
     throw new Error('Invalid feature settings');
   }
   if (settings.organization !== undefined && typeof settings.organization !== 'boolean') {
     throw new Error('Invalid organization rollout');
   }
+}
+
+function resolveFeatures(settings: FeatureSettings = {}): Features {
+  validateSettings(settings);
   const organization = settings.organization === true;
   const staffInvitations = firmEntitlement(settings.staffInvitations, 'invitation');
   const memberEntry = firmEntitlement(settings.memberEntry, 'member entry');
+  const membershipManagement = firmEntitlement(settings.membershipManagement, 'membership management');
+  if (membershipManagement && !organization) throw new Error('Membership management requires organization entry');
   if (memberEntry && !organization) throw new Error('Member entry requires organization entry');
   if (staffInvitations && !organization) throw new Error('Staff invitations require organization entry');
-  return Object.freeze({ organization, staffInvitations, memberEntry });
+  return Object.freeze({ organization, staffInvitations, memberEntry, membershipManagement });
 }
 
 // Member-aware functions require an explicit scope, including for an all-firm rollout.
@@ -61,6 +69,7 @@ function entryCapabilities(features: Features, entry: { firm: string; role: stri
   return {
     viewOwnProfile: (entry.role === 'administrator' || entry.role === 'member') &&
       features.memberEntry?.includes(entry.firm) === true,
+    manageMembers: entry.role === 'administrator' && features.membershipManagement?.includes(entry.firm) === true,
     inviteMembers: entry.role === 'administrator' && features.staffInvitations?.includes(entry.firm) === true,
   };
 }

@@ -46,6 +46,16 @@ has ten including the committed delivery lookup. Return and entry each
 choose one fixed function for the configured host. There are 35 application
 sites across the same six files. No feature handler gains SQL or table grants.
 
+### PRI-39 membership lifecycle
+
+The [membership repository](../../apps/api/src/database/memberships.repository.ts)
+adds four parameterized function calls, bringing the application inventory to
+39 sites in seven files. A restricted manager checks a membership cutoff,
+reads the scoped directory and executes a confirmed change. Both read and
+change receive a server-defined rollout. Only the separate observer records
+a notification outcome after commit. No handler receives table access or
+chooses a firm from user input.
+
 ## Original audit of main
 
 [Baseline b51e118](https://github.com/stara-labs/principle/tree/b51e118501197f692e7268a8860c93dd920f0aa2)

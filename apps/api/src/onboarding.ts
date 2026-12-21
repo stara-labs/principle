@@ -3,6 +3,7 @@ import { resolveFeatures, type FeatureSettings } from './features.ts';
 import { invitationRoutes, type Invitations } from './invitations.ts';
 import { activationRoutes, initialActivation, memberRoutes, type ActivationEvent } from './initial-activation.ts';
 import { managedAccounts } from './managed-identity.ts';
+import { memberLifecycle, type Lifecycle, type LifecycleEvent } from './memberships.ts';
 import { organization, organizationRoutes, type OrganizationEvent } from './organization.ts';
 import { createApiServer } from './server.ts';
 
@@ -14,14 +15,22 @@ type Candidate = {
   accessToken: () => Promise<string>;
   verifier: Pool;
   home: Pool;
-  staff?: Omit<Invitations, 'origin' | 'memberEntry'>;
+  staff?: Omit<Invitations, 'origin' | 'memberEntry' | 'endIfCutOff'>;
+  memberLifecycle?: Lifecycle;
   webRoot: string;
-  signal: (event: ActivationEvent | OrganizationEvent) => void;
+  signal: (event: ActivationEvent | OrganizationEvent | LifecycleEvent) => void;
 };
 
 function requireSeparatePools(pools: Pool[]) {
   if (pools.some(pool => typeof pool?.query !== 'function') || new Set(pools).size !== pools.length) {
     throw new Error('Separate database pools required');
+  }
+}
+
+function requireIdentity({ project, browserKey, webRoot, accessToken, signal }: Candidate) {
+  if (![project, browserKey, webRoot].every(value => typeof value === 'string' && value.trim()) ||
+      typeof accessToken !== 'function' || typeof signal !== 'function') {
+    throw new Error('Onboarding configuration unavailable');
   }
 }
 
@@ -31,20 +40,30 @@ function onboarding(candidate: Candidate) {
   const features = resolveFeatures(candidate.features);
   const { webRoot, origin, verifier, home, staff, signal, project, browserKey, accessToken } = candidate;
   if (!features.organization) return createApiServer(undefined, webRoot);
-  if (![project, browserKey, webRoot].every(value => typeof value === 'string' && value.trim()) ||
-      typeof accessToken !== 'function' || typeof signal !== 'function') {
-    throw new Error('Onboarding configuration unavailable');
-  }
-  requireSeparatePools([verifier, home]);
+  requireIdentity(candidate);
+  const pools = [verifier, home];
+  requireSeparatePools(pools);
   const account = managedAccounts(project, accessToken);
   const activate = initialActivation(origin, verifier, account, signal, browserKey, project, features.memberEntry);
-  const homeHandler = organization(origin, home, signal, features);
+  // Suspending existing memberships does not require a staff entry
+  // rollout or invitation delivery. Each enabled adapter gets its own login.
+  let lifecycle;
+  if (features.membershipManagement) {
+    const config = candidate.memberLifecycle;
+    if (typeof config?.notify !== 'function') throw new Error('Membership notification unavailable');
+    pools.push(config.manager, config.noticeObserver);
+    requireSeparatePools(pools);
+    lifecycle = memberLifecycle(config, features.membershipManagement, origin, project, account, signal);
+  }
+  const endIfCutOff = lifecycle?.endIfCutOff;
+  const homeHandler = organization(origin, home, signal, features, endIfCutOff);
   const routes = [activationRoutes(activate), organizationRoutes(homeHandler)];
+  if (lifecycle) routes.push(lifecycle.register);
   if (features.memberEntry) routes.push(memberRoutes(activate, homeHandler));
   if (features.staffInvitations) {
     if (typeof staff?.send !== 'function') throw new Error('Invitation delivery unavailable');
-    requireSeparatePools([verifier, home, staff.issuer, staff.observer]);
-    routes.push(invitationRoutes({ ...staff, origin, memberEntry: features.memberEntry }, features.staffInvitations));
+    requireSeparatePools([...pools, staff.issuer, staff.observer]);
+    routes.push(invitationRoutes({ ...staff, origin, endIfCutOff, memberEntry: features.memberEntry }, features.staffInvitations));
   }
   return createApiServer(undefined, webRoot, routes);
 }
