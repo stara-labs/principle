@@ -20,7 +20,13 @@ function credential(request: IncomingMessage) {
   return cookies?.length === 1 ? cookies[0].slice('__Host-principle='.length) : undefined;
 }
 
-async function readCommand(request: IncomingMessage) {
+type Command = { firm: string; requestId: string } & (
+  | { operation: 'issue'; email: string }
+  | { operation: 'correct'; reference: string; email: string }
+  | { operation: 'resend' | 'check' | 'cancel'; reference: string }
+);
+
+async function readCommand(request: IncomingMessage): Promise<Command | null> {
   const parts: Buffer[] = [];
   let length = 0;
   for await (const chunk of request) {
@@ -30,6 +36,7 @@ async function readCommand(request: IncomingMessage) {
   try {
     const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
     if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+    if (!['issue', 'correct', 'resend', 'check', 'cancel'].includes(input.operation)) return null;
     const fields = ['operation', 'firm', 'requestId'];
     if (input.operation !== 'issue') fields.push('reference');
     if (['issue', 'correct'].includes(input.operation)) fields.push('email');
@@ -37,6 +44,41 @@ async function readCommand(request: IncomingMessage) {
       ? input : null;
   } catch {
     return null;
+  }
+}
+
+function permittedWrite(request: IncomingMessage, origin: string) {
+  return request.method === 'POST' && !!origin && origin !== 'null' &&
+    request.headers.origin === origin && request.headers['content-type'] === 'application/json';
+}
+
+async function checkDelivery(deps: Invitations, digest: Buffer, firm: string, reference: string) {
+  const offer = await staffIssuer(deps.issuer).check(digest, firm, reference);
+  if (!offer) return null;
+  if (offer.delivery === 'unknown') {
+    const reconciled = await reconcileStaffSend(deps.observer, offer.firm, offer.recovery);
+    if (reconciled?.reference !== reference) return null;
+  }
+  return reference;
+}
+
+async function executeCommand(deps: Invitations, token: string | undefined, digest: Buffer, command: Command) {
+  const { issuer, observer, send } = deps;
+  const { firm, requestId } = command;
+  const args = [issuer, observer, send, token, firm, requestId] as const;
+  switch (command.operation) {
+    case 'issue':
+      return (await issueStaffInvitation(...args, command.email))?.reference;
+    case 'correct':
+      return (await correctStaffInvitation(...args, command.reference, command.email))?.reference;
+    case 'resend':
+      return (await resendStaffInvitation(...args, command.reference))?.reference;
+    case 'cancel': {
+      const cancelled = await cancelStaffInvitation(issuer, token, firm, requestId, command.reference);
+      return cancelled ? command.reference : null;
+    }
+    case 'check':
+      return checkDelivery(deps, digest, firm, command.reference);
   }
 }
 
@@ -51,7 +93,7 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
     response.end(JSON.stringify(body));
   };
   const token = credential(request);
-  const { issuer, observer, send, origin } = deps;
+  const { issuer, origin } = deps;
   try {
     const digest = sessionDigest(token);
     if (!digest) return reply(403);
@@ -64,34 +106,14 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
       }
       return reply(200, list);
     }
-    if (render || request.method !== 'POST' || !origin || origin === 'null'
-      || request.headers.origin !== origin || request.headers['content-type'] !== 'application/json') return reply(403);
+    if (render || !permittedWrite(request, origin)) return reply(403);
     const command = await readCommand(request);
     if (!command) return reply(400);
-    const { operation, firm, requestId, reference, email } = command;
-    const args = [issuer, observer, send, token, firm, requestId] as const;
-    let result;
-    switch (operation) {
-      case 'issue': result = await issueStaffInvitation(...args, email); break;
-      case 'correct': result = await correctStaffInvitation(...args, reference, email); break;
-      case 'resend': result = await resendStaffInvitation(...args, reference); break;
-      case 'cancel': result = await cancelStaffInvitation(issuer, token, firm, requestId, reference); break;
-      case 'check': {
-        const offer = await staffIssuer(issuer).check(digest, firm, reference);
-        if (!offer) return reply(409);
-        if (offer.delivery === 'unknown') {
-          const reconciled = await reconcileStaffSend(observer, offer.firm, offer.recovery);
-          if (reconciled?.reference !== reference) return reply(409);
-        }
-        result = true;
-        break;
-      }
-      default: return reply(400);
-    }
+    const reference = await executeCommand(deps, token, digest, command);
     // Always reload authorized state. Never expose internal receipts or a
     // possibly stale historical delivery result from an idempotent replay.
-    if (!result) return reply(409);
-    reply(200, { reference: result === true ? reference : result.reference });
+    if (!reference) return reply(409);
+    reply(200, { reference });
   } catch {
     reply(503);
   }

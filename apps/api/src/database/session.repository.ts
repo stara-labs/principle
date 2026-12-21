@@ -32,6 +32,16 @@ function continueIdleSession(pool: Pool, digest: Buffer, membership: string) {
   return measure(pool, digest, membership, extendIdle);
 }
 
+function verifiedScope(rows: Record<string, unknown>[], capability: ReadCapability, target: string) {
+  const scope = rows.length === 1 ? rows[0] : undefined;
+  const organizationId = scope?.organization_id;
+  const membershipId = scope?.membership_id;
+  if (!identifier(organizationId) || !identifier(membershipId)) return null;
+  const authorizedTarget = capability === 'read-own-profile' ? membershipId : organizationId;
+  if (authorizedTarget !== target.toLowerCase()) return null;
+  return Object.freeze({ organizationId, membershipId });
+}
+
 // Keep the guard's locks until this same client commits the authorized operation.
 async function runScopedRead<T>(pool: Pool, digest: Buffer, capability: ReadCapability,
   target: string, operation: ScopedRead<T>): Promise<T | null> {
@@ -46,16 +56,13 @@ async function runScopedRead<T>(pool: Pool, digest: Buffer, capability: ReadCapa
     const { rows } = await client.query<Record<string, unknown>>(
       'SELECT organization_id, membership_id FROM firm_access.request_context($1, $2, $3)',
       [digest, capability, target]);
-    const scope = rows.length === 1 ? rows[0] : undefined;
-    const organizationId = scope?.organization_id;
-    const membershipId = scope?.membership_id;
-    if (!identifier(organizationId) || !identifier(membershipId) ||
-        (capability === 'read-own-profile' ? membershipId : organizationId) !== target.toLowerCase()) {
+    const scope = verifiedScope(rows, capability, target);
+    if (!scope) {
       await client.query('ROLLBACK');
       discard = false;
       return null;
     }
-    const result = await operation(client, Object.freeze({ organizationId, membershipId }));
+    const result = await operation(client, scope);
     const end = await client.query(result == null ? 'ROLLBACK' : 'COMMIT');
     discard = false;
     return !disconnected && end.command === 'COMMIT' ? result : null;
