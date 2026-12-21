@@ -47,6 +47,22 @@ for check in 'operator startup rejects role membership' 'operator startup reject
     'excluded offer / stale confirmation denied by server' 'excluded member / fresh challenge denied' \
     'excluded administrator / profile denied' 'member entry only / no invitation route' \
     'excluded firm / no member success receipts' 'excluded offer / no membership' \
+    'membership rollout / scoped refusal receipts before target lookup' \
+    'membership rollout / included change revokes existing session' \
+    'administrator only / active ordinary member cannot enter' 'administrator only / fresh ordinary member sign-in refused' \
+    'sole administrator / fresh sign-in reaches management' 'sole administrator / repeated sign-in retires previous session' \
+    'sole administrator / panel action cuts off member' 'sole administrator / both entries attributed to current administrator' \
+    'membership page / excluded control count' 'membership page / denied stale confirmation' \
+    'membership page / denied fresh read after withdrawal' 'membership page / stale command leaves member session open' \
+    'staff access / delayed cutoff retains guidance after Back' 'staff access / Cancel restores keyboard focus' \
+    'staff access / suspend hover contrast light' 'staff access / suspend hover contrast dark' \
+    'staff access / remove hover contrast light' 'staff access / remove hover contrast dark' \
+    'staff access / verified administrator action terminates the other handle' \
+    'staff access / known cutoff message' 'staff access / restored member can sign in again' \
+    'staff access / removal leaves no actions' 'audit rollback / pending offer retained' \
+    'delayed cutoff / evidence records only the actual cancellation' \
+    'issuer race / suspend commits first / only unaccepted offer in cancellation evidence' \
+    'issuer race / accept commits first / retained active sessions' \
     'manual firm code / fresh challenge' 'manual firm code / correct organization' \
     'return / failed rotation preserves prior handle'; do
   grep -Eq "^[[:space:]]*ok [0-9]+ - $check$" "$log" ||

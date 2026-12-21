@@ -24,6 +24,7 @@ function required(value: unknown) {
 
 type AuthenticatorProps = {
   returning?: boolean;
+  reauthorize?: 'suspend' | 'reactivate' | 'remove';
   tenant: string;
   complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void;
 };
@@ -34,6 +35,35 @@ async function providerKey() {
   });
   if (!response.ok) throw new Error('Unavailable');
   return required((await response.json()).key);
+}
+
+function useProvider(tenant: string, onHide: () => void) {
+  const api = useRef('');
+  const present = useRef(false);
+  useLayoutEffect(() => {
+    present.current = true;
+    const clear = () => {
+      present.current = false;
+      onHide();
+      api.current = '';
+    };
+    window.addEventListener('pagehide', clear);
+    return () => {
+      present.current = false;
+      window.removeEventListener('pagehide', clear);
+    };
+  }, []);
+
+  async function signIn(data: FormData) {
+    api.current = await providerKey();
+    // A cancelled verification must not send credentials after the key arrives.
+    if (!present.current) return;
+    return google(api.current, 'v1/accounts:signInWithPassword', {
+      tenantId: tenant, email: data.get('email'), password: data.get('password'), returnSecureToken: true,
+    });
+  }
+
+  return { api, signIn };
 }
 
 function challenge(pending: unknown, info?: { totpInfo?: object; mfaEnrollmentId?: string }[]): Challenge | null {
@@ -48,18 +78,14 @@ async function enroll(api: string, tenant: string, token: string): Promise<Setup
   return { token, session: required(totpSessionInfo.sessionInfo), secret: required(totpSessionInfo.sharedSecretKey) };
 }
 
-function useAuthenticator({ tenant, complete, returning }: AuthenticatorProps) {
+function useAuthenticator({ tenant, complete, returning, reauthorize }: AuthenticatorProps) {
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
-  const api = useRef('');
+  const { api, signIn } = useProvider(tenant, () => setStep(undefined));
   const active = useRef(false);
-  const allowEnrollment = !retry && !returning;
-  useLayoutEffect(() => {
-    const clear = () => { setStep(undefined); api.current = ''; };
-    window.addEventListener('pagehide', clear);
-    return () => window.removeEventListener('pagehide', clear);
-  }, []);
+  // Only initial sign-in can enroll a factor, never a reauthorization.
+  const allowEnrollment = !retry && !returning && !reauthorize;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,10 +97,8 @@ function useAuthenticator({ tenant, complete, returning }: AuthenticatorProps) {
     let enrolling = step && 'secret' in step;
     try {
       if (!step) {
-        api.current = await providerKey();
-        const result = await google(api.current, 'v1/accounts:signInWithPassword', {
-          tenantId: tenant, email: data.get('email'), password: data.get('password'), returnSecureToken: true,
-        });
+        const result = await signIn(data);
+        if (result === undefined) return;
         if (result.mfaPendingCredential) {
           const next = challenge(result.mfaPendingCredential, result.mfaInfo);
           if (!next) return complete(null, 'access');
@@ -100,8 +124,7 @@ function useAuthenticator({ tenant, complete, returning }: AuthenticatorProps) {
         complete(required(login.idToken));
       }
     } catch (error) {
-      const rejection = enrolling ? 'enrollment' : 'access';
-      complete(null, error instanceof Rejected ? rejection : 'provider');
+      complete(null, error instanceof Rejected ? (enrolling ? 'enrollment' : 'access') : 'provider');
     } finally {
       active.current = false;
       setBusy(false);
@@ -111,35 +134,63 @@ function useAuthenticator({ tenant, complete, returning }: AuthenticatorProps) {
   return { step, retry, busy, submit };
 }
 
-function titleFor(step?: Step) {
-  if (!step) return 'Sign in with your work email';
-  return 'secret' in step ? 'Set up your authenticator' : 'Enter your authenticator code';
+function promptFor(step: Step | undefined, retry: boolean, reauthorize: AuthenticatorProps['reauthorize']) {
+  if (step) return { title: 'secret' in step ? 'Set up your authenticator' : 'Enter your authenticator code' };
+  if (reauthorize) return {
+    title: 'Verify your administrator account',
+    instruction: 'Use your own work email and password, then your authenticator code.',
+  };
+  return {
+    title: 'Sign in with your work email',
+    instruction: retry ? 'Authenticator added. Sign in again and use a new code.' :
+      'Use the verified account from your invitation. For help, ask an authorized firm administrator. If you’re locked out as an administrator, contact your Principle onboarding contact.',
+  };
+}
+
+type VerificationProps = {
+  step: Step | undefined;
+  busy: boolean;
+  reauthorize: AuthenticatorProps['reauthorize'];
+  submit(event: React.FormEvent<HTMLFormElement>): Promise<void>;
+};
+
+function VerificationForm({ step, submit, reauthorize, busy }: VerificationProps) {
+  const isDestructive = step && (reauthorize === 'remove' || reauthorize === 'suspend');
+  const verify = step ? 'Verify and ' + reauthorize : 'Verify identity';
+  const signIn = step ? 'Verify code' : 'Sign in';
+  return <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">
+    {step ? <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label> :
+      <><label>Work email<input type="email" name="email" autoComplete="username" required /></label>
+        <label>Password<input type="password" name="password" autoComplete="current-password" required /></label></>}
+    <button disabled={busy} className={isDestructive ? styles.destructive : undefined}>
+      {reauthorize ? verify : signIn}
+    </button>
+  </form>;
 }
 
 function Authenticator(props: AuthenticatorProps) {
-  const { returning } = props;
+  const { returning, reauthorize } = props;
   const { step, retry, busy, submit } = useAuthenticator(props);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current?.focus();
   }, [step]);
 
+  const Container = reauthorize ? 'div' : 'main';
+  const Heading = reauthorize ? 'h3' : 'h1';
   const setup = step && 'secret' in step;
-  const describedBy = returning ? 'signin-instruction rotation' : 'signin-instruction';
-  return <main className={styles.entry}>
-    <h1 aria-describedby={step ? undefined : describedBy} tabIndex={-1} ref={heading}>{titleFor(step)}</h1>
-    {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
-      'Use the verified account from your invitation. For help, ask an authorized firm administrator. If you’re locked out as an administrator, contact your Principle onboarding contact.'}</p>}
+  const { title, instruction } = promptFor(step, retry, reauthorize);
+  const showRotation = returning && !reauthorize;
+  const describedBy = showRotation ? 'signin-instruction rotation' : 'signin-instruction';
+  return <Container className={reauthorize ? styles.verification : styles.entry}>
+    <Heading aria-describedby={step ? undefined : describedBy}
+      tabIndex={-1} ref={heading}>{title}</Heading>
+    {!step && <p id="signin-instruction">{instruction}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
-    {returning && <p id="rotation">Signing in again will end your previous sessions for this firm.</p>}
-    <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">
-      {step ? <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label> :
-        <><label>Work email<input type="email" name="email" autoComplete="username" required /></label>
-          <label>Password<input type="password" name="password" autoComplete="current-password" required /></label></>}
-      <button disabled={busy}>{step ? 'Verify code' : 'Sign in'}</button>
-    </form>
+    {showRotation && <p id="rotation">Signing in again will end your previous sessions for this firm.</p>}
+    <VerificationForm step={step} submit={submit} busy={busy} reauthorize={reauthorize} />
     <p role="status">{busy ? 'Checking your account…' : ''}</p>
-  </main>;
+  </Container>;
 }
 
 export { Authenticator };

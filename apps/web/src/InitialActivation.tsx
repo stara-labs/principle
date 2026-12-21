@@ -4,7 +4,7 @@ import { EntryFailure } from './EntryFailure';
 import styles from './EntryFailure.module.css';
 import { Authenticator } from './Authenticator';
 
-function SignIn({ hint }: { hint?: string }) {
+function SignIn({ hint, accessEnded }: { hint?: string; accessEnded?: boolean }) {
   const [tenant, setTenant] = useState(hint ?? '');
   const [status, setStatus] = useState<'access' | 'provider' | 'checking'>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -25,7 +25,8 @@ function SignIn({ hint }: { hint?: string }) {
   if (status === 'checking') return <main className={styles.entry}><p role="status">Checking access…</p></main>;
   if (status) return <EntryFailure reason={status} startSignIn={restart} />;
   if (!tenant) return <main className={styles.entry}>
-    <h1 tabIndex={-1} ref={heading}>Return to your firm</h1>
+    <h1 tabIndex={-1} ref={heading} aria-describedby={accessEnded ? 'access-ended' : undefined}>Return to your firm</h1>
+    {accessEnded && <p id="access-ended">You no longer have access to this firm. Contact your firm administrator if you think this is a mistake.</p>}
     <p id="firm-instruction">Use the firm code supplied by your onboarding contact. Never enter a sign-in code or invitation link here.</p>
     <form method="post" onSubmit={event => {
       event.preventDefault();

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { StaffAccess } from './Members';
 import { Invitations } from './Invitations';
 import { SessionCountdown } from './SessionCountdown';
 import styles from './Organization.module.css';
@@ -8,7 +9,7 @@ type Scope = {
   role: 'administrator' | 'member';
   member: string;
   firm: string;
-  capabilities?: { inviteMembers: boolean; viewOwnProfile: boolean };
+  capabilities?: { inviteMembers: boolean; viewOwnProfile: boolean; manageMembers: boolean };
 };
 type Profile = { displayName: string; email: string };
 type Status = 'checking' | 'open' | 'unavailable' | 'ending' | 'uncertain' | 'ended';
@@ -75,8 +76,9 @@ function OwnProfile({ scope, role, profile, inspect, close }: ProfileProps) {
   </section>;
 }
 
-async function readProfile(scope: Scope): Promise<Profile | null> {
+async function readProfile(scope: Scope): Promise<Profile | 'cutoff' | null> {
   const response = await request('profile', scope.member);
+  if (response.status === 410) return 'cutoff';
   if (response.status !== 200) return null;
   const result = await response.json();
   if (result?.role !== scope.role || result.name !== scope.name) return null;
@@ -108,15 +110,31 @@ function watchSession(invalidate: () => void, signedOut: () => void) {
   return { session, close };
 }
 
-function useOrganizationSession() {
+function validEntry(entry: Scope | undefined): entry is Scope {
+  if (typeof entry?.name !== 'string' || !entry.name.trim() || !entry.member || !entry.firm) return false;
+  return entry.role === 'administrator' || (entry.role === 'member' && entry.capabilities?.viewOwnProfile === true);
+}
+
+function useOrganizationSession(onAccessEnded: () => void) {
   const [scope, setScope] = useState<Scope>();
   const [status, setStatus] = useState<Status>('checking');
   const ending = useRef(false);
+  // A confirmed cutoff belongs to the signed-in organization, even when
+  // the staff panel that requested it has already closed.
+  const presented = useRef(false);
+  function cutOff() {
+    if (!presented.current) return;
+    presented.current = false;
+    onAccessEnded();
+  }
   const channel = useRef<BroadcastChannel | null>(null);
   const unavailable = () => setStatus(previous => previous === 'open' ? 'unavailable' : previous);
   useEffect(() => {
     let current = true;
-    const invalidate = () => { current = false; };
+    const invalidate = () => {
+      current = false;
+      presented.current = false;
+    };
     const { session, close } = watchSession(invalidate, () => {
       setScope(undefined);
       setStatus('unavailable');
@@ -125,10 +143,9 @@ function useOrganizationSession() {
     request('entry').then(async response => {
       const entry = response.status === 200 && await response.json();
       if (!current) return;
-      if (typeof entry?.name !== 'string' || !entry.name.trim() || !entry.member || !entry.firm ||
-          !(entry.role === 'administrator' || (entry.role === 'member' && entry.capabilities?.viewOwnProfile === true))) {
-        return setStatus('unavailable');
-      }
+      if (response.status === 410) return onAccessEnded();
+      if (!validEntry(entry)) return setStatus('unavailable');
+      presented.current = true;
       setScope(entry);
       setStatus('open');
     }).catch(() => { if (current) setStatus('unavailable'); });
@@ -138,6 +155,7 @@ function useOrganizationSession() {
   async function end(restart = false) {
     if (ending.current) return;
     ending.current = true;
+    presented.current = false;
     setStatus('ending');
     try {
       const response = await request('logout', scope?.member);
@@ -153,7 +171,7 @@ function useOrganizationSession() {
     }
   }
 
-  return { scope, status, unavailable, end };
+  return { scope, status, unavailable, cutOff, end };
 }
 
 type ActionsProps = {
@@ -161,15 +179,22 @@ type ActionsProps = {
   role: string;
   invite: boolean;
   toggleInvite(): void;
+  cutOff(): void;
   unavailable(): void;
 };
 
+function InviteButton({ invite, toggleInvite }: Pick<ActionsProps, 'invite' | 'toggleInvite'>) {
+  return <button type="button" className={invite ? styles.secondary : styles.primary} onClick={toggleInvite}>
+    {invite ? 'Back to organization' : 'Invite a Firm Member'}
+  </button>;
+}
+
 // Keep an uncertain invitation mounted while the user visits another panel.
-function InvitationPanel({ scope, invite, unavailable }: Omit<ActionsProps, 'role' | 'toggleInvite'>) {
+function InvitationPanel({ scope, invite, unavailable, cutOff }: Omit<ActionsProps, 'role' | 'toggleInvite'>) {
   const [pending, setPending] = useState(false);
   return <>
     {(invite || pending) && <div hidden={!invite}>
-      <Invitations expectedFirm={scope.firm} onDenied={unavailable} retain={setPending} />
+      <Invitations expectedFirm={scope.firm} onDenied={unavailable} onAccessEnded={cutOff} retain={setPending} />
     </div>}
     {!invite && pending && <p role="status">Reopen invitations to check the pending action before sending again.</p>}
   </>;
@@ -179,21 +204,30 @@ function hasInvitationAction(scope: Scope) {
   return scope.role === 'administrator' && scope.capabilities?.inviteMembers === true;
 }
 
+function hasManagementAction(scope: Scope) {
+  return scope.role === 'administrator' && scope.capabilities?.manageMembers === true;
+}
+
 function homeGuidance(scope: Scope) {
+  if (hasManagementAction(scope)) return 'Review and manage access to your firm.';
   if (hasInvitationAction(scope)) return 'Invite staff and check the status of pending invitations.';
   if (scope.capabilities?.viewOwnProfile === true) return 'Check your name and work email on your profile.';
   return 'Check your firm and role. Contact support if you need help.';
 }
 
-function OrganizationActions({ scope, role, invite, toggleInvite, unavailable }: ActionsProps) {
+function OrganizationActions({ scope, role, invite, toggleInvite, unavailable, cutOff }: ActionsProps) {
+  const [members, setMembers] = useState(false);
   const [profile, setProfile] = useState<Profile | 'loading'>();
   const canInvite = hasInvitationAction(scope);
+  const canInspect = scope.capabilities?.viewOwnProfile === true;
+  const atHome = !members && !invite;
 
   async function inspect() {
-    if (scope.capabilities?.viewOwnProfile !== true || profile) return;
+    if (!canInspect || profile) return;
     setProfile('loading');
     try {
       const result = await readProfile(scope);
+      if (result === 'cutoff') return cutOff();
       if (!result) return unavailable();
       setProfile(result);
     } catch {
@@ -202,12 +236,13 @@ function OrganizationActions({ scope, role, invite, toggleInvite, unavailable }:
   }
 
   return <>
-    {canInvite && !profile && <button type="button" className={invite ? styles.secondary : styles.primary} onClick={toggleInvite}>
-      {invite ? 'Back to organization' : 'Invite a Firm Member'}
-    </button>}
-    {scope.capabilities?.viewOwnProfile === true && !invite &&
+    {hasManagementAction(scope) && !profile && !invite &&
+      <StaffAccess className={styles.profileAction} member={scope.member} open={members} toggle={() => setMembers(!members)}
+        unavailable={unavailable} cutOff={cutOff} />}
+    {canInvite && !members && !profile && <InviteButton invite={invite} toggleInvite={toggleInvite} />}
+    {canInspect && atHome &&
       <OwnProfile scope={scope} role={role} profile={profile} inspect={inspect} close={() => setProfile(undefined)} />}
-    {canInvite && <InvitationPanel scope={scope} invite={invite} unavailable={unavailable} />}
+    {canInvite && <InvitationPanel scope={scope} invite={invite} unavailable={unavailable} cutOff={cutOff} />}
   </>;
 }
 
@@ -240,13 +275,17 @@ function AccessStatus({ status, heading, end, logout }: StatusProps) {
   </main>;
 }
 
-function Organization() {
-  const { scope, status, unavailable, end } = useOrganizationSession();
+function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
+  const { scope, status, unavailable, cutOff, end } = useOrganizationSession(onAccessEnded);
   const [invite, setInvite] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const source = useMemo(() => {
     async function sample(action: 'time' | 'continue') {
       const response = await request(action, scope?.member);
+      if (response.status === 410) {
+        cutOff();
+        return null;
+      }
       return response.status === 200 ? response.json() : null;
     }
     return { read: () => sample('time'), continueSession: () => sample('continue'), unavailable };
@@ -270,7 +309,7 @@ function Organization() {
     <p>{homeGuidance(scope)} Don’t enter client information here.</p>
     <SessionCountdown source={source} />
     <OrganizationActions scope={scope} role={role} invite={invite} toggleInvite={() => setInvite(!invite)}
-      unavailable={unavailable} />
+      unavailable={unavailable} cutOff={cutOff} />
     {logout}
     <Help />
   </main>;

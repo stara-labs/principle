@@ -7,8 +7,8 @@ A fresh ordinary install through **002** has three tables in `public`.
 The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Schema through 009** includes 25 tables and 21 foreign keys, including the baseline.
-<!-- erd:rules b14da083b0c09e795b7a4cedc3947733283931fc4b3f2349c0a7ef042c05ec42 -->
+**Schema through 010** includes 28 tables and 25 foreign keys, including the baseline.
+<!-- erd:rules ac2e2e4d21867271fa3538bd000b0d3a2d9d5abdeaff7e485fed358fee13b87a -->
 
 Use the migration ledger to identify an environment's installed version.
 
@@ -45,6 +45,7 @@ erDiagram
         uuid partner_id UK
         boolean active
         integer invitation_minutes
+        integer reauthentication_minutes
     }
     identity_tenants {
         uuid organization_id PK, FK
@@ -81,6 +82,7 @@ erDiagram
         text display_name "nullable"
         timestamptz removed_at "nullable"
         timestamptz reactivated_at "nullable"
+        uuid access_version
     }
     sessions {
         bytea token_hash PK
@@ -90,6 +92,7 @@ erDiagram
         timestamptz idle_until
         timestamptz hard_until
         timestamptz revoked_at "nullable"
+        boolean membership_ended
     }
     organizations ||--o| identity_tenants : "organization_id"
     approvals ||..o| invitations : "approval_id"
@@ -202,7 +205,7 @@ the original offer and `invitation_id` its replacement. Only the `issue`
 operation has no target. Every link below includes `organization_id` and
 references the parent's `(organization_id, id)`.
 
-<!-- erd:tables firm_access staff_invitations staff_actions -->
+<!-- erd:tables firm_access staff_invitations staff_actions membership_actions -->
 ```mermaid
 erDiagram
     staff_invitations {
@@ -230,10 +233,22 @@ erDiagram
         timestamptz sender_ack_at "nullable"
         bigint ordinal
     }
+    membership_actions {
+        uuid id PK
+        uuid organization_id FK
+        uuid actor_id FK
+        uuid request_id
+        uuid target_id FK
+        uuid prior_version
+        text target_role
+        text operation
+    }
     memberships ||..o{ staff_invitations : "issuer_id"
     memberships ||..o{ staff_actions : "actor_id"
     staff_invitations ||..o{ staff_actions : "invitation_id"
     staff_invitations |o..o{ staff_actions : "target_id"
+    memberships ||..o{ membership_actions : "actor_id"
+    memberships ||..o{ membership_actions : "target_id"
 ```
 <!-- /erd:tables -->
 
@@ -274,6 +289,32 @@ profile through this feature in an excluded firm. Keep staff entry disabled
 pending the separate API, candidate, security and human checks
 for [PRI-41](https://linear.app/principle-tax/issue/PRI-41).
 
+### Membership lifecycle upgrade
+
+Only the database-tools command `node src/migrate.ts migrate-lifecycle` opts
+into [010](../../deploy/database/migrations/010-membership-lifecycle.sql).
+It installs no runtime login or grants to customer roles. The
+[disposable fixture](../../tests/integration/fixtures/access/lifecycle.ts)
+separates four existing roles from the membership manager (directory,
+transition and cutoff check) and the notification observer (append one
+outcome). Neither gets direct table access or the internal MFA predicate.
+The 010 upgrade preserves the administrator-only `organization_entry(bytea)`
+contract and grants. It delegates to the 009 entry function with an empty
+member scope, matching `sign_in`. This admits current administrators of
+either invitation origin and denies ordinary members.
+Both directory and change functions require an explicit server scope. They
+use the verified session’s firm under lock, including for replay and denials.
+Keep tools compatible with the highest installed version on rollback.
+
+A confirmation names the membership, current role and `access_version`.
+Changing the role, standing, name or verified address invalidates open
+confirmations. Each firm may commit a request ID once and change a given
+target version once. The command journal keeps opaque identifiers and
+the approved operation for idempotency. It cannot authorize a new change.
+A session marked `membership_ended` must be revoked. The firm's
+`reauthentication_minutes` ranges from 1 to 10 and defaults to 10,
+independently of invitation lifetime.
+
 ## Protected audit
 
 The following tables are in `protected_audit`. The parent `organizations`
@@ -281,7 +322,7 @@ is in `firm_access`. Initial delivery outcomes reference the protected
 event's `receipt_id` and cascade on deletion. Diagnostic records can expire
 independently.
 
-<!-- erd:tables protected_audit events initial_delivery diagnostics -->
+<!-- erd:tables protected_audit events initial_delivery diagnostics membership_effects membership_notices -->
 ```mermaid
 erDiagram
     events {
@@ -313,11 +354,40 @@ erDiagram
         timestamptz occurred_at
         integer elapsed_ms
     }
+    membership_effects {
+        uuid receipt_id PK, FK
+        uuid action_id "nullable"
+        uuid target_id "nullable"
+        text target_role "nullable"
+        text target_email "nullable"
+        text prior_state "nullable"
+        text resulting_state "nullable"
+        text reason
+        boolean reauthenticated "nullable"
+        integer sessions_revoked
+        uuid[] invitations_cancelled
+        boolean notification_required
+    }
+    membership_notices {
+        uuid receipt_id PK, FK
+        timestamptz observed_at
+        text outcome
+    }
     organizations ||..o{ events : "organization_id"
     events ||--o{ initial_delivery : "receipt_id"
     organizations ||..o{ diagnostics : "organization_id"
+    events ||--o| membership_effects : "receipt_id"
+    membership_effects ||--o| membership_notices : "receipt_id"
 ```
 <!-- /erd:tables -->
+
+Membership receipts keep verified actor and target snapshots, the authority
+or transition outcome, session count, canceled offer IDs and any required
+notification. Only invitation IDs returned by the cancellation update at the
+post-lock cutoff are recorded. A partial unique index permits at most one
+required notice per action. Both detail tables cascade with the existing
+protected core receipt under its two-year retention and case holds. The directory never
+reads these historical addresses.
 
 Staff receipts retain event-time snapshots. The copied identifiers have
 no foreign keys back to staff actions or invitations. A partial unique

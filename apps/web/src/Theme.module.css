@@ -5,12 +5,17 @@
   --principle-type-supporting: 450 .75rem/.9375rem var(--principle-font);
   --principle-type-control-label: 500 .75rem/1rem var(--principle-font);
   --principle-space-related-text: 3px;
+  --principle-space-2: 8px;
+  --principle-row-minimum: 44px;
+  --principle-row-gap: 6px;
+  --principle-control-standard: 32px;
   --principle-space-3: 12px;
   --principle-space-4: 16px;
   --principle-control-compact: 28px;
   --principle-button-padding-inline: 10px;
   --principle-radius-control: 6px;
   --principle-color-surface-primary: #fff;
+  --principle-color-border-subtle: #e5e5e9;
   --principle-color-border-strong: #c9c9d0;
   --principle-color-text-primary: #17171b;
   --principle-color-text-muted: #6d6d77;
@@ -26,6 +31,7 @@
 @media (prefers-color-scheme: dark) {
   .theme, body:has(.theme) { --principle-color-surface-primary: #17171b; }
   .theme {
+    --principle-color-border-subtle: #29292f;
     --principle-color-border-strong: #45454e;
     --principle-color-text-primary: #f4f4f6;
     --principle-color-text-muted: #9a9aa4;

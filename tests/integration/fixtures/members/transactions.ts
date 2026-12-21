@@ -5,7 +5,8 @@ import type { Pool, PoolClient } from 'pg';
 // Hold a real completed statement uncommitted and observe the second
 // backend waiting for it. Never infer ordering from timers or response order.
 async function ordered<A, B>(db: Pool, first: Pool, second: Pool,
-  before: (client: PoolClient) => Promise<A>, after: (client: PoolClient) => Promise<B>) {
+  before: (client: PoolClient) => Promise<A>, after: (client: PoolClient) => Promise<B>,
+  whileBlocked?: (leader: PoolClient) => Promise<void>) {
   const leader = await first.connect();
   try {
     const waiter = await second.connect();
@@ -22,6 +23,7 @@ async function ordered<A, B>(db: Pool, first: Pool, second: Pool,
           if (performance.now() > deadline) assert.fail('race / second backend did not reach the first transaction');
           await delay(10);
         }
+        await whileBlocked?.(leader);
         await leader.query('COMMIT');
         return [result, await waiting] as const;
       } finally {

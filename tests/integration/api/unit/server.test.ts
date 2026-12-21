@@ -180,7 +180,10 @@ for (const path of ['/', '/preview/cpa', '/preview/client?review=1', '/preview/e
   });
 }
 
-for (const path of ['/api/staff/verification', '/api/staff/activation', '/api/organization/profile']) {
+for (const path of [
+  '/api/staff/verification', '/api/staff/activation', '/api/organization/profile',
+  '/api/admin/members', '/api/admin/members/change',
+]) {
   test('default API leaves POST ' + path + ' unregistered', async t => {
     const origin = await listen(t);
     const response = await fetch(origin + path, {

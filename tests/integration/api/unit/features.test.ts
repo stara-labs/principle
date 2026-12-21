@@ -25,6 +25,10 @@ for (const [reason, settings] of [
   ['unscoped member flag', { organization: true, memberEntry: true }],
   ['invalid member firm', { organization: true, memberEntry: ['other'] }],
   ['empty member list', { organization: true, memberEntry: [] }],
+  ['management without organization entry', { membershipManagement: 'all' }],
+  ['unscoped management flag', { organization: true, membershipManagement: true }],
+  ['invalid management firm', { organization: true, membershipManagement: ['other'] }],
+  ['empty management list', { organization: true, membershipManagement: [] }],
   ['null settings', null],
 ] as const) {
   test('startup rejects ' + reason, () => {
@@ -61,6 +65,21 @@ for (const [name, rollout, actor, expected] of [
   test('profile capabilities / ' + name, () => {
     const features = resolveFeatures({ organization: true, memberEntry: rollout });
     assert.equal(entryCapabilities(features, actor).viewOwnProfile, expected);
+  });
+}
+
+for (const [label, membershipManagement, actor, expected] of [
+  ['absent', undefined, admin, false],
+  ['off', false, admin, false],
+  ['all firms', 'all', admin, true],
+  ['included administrator', [north], admin, true],
+  ['excluded administrator', [south], admin, false],
+  ['ordinary member', [north], { ...admin, role: 'member' }, false],
+  ['unknown role', 'all', { ...admin, role: 'other' }, false],
+] as const) {
+  test('membership capability / ' + label, () => {
+    const features = resolveFeatures({ organization: true, membershipManagement });
+    assert.equal(entryCapabilities(features, actor).manageMembers, expected);
   });
 }
 
@@ -109,6 +128,23 @@ test('startup rejects a shared invitation and organization login pool', t => {
   assert.throws(() => onboarding({ ...setup, staff }), /Separate database pools/);
 });
 
+const managementOnly = { organization: true, membershipManagement: [north] } as const;
+
+test('management requires a notification adapter', t => {
+  assert.throws(() => onboarding({ ...candidate(t), features: managementOnly }), /Membership notification unavailable/);
+});
+
+for (const shared of ['home', 'verifier', 'manager', 'issuer', 'observer'] as const) {
+  test('management rejects reuse of ' + shared + ' pool for notifications', t => {
+    const setup = candidate(t);
+    const staff = { issuer: returnedRows(t, []), observer: returnedRows(t, []), send: async () => 'failed' as const };
+    const pools = { ...setup, ...staff, manager: returnedRows(t, []) };
+    const memberLifecycle = { manager: pools.manager, noticeObserver: pools[shared], notify: async () => 'unknown' as const };
+    const features = { ...setup.features, ...managementOnly };
+    assert.throws(() => onboarding({ ...setup, features, memberLifecycle, staff }), /Separate database pools/);
+  });
+}
+
 async function host(t: TestContext, features?: FeatureSettings, staff?: Parameters<typeof onboarding>[0]['staff']) {
   const webRoot = await mkdtemp(join(tmpdir(), 'principle-features-'));
   t.after(() => rm(webRoot, { recursive: true, force: true }));
@@ -129,7 +165,7 @@ async function host(t: TestContext, features?: FeatureSettings, staff?: Paramete
 for (const [method, path] of [
   ['GET', '/activate'], ['GET', '/sign-in'], ['GET', '/organization'],
   ['GET', '/join'], ['POST', '/api/staff/verification'], ['POST', '/api/staff/activation'],
-  ['POST', '/api/organization/profile'],
+  ['POST', '/api/organization/profile'], ['POST', '/api/admin/members'], ['POST', '/api/admin/members/change'],
   ['POST', '/api/initial/activation'], ['POST', '/api/organization/entry'],
   ['GET', '/api/admin/invitations'], ['POST', '/api/admin/invitations'],
 ] as const) {
@@ -144,7 +180,7 @@ for (const [method, path, status] of [
   ['GET', '/organization', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
   ['POST', '/api/organization/entry', 403], ['GET', '/admin/invitations', 404],
   ['GET', '/join', 404], ['POST', '/api/staff/verification', 404], ['POST', '/api/staff/activation', 404],
-  ['POST', '/api/organization/profile', 404],
+  ['POST', '/api/organization/profile', 404], ['POST', '/api/admin/members', 404], ['POST', '/api/admin/members/change', 404],
   ['GET', '/api/admin/invitations', 404], ['POST', '/api/admin/invitations', 404],
 ] as const) {
   test('organization only / ' + method + ' ' + path + ' returns ' + status, async t => {
