@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { entryCapabilities, resolveFeatures, type FeatureSettings } from '../../../../apps/api/src/features.ts';
+import { onboarding } from '../../../../apps/api/src/onboarding.ts';
+import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
+import { reserveLoopback } from '../../fixtures/loopback.ts';
+import { returnedRows } from '../../fixtures/repository.ts';
+
+const north = '11111111-1111-4111-8111-111111111111';
+const south = '22222222-2222-4222-8222-222222222222';
+const admin = { firm: north, role: 'administrator' };
+
+for (const [reason, settings] of [
+  ['unknown option', { staffInvitation: 'all' }],
+  ['string flag', { organization: 'true' }],
+  ['invitation rollout without organization entry', { staffInvitations: 'all' }],
+  ['ambiguous rollout', { organization: true, staffInvitations: true }],
+  ['empty allowlist', { organization: true, staffInvitations: [] }],
+  ['invalid firm in list', { organization: true, staffInvitations: [north, 'other'] }],
+  ['null settings', null],
+] as const) {
+  test('startup rejects ' + reason, () => {
+    // Exercise values outside the TypeScript contract at the configuration boundary.
+    assert.throws(() => resolveFeatures(settings as FeatureSettings), /Invalid|require/);
+  });
+}
+
+for (const [name, rollout, actor, expected] of [
+  ['off by default', undefined, admin, false],
+  ['explicitly disabled', false, admin, false],
+  ['administrator in all-firm rollout', 'all', admin, true],
+  ['member has no administrator action', 'all', { ...admin, role: 'member' }, false],
+  ['unknown role has no administrator action', 'all', { ...admin, role: 'other' }, false],
+  ['administrator in pilot firm', [north], admin, true],
+  ['administrator in unrelated firm', [south], admin, false],
+] as const) {
+  test('entry capabilities / ' + name, () => {
+    const features = resolveFeatures({ organization: true, staffInvitations: rollout });
+    assert.deepEqual(entryCapabilities(features, actor), { inviteMembers: expected });
+  });
+}
+
+test('changing the source list after startup cannot expand the rollout', () => {
+  const firms = [south];
+  const features = resolveFeatures({ organization: true, staffInvitations: firms });
+  firms.push(north);
+  assert.equal(entryCapabilities(features, admin).inviteMembers, false);
+});
+
+test('registration cannot replace another feature’s page', () => {
+  assert.throws(() => createApiServer(undefined, undefined, [
+    routes => routes.page('/organization'),
+    routes => routes.page('/organization'),
+  ]), /Duplicate feature route/);
+});
+
+test('registration cannot replace the readiness check', () => {
+  assert.throws(() => createApiServer(undefined, undefined, [
+    routes => routes.page('/health/ready'),
+  ]), /Duplicate feature route/);
+});
+
+function candidate(t: TestContext) {
+  return {
+    origin: 'https://example.test', project: 'example-project', browserKey: 'synthetic',
+    webRoot: 'unused', accessToken: async () => 'fixture', signal() {},
+    verifier: returnedRows(t, []), home: returnedRows(t, []),
+    features: { organization: true, staffInvitations: 'all' } as const,
+  };
+}
+
+for (const key of ['project', 'browserKey', 'webRoot'] as const) {
+  test('startup rejects blank ' + key, t => {
+    assert.throws(() => onboarding({ ...candidate(t), [key]: ' ' }), /Onboarding configuration unavailable/);
+  });
+}
+
+test('startup requires an invitation sender for an enabled rollout', t => {
+  assert.throws(() => onboarding(candidate(t)), /Invitation delivery unavailable/);
+});
+
+test('startup rejects a shared invitation and organization login pool', t => {
+  const setup = candidate(t);
+  const staff = { issuer: setup.home, observer: returnedRows(t, []), send: async () => 'failed' as const };
+  assert.throws(() => onboarding({ ...setup, staff }), /Separate database pools/);
+});
+
+async function host(t: TestContext, features?: FeatureSettings, staff?: Parameters<typeof onboarding>[0]['staff']) {
+  const webRoot = await mkdtemp(join(tmpdir(), 'principle-features-'));
+  t.after(() => rm(webRoot, { recursive: true, force: true }));
+  await writeFile(join(webRoot, 'index.html'), 'fixture');
+  const { port } = await reserveLoopback();
+  const origin = 'http://' + loopback + ':' + port;
+  const server = onboarding({ ...candidate(t), webRoot, origin, features, staff });
+  t.after(async () => {
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
+  });
+  server.listen(port, loopback);
+  await once(server, 'listening');
+  return origin;
+}
+
+for (const [method, path] of [
+  ['GET', '/activate'], ['GET', '/sign-in'], ['GET', '/organization'],
+  ['POST', '/api/initial/activation'], ['POST', '/api/organization/entry'],
+  ['GET', '/api/admin/invitations'], ['POST', '/api/admin/invitations'],
+] as const) {
+  test('no rollout / absent ' + method + ' ' + path, async t => {
+    const origin = await host(t);
+    const response = await fetch(origin + path, { method, signal: t.signal });
+    assert.equal(response.status, 404);
+  });
+}
+
+for (const [method, path, status] of [
+  ['GET', '/organization', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
+  ['POST', '/api/organization/entry', 403], ['GET', '/admin/invitations', 404],
+  ['GET', '/api/admin/invitations', 404], ['POST', '/api/admin/invitations', 404],
+] as const) {
+  test('organization only / ' + method + ' ' + path + ' returns ' + status, async t => {
+    const origin = await host(t, { organization: true });
+    const response = await fetch(origin + path, { method, signal: t.signal });
+    assert.equal(response.status, status);
+  });
+}
+
+for (const [label, firm] of [['included', south], ['excluded', north]]) {
+  for (const [operation, status] of [
+    ['issue', 409], ['resend', 409], ['correct', 409], ['cancel', 409], ['check', 503],
+  ] as const) {
+    test('unavailable issuer / ' + label + ' / ' + operation + ' returns ' + status, async t => {
+      const issuer = returnedRows(t, []);
+      t.mock.method(issuer, 'query', async () => { throw new Error('issuer unavailable'); });
+      const origin = await host(t, { organization: true, staffInvitations: [south] },
+        { issuer, observer: returnedRows(t, []), send: async () => 'failed' });
+      const response = await fetch(origin + '/api/admin/invitations', {
+        method: 'POST', signal: t.signal,
+        headers: { origin, cookie: '__Host-principle=' + 'x'.repeat(43), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          operation, firm, requestId: north,
+          reference: operation === 'issue' ? undefined : south,
+          email: operation === 'issue' || operation === 'correct' ? 'example@example.test' : undefined,
+        }),
+      });
+      assert.equal(response.status, status);
+    });
+  }
+}

@@ -61,6 +61,44 @@ Use the [automated signals](testing.md#readability-checks) to guide inspection.
 Short code can still hide a decision. Apply [readability review](delivery.md#readability-review)
 to every change, including scripts, tests and fixtures.
 
+## Feature availability and authorization
+
+For each protected action, answer three questions separately.
+
+| Question | Decision |
+| --- | --- |
+| Is the feature enabled here? | Resolve typed, default-off [settings](../../apps/api/src/features.ts) once at startup. Reject unknown settings, invalid combinations and missing dependencies before listening. |
+| Is this firm included? | Use one server-side rule for the rollout. Evaluate it against the verified firm. A caller-supplied firm may narrow a request but can never grant access. |
+| May this person act now? | Recheck the session, membership, role, firm and action-specific conditions on each request. Preserve transactional authorization and protected audit on writes and denials. |
+
+**Adding a feature**
+
+1. Add its setting, prerequisites and entitlement rule in the resolver. In the
+   [protected host](../../apps/api/src/onboarding.ts), validate required adapters and
+   register the feature only when enabled. A callback's presence never opts a firm in.
+2. Keep exact routes beside the [feature handler](../../apps/api/src/invitations.ts).
+   Disabled routes stay absent. Keep business decisions out of the HTTP router.
+3. Return only the needed action booleans on [verified entry](../../apps/api/src/organization.ts).
+   Hide the control and skip its requests unless the capability is explicitly true.
+   Never send rollout lists to clients or accept a UI capability as authority.
+4. Test startup errors, disabled routes, included and excluded firms, unauthorized
+   roles, direct reads and writes, stale UI and audit outcomes through the affected
+   entry points. Include both UI states in review evidence when applicable.
+
+For example, `{ organization: true, staffInvitations: [firmId] }` enables organization
+entry and limits invitations to one approved firm. Omitting `staffInvitations` keeps
+home and sign-out available. An all-firm rollout requires explicit `'all'` scope.
+A rollout change requires a new server startup. Recheck access even if an older
+page still shows the action. On a restricted list read, [the database check](../../deploy/database/migrations/008-invitation-rollout.sql)
+records a verified refusal before returning any pending offers.
+
+Record each temporary switch's owner, scope, rollback and removal condition in
+its issue. Engineering owns the organization and invitation switches in PRI-94.
+They apply only to the protected candidate. Omit the setting and restart to
+withdraw a feature, including its dependents. Retire a switch only after the
+rollout is approved for its intended scope and older clients and rollback
+versions no longer need the switch. Keep authorization in place.
+
 ## Database access
 
 Use the [database diagrams](database.md) to check keys and firm boundaries.

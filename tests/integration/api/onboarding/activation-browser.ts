@@ -164,6 +164,11 @@ async function checkBrowserActivation(t: TestContext, host: ActivationHost,
   try {
     await verifyWorkAccount(t, host, browser);
     const cookie = await acceptInvitation(t, host.origin, browser);
+    const invite = browser.button('Invite a Firm Member');
+    assert.ok(await invite.isVisible() && await invite.isEnabled(), 'South / invitation action required before issuing');
+    await t.test('South / invitation guidance visible', async () =>
+      assert.equal(await browser.page.getByText(/set up your team and verify staff access/).isVisible(), true));
+    await browser.captureHome('enabled');
     await inviteStaff(t, host, browser);
     await retryLostResend(t, host.origin, browser);
     await signOutAcrossTabs(t, host.origin, browser, access, cookie);

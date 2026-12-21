@@ -87,8 +87,15 @@ async function activationHost(db: Pool, login: Login, setup: InitialInvitations,
   const events: string[] = [];
   const reserved = await reserveLoopback();
   const origin = 'http://' + loopback + ':' + reserved.port;
+  let deliveries = 0;
+  const send: Invitations['send'] = (...args) => {
+    deliveries++;
+    return staff.send(...args);
+  };
   const server = onboarding({
-    webRoot: fileURLToPath(new URL('../../../../apps/web/dist/', import.meta.url)), staff: { ...staff, origin },
+    webRoot: fileURLToPath(new URL('../../../../apps/web/dist/', import.meta.url)), origin,
+    staff: { issuer: staff.issuer, observer: staff.observer, send },
+    features: { organization: true, staffInvitations: [south.firm] },
     verifier, home, project, browserKey: 'public-test-key',
     accessToken: async () => 'fixture', signal: event => events.push(event),
   });
@@ -110,7 +117,7 @@ async function activationHost(db: Pool, login: Login, setup: InitialInvitations,
       body: JSON.stringify({ token, invitation: offer.invitation, firm: offer.firm }),
     });
     return { db, email, north, south, invite, observer: setup.observer, account, sign, freshProof,
-      local, events, origin, post, close };
+      local, events, origin, post, close, staffDeliveries: () => deliveries };
   } catch (error) {
     await close();
     throw error;

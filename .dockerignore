@@ -63,6 +63,7 @@
 !apps/web/src/EntryFailure.module.css
 !deploy/database/migrations/005-initial-confirmation.sql
 
+apps/api/src/features.ts
 apps/api/src/identity.ts
 apps/api/src/database/activation.repository.ts
 apps/api/src/database/organization.repository.ts
@@ -71,6 +72,7 @@ apps/api/src/onboarding.ts
 apps/api/src/initial-activation.ts
 !deploy/database/migrations/006-organization-entry.sql
 !deploy/database/migrations/007-return.sql
+!deploy/database/migrations/008-invitation-rollout.sql
 !apps/web/src/Organization.tsx
 !apps/web/src/Organization.module.css
 !apps/web/src/SessionCountdown.tsx

@@ -127,7 +127,8 @@ decision. Keep raw records in restricted storage.
    The packaged PostgreSQL test restores a 002 dump into a new database in
    the isolated cluster, verifies the original ledger and sample before
    writing, then repeats the pinned command and upgrades that copy through
-   007. For Cloud SQL, use the [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
+   008 with this tools revision. Approval through 007 does not authorize
+   the new target. For Cloud SQL, use the [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
    Rehearse on a private isolated restore with outgoing
    delivery disabled. Record the backup point, recovery duration, roles,
    schema, receipt and hold counts, compatibility reads, and teardown.

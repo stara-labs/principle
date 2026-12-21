@@ -7,7 +7,7 @@ A fresh ordinary install through **002** has three tables in `public`.
 The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Onboarding through 007** includes 25 tables and 20 foreign keys, including the baseline.
+**Onboarding through 008** includes 25 tables and 20 foreign keys, including the baseline.
 <!-- erd:rules b856b4f6b43c7a515d4103744b97ed547b5732ca7c71225e2a86010354c6f22f -->
 
 Use the migration ledger to identify an environment's installed version.

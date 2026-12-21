@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type { Pool } from 'pg';
 import type { Invitations } from '../../../apps/api/src/invitations.ts';
@@ -75,6 +76,71 @@ async function activateNorth(t: TestContext, host: ActivationHost) {
   return { handle, valid };
 }
 
+async function checkListAuditFailure(t: TestContext, host: ActivationHost, member: string, read: () => Promise<Response>) {
+  const { db, north } = host;
+  await db.query('ALTER TABLE protected_audit.staff_issuance RENAME TO unavailable_receipts');
+  try {
+    const denied = await read();
+    await t.test('North / list stays denied during receipt failure', () => assert.equal(denied.status, 403));
+    const evidence = await db.query(`SELECT FROM protected_audit.staff_failures
+      WHERE organization_id=$1 AND actor_id=$2 AND operation='list' AND stage='denial'`, [north.firm, member]);
+    await t.test('North / protected list failure attributed', () => assert.equal(evidence.rowCount, 1));
+
+    await db.query('ALTER TABLE protected_audit.staff_failures RENAME TO unavailable_failures');
+    try {
+      const unavailable = await read();
+      await t.test('North / list unavailable without protected evidence', () => assert.equal(unavailable.status, 503));
+      await t.test('North / no list or error details', async () => assert.equal(await unavailable.text() === '{}', true));
+    } finally {
+      await db.query('ALTER TABLE protected_audit.unavailable_failures RENAME TO staff_failures');
+    }
+  } finally {
+    await db.query('ALTER TABLE protected_audit.unavailable_receipts RENAME TO staff_issuance');
+  }
+}
+
+// North has a real administrator session but only South can invite staff.
+// Both claims must leave the protected denial with the authenticated actor.
+async function checkExcludedFirm(t: TestContext, host: ActivationHost, cookie: string, member: string) {
+  const { db, north, south, local, origin, staffDeliveries } = host;
+  const url = origin + '/api/admin/invitations';
+  const headers = { origin, cookie, 'content-type': 'application/json' };
+  const denialCount = async (operation: string) => (await db.query(`SELECT FROM protected_audit.staff_issuance
+    WHERE operation=$3 AND outcome='denied' AND organization_id=$1 AND actor_id=$2
+      AND actor_role='administrator' AND invitation_id IS NULL AND target_id IS NULL`, [north.firm, member, operation])).rows.length;
+  const beforeList = await denialCount('list');
+  const read = () => local(url, { headers });
+  const list = await read();
+  await t.test('North / staff list denied', () => assert.equal(list.status, 403));
+  await t.test('North / staff list discloses nothing', async () => assert.ok(await list.text() === '{}'));
+  await t.test('North / list denial attributed to North', async () =>
+    assert.equal(await denialCount('list'), beforeList + 1));
+  await checkListAuditFailure(t, host, member, read);
+  const email = 'invitee@example.test';
+  const reference = randomUUID();
+  for (const [label, firm, command] of [
+    ['own firm', north.firm, { operation: 'issue', email }],
+    ['claimed South firm', south.firm, { operation: 'issue', email }],
+    ['check', north.firm, { operation: 'check', reference }],
+    ['resend', north.firm, { operation: 'resend', reference }],
+    ['cancel', north.firm, { operation: 'cancel', reference }],
+    ['correct', north.firm, { operation: 'correct', reference, email }],
+  ] as const) {
+    const before = await denialCount(command.operation);
+    const attempt = await local(url, {
+      method: 'POST', headers,
+      body: JSON.stringify({ ...command, firm, requestId: randomUUID() }),
+    });
+    const prefix = 'North / ' + label + ' / ';
+    await t.test(prefix + 'invitation denied', () => assert.equal(attempt.status, 409));
+    await t.test(prefix + 'no reference disclosed', async () => assert.ok(await attempt.text() === '{}'));
+    await t.test(prefix + 'denial attributed to North', async () => assert.equal(await denialCount(command.operation), before + 1));
+  }
+  await t.test('North / no staff offer in either firm', async () => assert.equal((await db.query(
+    'SELECT FROM firm_access.staff_invitations WHERE organization_id IN ($1,$2)', [north.firm, south.firm])).rowCount, 0));
+  await t.test('North / no staff delivery', () => assert.equal(staffDeliveries(), 0));
+}
+
 async function enterNorth(t: TestContext, host: ActivationHost) {
   const { db, north, south, local, origin } = host;
   const { handle, valid } = await activateNorth(t, host);
@@ -96,12 +162,15 @@ async function enterNorth(t: TestContext, host: ActivationHost) {
   const entry = await access('entry');
   assert.equal(entry.status, 200, 'organization / authorized entry before member lookup');
   await t.test('organization / private response', () => assert.equal(entry.headers.get('cache-control'), 'private, no-store'));
-  const { member, ...view } = await entry.json();
+  const { member, capabilities, ...view } = await entry.json();
   const binding = await db.query(`SELECT FROM firm_access.sessions
     WHERE organization_id=$1 AND membership_id::text=$2 AND token_hash=$3`,
     [north.firm, member, sessionDigest(handle.split('=')[1])]);
   assert.equal(binding.rowCount, 1, 'organization / member belongs to the activated firm and session');
   await t.test('organization / exact firm and role', () => assert.deepEqual(view, { name: 'North Example', firm: north.firm, role: 'administrator' }));
+  await t.test('North / invitations unavailable to administrator', () =>
+    assert.deepEqual(capabilities, { inviteMembers: false }));
+  await checkExcludedFirm(t, host, handle, member);
   await t.test('organization / foreign logout denied', async () => assert.equal((await access('logout', south.firm)).status, 403));
   await t.test('organization / own clock available', async () => assert.equal((await access('time', member)).status, 200));
   await t.test('organization / one protected entry', async () => assert.equal((await db.query(`SELECT FROM protected_audit.events
@@ -121,7 +190,12 @@ async function activateSouth(t: TestContext, host: ActivationHost, access: North
   const result = await post(south, proof);
   assert.equal(result.status, 204, 'organization / second session created');
   assert.ok(result.headers.has('set-cookie'), 'second session cookie required');
-  return result.headers.get('set-cookie')!.split(';')[0];
+  const cookie = result.headers.get('set-cookie')!.split(';')[0];
+  const entry = await access('entry', '', cookie);
+  assert.equal(entry.status, 200, 'South / authorized entry required before reading capabilities');
+  await t.test('South / administrator can invite staff', async () =>
+    assert.deepEqual((await entry.json()).capabilities, { inviteMembers: true }));
+  return cookie;
 }
 
 async function checkSessionLimits(t: TestContext, host: ActivationHost, session: NorthSession) {

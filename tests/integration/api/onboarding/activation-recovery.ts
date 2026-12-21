@@ -95,6 +95,11 @@ async function signInWithFirmCode(t: TestContext, scenario: RecoveryCase) {
     ['accounts:signInWithPassword', 'mfaSignIn:finalize']));
   await t.test('manual firm code / correct organization', async () =>
     assert.equal(await page.locator('h1').innerText(), label));
+  await t.test('Harbor / invitation action absent after sign-in', async () =>
+    assert.equal(await button('Invite a Firm Member').count(), 0));
+  await t.test('Harbor / invitation guidance absent', async () =>
+    assert.equal(await page.getByText(/set up your team and verify staff access/).count(), 0));
+  await browser.captureHome('excluded');
   await button('Sign out').press('Enter');
   await page.getByText('You signed out').waitFor();
 }

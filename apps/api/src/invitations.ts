@@ -1,6 +1,8 @@
+import type { FirmEntitlement } from './features.ts';
+import type { RegisterRoutes } from './server.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
-import { staffIssuer } from './database/staff-invitations.repository.ts';
+import { recordInvitationDenial, staffIssuer } from './database/staff-invitations.repository.ts';
 import { sessionDigest } from './request-guard.ts';
 import {
   cancelStaffInvitation, correctStaffInvitation, issueStaffInvitation,
@@ -62,9 +64,18 @@ async function checkDelivery(deps: Invitations, digest: Buffer, firm: string, re
   return reference;
 }
 
-async function executeCommand(deps: Invitations, token: string | undefined, digest: Buffer, command: Command) {
+async function executeCommand(deps: Invitations, available: FirmEntitlement,
+  token: string | undefined, digest: Buffer, command: Command) {
   const { issuer, observer, send } = deps;
   const { firm, requestId } = command;
+  // The requested firm can only narrow access. SQL independently matches the
+  // exact firm to the session under lock, including on a replay.
+  if (!available.includes(firm.toLowerCase())) {
+    // Match each operation's existing response to database unavailability.
+    if (command.operation === 'check') await recordInvitationDenial(issuer, digest, 'check');
+    else await recordInvitationDenial(issuer, digest, command.operation).catch(() => null);
+    return null;
+  }
   const args = [issuer, observer, send, token, firm, requestId] as const;
   switch (command.operation) {
     case 'issue':
@@ -83,7 +94,7 @@ async function executeCommand(deps: Invitations, token: string | undefined, dige
 }
 
 async function invitations(request: IncomingMessage, response: ServerResponse,
-  deps: Invitations, render?: () => Promise<boolean>) {
+  deps: Invitations, available: FirmEntitlement, render?: () => Promise<boolean>) {
   response.setHeader('Cache-Control', 'private, no-store');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
@@ -98,8 +109,8 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
     const digest = sessionDigest(token);
     if (!digest) return reply(403);
     if (request.method === 'GET') {
-      const list = await staffIssuer(issuer).list(digest);
-      if (!list) return reply(403);
+      const list = await staffIssuer(issuer).list(digest, available.scope);
+      if (!list || !available.includes(list.firm)) return reply(403);
       if (render) {
         if (!await render()) reply(404);
         return;
@@ -109,7 +120,7 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
     if (render || !permittedWrite(request, origin)) return reply(403);
     const command = await readCommand(request);
     if (!command) return reply(400);
-    const reference = await executeCommand(deps, token, digest, command);
+    const reference = await executeCommand(deps, available, token, digest, command);
     // Always reload authorized state. Never expose internal receipts or a
     // possibly stale historical delivery result from an idempotent replay.
     if (!reference) return reply(409);
@@ -119,5 +130,16 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
   }
 }
 
-export { credential, invitations };
+function invitationRoutes(deps: Invitations, available: FirmEntitlement, mode: 'embedded' | 'standalone' = 'embedded'): RegisterRoutes {
+  return routes => {
+    routes.api('/api/admin/invitations', (request, response) =>
+      invitations(request, response, deps, available));
+    if (mode === 'standalone') {
+      routes.page('/admin/invitations', (request, response, render) =>
+        invitations(request, response, deps, available, render));
+    }
+  };
+}
+
+export { credential, invitationRoutes };
 export type { Invitations };

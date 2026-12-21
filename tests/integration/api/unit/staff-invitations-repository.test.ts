@@ -16,12 +16,12 @@ const offer = { firm, reference, email, expires_at: new Date(1000), delivery: 'u
 const action = { ...offer, address: email, dispatch, correlation };
 
 test('authorized empty list retains the verified firm', async t => {
-  const list = await staffIssuer(returnedRows(t, [empty])).list(Buffer.alloc(32));
+  const list = await staffIssuer(returnedRows(t, [empty])).list(Buffer.alloc(32), 'all');
   assert.equal(isDeepStrictEqual(list, { firm, offers: [] }), true, 'expected an authorized empty list');
 });
 
 test('the list omits the private recovery and sender fields', async t => {
-  const list = await staffIssuer(returnedRows(t, [action])).list(Buffer.alloc(32));
+  const list = await staffIssuer(returnedRows(t, [action])).list(Buffer.alloc(32), 'all');
   const expected = { firm, offers: [{ reference, email, expiresAt: offer.expires_at, delivery: 'unknown' }] };
   assert.equal(isDeepStrictEqual(list, expected), true, 'expected only the public invitation fields');
 });
@@ -33,7 +33,7 @@ for (const [reason, rows] of [
   ['invalid expiry', [{ ...offer, expires_at: new Date(NaN) }]], ['invalid delivery', [{ ...offer, delivery: 1 }]],
 ] as const) {
   test('pending list denies ' + reason, async t =>
-    assert.equal(await staffIssuer(returnedRows(t, rows)).list(Buffer.alloc(32)) === null, true));
+    assert.equal(await staffIssuer(returnedRows(t, rows)).list(Buffer.alloc(32), 'all') === null, true));
 }
 
 for (const [reason, rows] of [

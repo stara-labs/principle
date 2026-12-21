@@ -3,7 +3,13 @@ import { Invitations } from './Invitations';
 import { SessionCountdown } from './SessionCountdown';
 import styles from './Organization.module.css';
 
-type Scope = { name: string; role: 'administrator'; member: string; firm: string };
+type Scope = {
+  name: string;
+  role: 'administrator';
+  member: string;
+  firm: string;
+  capabilities?: { inviteMembers: boolean };
+};
 type Status = 'checking' | 'open' | 'unavailable' | 'ending' | 'uncertain' | 'ended';
 
 function request(action: 'entry' | 'time' | 'continue' | 'logout', member?: string) {
@@ -142,18 +148,24 @@ function Organization() {
     return <AccessStatus status={status} heading={heading} end={end} logout={logout} />;
   }
 
+  const canInvite = scope.capabilities?.inviteMembers === true;
   return <main className={styles.home}>
     <h1 tabIndex={-1} ref={heading}>{scope.name}</h1>
     <p className={styles.role}>Organization Administrator</p>
-    <p>Use this pilot to set up your team and verify staff access. Use synthetic data only. Don’t enter real client information.</p>
+    <p>
+      {canInvite && 'Use this pilot to set up your team and verify staff access. '}
+      Use synthetic data only. Don’t enter real client information.
+    </p>
     <SessionCountdown source={source} />
-    <button type="button" className={invite ? styles.secondary : styles.primary} onClick={() => setInvite(!invite)}>
-      {invite ? 'Back to organization' : 'Invite a Firm Member'}
-    </button>
-    {(invite || pending) && <div hidden={!invite}>
-      <Invitations expectedFirm={scope.firm} onDenied={unavailable} retain={setPending} />
-    </div>}
-    {!invite && pending && <p role="status">Reopen invitations to check the pending action before sending again.</p>}
+    {canInvite && <>
+      <button type="button" className={invite ? styles.secondary : styles.primary} onClick={() => setInvite(!invite)}>
+        {invite ? 'Back to organization' : 'Invite a Firm Member'}
+      </button>
+      {(invite || pending) && <div hidden={!invite}>
+        <Invitations expectedFirm={scope.firm} onDenied={unavailable} retain={setPending} />
+      </div>}
+      {!invite && pending && <p role="status">Reopen invitations to check the pending action before sending again.</p>}
+    </>}
     {logout}
     <Help />
   </main>;
