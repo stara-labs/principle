@@ -42,13 +42,28 @@ for (const [reason, rows] of [
 
 test('opted-in organization accepts an authorized Firm Member', async t => {
   const access = organizationAccess(returnedRows(t, [{ ...entry, actor_role: 'member' }]), memberEntry);
-  assert.equal((await access.enter(Buffer.alloc(32)))?.role, 'member');
+  assert.equal((await access.enter(Buffer.alloc(32)))?.entry.role, 'member');
 });
 
 test('opted-in organization rejects an unknown role', async t => {
   const access = organizationAccess(returnedRows(t, [{ ...entry, actor_role: 'unknown' }]), memberEntry);
   assert.equal(await access.enter(Buffer.alloc(32)), null);
 });
+
+const managed = { ...entry, invitations: true, profiles: false, management: false };
+for (const [reason, rows] of [
+  ['missing firm decision', []],
+  ['ambiguous decision', [managed, managed]],
+  ['non-boolean invitation setting', [{ ...managed, invitations: 'true' }]],
+  ['absent management decision', [{ ...managed, management: null }]],
+  ['absent profile decision', [{ ...managed, profiles: undefined }]],
+  ['member without entry', [{ ...managed, actor_role: 'member' }]],
+] as const) {
+  test('managed entry denies ' + reason, async t => {
+    const access = organizationAccess(returnedRows(t, rows), memberEntry);
+    assert.equal(await access.enter(Buffer.alloc(32), true), null);
+  });
+}
 
 const own = { ...entry, actor_role: 'member', work_email: 'staff@example.test', display_name: 'Example Member' };
 

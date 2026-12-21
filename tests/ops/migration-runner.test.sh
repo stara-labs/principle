@@ -335,6 +335,39 @@ SQL
   release_job
   verify_customer
   [[ $(ledger) == "$lifecycle" ]]
+
+  # Keep this sequence on one restored cluster. Each negative changes one
+  # privilege and the next operation must see the same committed history.
+  sql -c 'ALTER DEFAULT PRIVILEGES FOR ROLE principle_access_owner IN SCHEMA firm_access GRANT SELECT ON TABLES TO other_owner'
+  reject_role_state 'unapproved access to new feature tables' migrate-features
+  echo 'Rejected feature install preserves the 010 ledger'
+  [[ $(ledger) == "$lifecycle" ]]
+  echo 'Rejected feature install rolls back its objects'
+  [[ $(sql -c "SELECT to_regclass('firm_access.firm_features') IS NULL") == t ]]
+  sql -c 'ALTER DEFAULT PRIVILEGES FOR ROLE principle_access_owner IN SCHEMA firm_access REVOKE SELECT ON TABLES FROM other_owner'
+  job "$DATABASE_TOOLS_IMAGE" migrate-features
+  echo 'The feature upgrade retains every lifecycle migration'
+  [[ $(sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id LIMIT 10') == "$lifecycle" ]]
+  echo 'The eleventh migration has the reviewed feature digest'
+  [[ $(sql -c 'SELECT name FROM public.migration_history ORDER BY id OFFSET 10') == \
+    011-firm-features-5c55c7419507c4d24510f54230880de890ab206797a2fbde431bfeb2f56848d1 ]]
+  features=$(ledger)
+  echo 'The feature catalog starts with three unreleased features'
+  [[ $(sql -c 'SELECT count(*)=3 AND bool_and(NOT released) FROM firm_access.feature_releases') == t ]]
+  echo 'The feature upgrade assigns no operator'
+  [[ $(sql -c 'SELECT count(*) FROM firm_access.feature_operators') == 0 ]]
+  echo 'The feature upgrade enables no firm'
+  [[ $(sql -c 'SELECT count(*) FROM firm_access.firm_features') == 0 ]]
+  sql -c 'GRANT EXECUTE ON FUNCTION firm_access.panel_features(bytea) TO principle_staging_runtime'
+  reject_role_state 'customer runtime granted operator feature access' migrate
+  sql -c 'REVOKE EXECUTE ON FUNCTION firm_access.panel_features(bytea) FROM principle_staging_runtime'
+  job "$DATABASE_TOOLS_IMAGE" migrate-features
+  job "$DATABASE_TOOLS_IMAGE" migrate-lifecycle
+  reject
+  echo 'A follow-on release and customer rollback must preserve the feature ledger'
+  release_job
+  verify_customer
+  [[ $(ledger) == "$features" ]]
   # Rehearse explicit operator setup and retire its temporary authority.
   owner_sql <<'SQL'
 REVOKE principle_access_owner, principle_audit_owner FROM principle_staging_migrator;

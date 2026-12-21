@@ -68,7 +68,7 @@ For each protected action, answer three questions separately.
 | Question | Decision |
 | --- | --- |
 | Is the feature enabled here? | Resolve typed, default-off [settings](../../apps/api/src/features.ts) once at startup. Reject unknown settings, invalid combinations and missing dependencies before listening. |
-| Is this firm included? | Use one server-side rule for the rollout. Evaluate it against the verified firm. A caller-supplied firm may narrow a request but can never grant access. |
+| Is this firm included? | Use the verified firm ID. Intersect the server rollout with the current environment release and firm setting. Missing or uncertain decisions grant nothing. |
 | May this person act now? | Recheck the session, membership, role, firm and action-specific conditions on each request. Preserve transactional authorization and protected audit on writes and denials. |
 
 **Adding a feature**
@@ -76,28 +76,38 @@ For each protected action, answer three questions separately.
 1. Add its setting, prerequisites and entitlement rule in the resolver. In the
    [protected host](../../apps/api/src/onboarding.ts), validate required adapters and
    register the feature only when enabled. A callback's presence never opts a firm in.
-2. Keep exact routes beside the [feature handler](../../apps/api/src/invitations.ts).
+2. For a feature that operators can manage, add a default-off release and a
+   bounded key to the [operator panel](operator-service.md#firm-features).
+   Apply its decision in the same transaction as the protected operation,
+   including reads and replays. Preserve denial receipts. Avoid cached grants.
+3. Keep exact routes beside the [feature handler](../../apps/api/src/invitations.ts).
    Disabled routes stay absent. Keep business decisions out of the HTTP router.
-3. Return only the needed action booleans on [verified entry](../../apps/api/src/organization.ts).
+4. Return only the needed action booleans on [verified entry](../../apps/api/src/organization.ts).
    Hide the control and skip its requests unless the capability is explicitly true.
    Never send rollout lists to clients or accept a UI capability as authority.
-4. Test startup errors, disabled routes, included and excluded firms, unauthorized
+5. Test startup errors, disabled routes, included and excluded firms, unauthorized
    roles, direct reads and writes, stale UI and audit outcomes through the affected
    entry points. Include both UI states in review evidence when applicable.
 
-For example, `{ organization: true, staffInvitations: [firmId] }` enables organization
-entry and limits invitations to one approved firm. Omitting `staffInvitations` keeps
-home and sign-out available. An all-firm rollout requires explicit `'all'` scope.
-A rollout change requires a new server startup. Recheck access even if an older
-page still shows the action. On a restricted list read, [the database check](../../deploy/database/migrations/008-invitation-rollout.sql)
-records a verified refusal before returning any pending offers.
+**Changing availability**
 
-Record each temporary switch's owner, scope, rollback and removal condition in
-its issue. Engineering owns the organization and invitation switches in PRI-94.
-They apply only to the protected candidate. Omit the setting and restart to
-withdraw a feature, including its dependents. Retire a switch only after the
-rollout is approved for its intended scope and older clients and rollback
-versions no longer need the switch. Keep authorization in place.
+Engineering owns route registration and the environment release. A startup
+change requires a restart. A named, MFA-verified Principle operator can change
+a released feature for one assigned firm **without a deployment**. Confirm
+the firm and effect, require a reason and reject a stale version. Record the
+actor, firm, time, feature, previous and new state and reason atomically.
+After an uncertain response, read back the current state before another decision.
+
+On the managed host, `{ organization: true, managed: true, staffInvitations: 'all' }`
+registers invitations for all eligible firms. Each still needs its own enabled
+setting. A firm ID list can narrow eligibility further. A role, session or
+UI state can never override a disabled feature. Keep administrator entry
+and sign-out independent. Test a change with two firms on the same running
+server and resubmit an action from a stale page.
+
+Record a temporary switch's owner, scope, rollback and removal condition in
+its issue. Remove it only after its intended rollout is approved and older
+clients and rollback versions no longer need it. Keep authorization in place.
 
 ## Database access
 

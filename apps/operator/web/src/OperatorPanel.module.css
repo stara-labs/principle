@@ -8,11 +8,11 @@
   font: var(--principle-type-supporting);
   overflow-wrap: anywhere;
 }
-.panel :is(h1,h2) { font: var(--principle-type-section-title); margin: 0; }
+.panel :is(h1,h2,h3) { font: var(--principle-type-section-title); margin: 0; }
 .panel p { color: var(--principle-color-text-muted); margin: var(--principle-space-related-text) 0; }
 .panel :is(label,button,section,[role=status]) { display: block; margin-top: var(--principle-space-3); }
 .panel section { border-top: 1px solid var(--principle-color-text-muted); padding-top: var(--principle-space-4); }
-.panel :where(button,input:not([type=checkbox])) {
+.panel :where(button,select,input:not([type=checkbox])) {
   color: inherit;
   background: transparent;
   font: var(--principle-type-control-label);
@@ -25,10 +25,19 @@
 }
 .panel input[name=email] { display: block; width: 100%; box-sizing: border-box; }
 .panel .primary { background: var(--principle-color-interaction); color: var(--principle-color-text-inverse); border-color: transparent; }
-.panel .primary:hover { background: var(--principle-color-interaction-hover); }
+.panel .primary:enabled:hover { background: var(--principle-color-interaction-hover); }
+.panel button:disabled {
+  color: var(--principle-color-text-muted);
+  background: var(--principle-color-surface-primary);
+  border-color: var(--principle-color-border-strong);
+}
+@media (prefers-color-scheme: dark) {
+  body:has(.panel) { background: var(--principle-color-surface-primary); }
+}
 .panel :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 @media (forced-colors: active) {
   .panel .primary { border-color: ButtonText; }
+  .panel button:disabled { color: GrayText; border-color: GrayText; }
   .panel :focus-visible { outline-color: Highlight; }
 }
 .environment {
@@ -40,4 +49,46 @@
   border: 1px solid currentColor;
   z-index: 1;
 }
-.panel :is(input,button) { scroll-margin-block-start: 6rem; }
+.panel :is(input,button,select,a,[role=status]) { scroll-margin-block-start: 6rem; }
+
+.panel nav, .features li, .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--principle-space-2);
+  align-items: center;
+}
+.panel nav, .features li {
+  justify-content: space-between;
+  padding-block: var(--principle-space-3);
+}
+.panel nav { color: var(--principle-color-text-muted); }
+.panel a { color: var(--principle-color-interaction); }
+.panel label { font: var(--principle-type-control-label); }
+.panel select {
+  display: block;
+  inline-size: 100%;
+  min-height: var(--principle-control-standard);
+  margin-top: var(--principle-space-related-text);
+  background: var(--principle-color-surface-primary);
+}
+.features {
+  list-style: none;
+  padding: 0;
+  margin: var(--principle-space-3) 0;
+}
+.features li {
+  min-height: var(--principle-row-minimum);
+  box-sizing: border-box;
+  border-top: 1px solid var(--principle-color-border-subtle);
+  padding: var(--principle-space-related-text) var(--principle-space-2);
+}
+.panel .features p { margin-bottom: 0; }
+.panel .features button { margin-top: 0; }
+.review {
+  border-top: 1px solid var(--principle-color-border-subtle);
+  padding-top: var(--principle-space-3);
+}
+.actions :where(.primary) { min-height: var(--principle-control-standard); }
+@media (pointer: coarse) {
+  .panel :is(button,select,a) { min-height: var(--principle-row-minimum); }
+}

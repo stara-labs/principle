@@ -51,9 +51,10 @@ function organization(origin: string, pool: Pool, signal: Signal, features: Feat
 
   async function scopedResponse(request: IncomingMessage, token: string | undefined, digest: Buffer) {
     if (request.url === '/api/organization/entry') {
-      const entry = await access.enter(digest);
-      if (!entry) return { status: 403 };
-      return { status: 200, result: { ...entry, capabilities: entryCapabilities(features, entry) } };
+      const result = await access.enter(digest, features.managed);
+      if (!result) return { status: 403 };
+      const { entry, current } = result;
+      return { status: 200, result: { ...entry, capabilities: entryCapabilities(features, entry, current) } };
     }
     const member = request.headers['x-principle-member'];
     if (!identifier(member)) return null;

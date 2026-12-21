@@ -19,6 +19,10 @@ trap 'rm -f -- "$log"' EXIT
 node --test --test-reporter=tap tests/integration/api/postgres.test.ts | tee "$log"
 for check in 'operator startup rejects role membership' 'operator startup rejects elevated login' \
     'observer startup requires sink access' 'operator-panel / stable firm' \
+    'firm features / browser change opens the customer list without restart' \
+    'firm features / browser withdrawal closes the customer list without restart' \
+    'firm features / stale membership command cannot suspend' \
+    'firm features / failed receipt rolls back feature state' \
     'activation / Work email field height' 'activation / Password field height' \
     'activation / code field height' 'activation / compact submit height' \
     'activation / enrollment grants no session' 'organization / other firm hidden' \

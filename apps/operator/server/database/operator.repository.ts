@@ -6,6 +6,16 @@ type Dispatch = Readonly<{ address: string; firm: string; invitation: string; at
 type Observation = Readonly<{ attempt: string; verdict: Exclude<Delivery, 'unknown'> }>;
 type Confirmation = { digest: Buffer; evidence: string; email: string; reason: string };
 
+const featureNames = ['staffInvitations', 'memberEntry', 'membershipManagement'] as const;
+type Feature = typeof featureNames[number];
+type FeatureChange = {
+  firm: string;
+  feature: Feature;
+  enabled: boolean;
+  expected: string | null;
+  reason: 'approved_rollout' | 'support_request' | 'incident_response';
+};
+
 function requireValid(valid: unknown): asserts valid {
   if (!valid) throw new Error('Operator configuration unavailable');
 }
@@ -70,6 +80,33 @@ function issuance(row: Record<string, unknown>, confirmedEmail: string) {
   return { receipt, dispatch: { address, firm, invitation, attempt, expiresAt } };
 }
 
+function featureName(value: unknown): value is Feature {
+  return featureNames.some(name => name === value);
+}
+
+function featureRow(row: Record<string, unknown>) {
+  const { firm, label, feature, released, enabled, version } = row;
+  requireValid(uuid(firm) && typeof label === 'string' && label.trim() && featureName(feature));
+  requireValid(typeof released === 'boolean' && typeof enabled === 'boolean');
+  requireValid(version === null || uuid(version));
+  requireValid(!enabled || (released && version !== null));
+  return { firm, label, feature, released, enabled, version };
+}
+
+// An omitted or duplicate state could present a misleading decision to the operator.
+function firmFeatures(rows: Record<string, unknown>[]) {
+  const firms = new Map<string, { label: string; seen: Set<Feature> }>();
+  const items = rows.map(featureRow);
+  for (const { firm, label, feature } of items) {
+    const group = firms.get(firm) ?? { label, seen: new Set<Feature>() };
+    requireValid(group.label === label && !group.seen.has(feature));
+    group.seen.add(feature);
+    firms.set(firm, group);
+  }
+  for (const group of firms.values()) requireValid(group.seen.size === featureNames.length);
+  return items;
+}
+
 // Bound to the individual login selected by the signed identity, never the observer.
 function operatorAccess(db: Pool) {
   return {
@@ -83,6 +120,20 @@ function operatorAccess(db: Pool) {
           firm, expiry, delivery, reference, until_at, clock_timestamp() AS sampled
         FROM firm_access.operator_queue($1)`, [digest]);
       return rows.map(queueItem);
+    },
+    async features(digest: Buffer) {
+      const { rows } = await db.query<Record<string, unknown>>(`
+        SELECT firm, label, feature, released, enabled, version
+        FROM firm_access.panel_features($1) ORDER BY label, firm, feature`, [digest]);
+      return firmFeatures(rows);
+    },
+    async setFeature(digest: Buffer, change: FeatureChange) {
+      const { firm, feature, enabled, expected, reason } = change;
+      const { rows } = await db.query<{ changed: unknown }>(
+        'SELECT firm_access.panel_set_feature($1,$2,$3,$4,$5,$6) AS changed',
+        [digest, firm, feature, enabled, expected, reason]);
+      requireValid(rows.length === 1 && typeof rows[0].changed === 'boolean');
+      return rows[0].changed;
     },
     // A fresh autocommit statement seals the receipt before any external handoff.
     async issue(approval: string, panel: Confirmation) {
@@ -114,5 +165,5 @@ function deliveryAccess(observer: Pool) {
 type OperatorAccess = ReturnType<typeof operatorAccess>;
 type DeliveryAccess = ReturnType<typeof deliveryAccess>;
 
-export { deliveryAccess, loadPrivilegeChecks, operatorAccess };
-export type { Confirmation, DeliveryAccess, Dispatch, Observation, OperatorAccess };
+export { deliveryAccess, featureName, loadPrivilegeChecks, operatorAccess, uuid };
+export type { Confirmation, DeliveryAccess, Dispatch, FeatureChange, Observation, OperatorAccess };

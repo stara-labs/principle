@@ -15,6 +15,8 @@ const south = '22222222-2222-4222-8222-222222222222';
 const admin = { firm: north, role: 'administrator' };
 
 for (const [reason, settings] of [
+  ['ambiguous managed setting', { organization: true, managed: 'true' }],
+  ['managed features without organization entry', { managed: true }],
   ['unknown option', { staffInvitation: 'all' }],
   ['string flag', { organization: 'true' }],
   ['invitation rollout without organization entry', { staffInvitations: 'all' }],
@@ -80,6 +82,19 @@ for (const [label, membershipManagement, actor, expected] of [
   test('membership capability / ' + label, () => {
     const features = resolveFeatures({ organization: true, membershipManagement });
     assert.equal(entryCapabilities(features, actor).manageMembers, expected);
+  });
+}
+
+const enabled = { staffInvitations: true, memberEntry: true, membershipManagement: true };
+for (const [reason, actor, scope, settings] of [
+  ['missing decision', admin, 'all', undefined],
+  ['withdrawn invitation', admin, 'all', { ...enabled, staffInvitations: false }],
+  ['outside deployment scope', admin, [south], enabled],
+  ['ordinary member', { firm: north, role: 'member' }, 'all', enabled],
+] as const) {
+  test('managed invitations deny ' + reason, () => {
+    const features = resolveFeatures({ organization: true, managed: true, staffInvitations: scope });
+    assert.equal(entryCapabilities(features, actor, settings).inviteMembers, false);
   });
 }
 

@@ -44,7 +44,7 @@ async function initialInvitations(db: pg.Pool, roles: OperatorRoles) {
   };
   const panel = await operatorFixture(db, operator, observer, roles.actor);
   const issue = (id: string, sender: Sender = send) => panel.submit(id, sender);
-  return { operator, observer, approve, verify, send, mail, panel, issue };
+  return { operator, observer, actor: roles.actor, approve, verify, send, mail, panel, issue };
 }
 
 type InitialInvitations = Awaited<ReturnType<typeof initialInvitations>>;
