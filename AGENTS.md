@@ -7,3 +7,11 @@ Read the assigned Linear issue, relevant [decisions](docs/decisions/) and any ne
 directory instructions. Follow the [authority and review guidance](docs/engineering/delivery.md#authority-and-scope)
 for the affected work. Surface scope changes before coding and cite the checks that
 prove the agreed behavior when handing back the result.
+
+For every change, apply the [human readability standard](docs/engineering/standards.md#human-readability).
+Authors run the [readability checks](docs/engineering/testing.md#readability-checks)
+against the actual PR base and account for every warning. Independent reviewers
+must read the diff, trace the behavior themselves and provide the
+[role-specific review record](docs/engineering/delivery.md#readability-review)
+on the exact head. Flag unclear code even with zero warnings. Return fixes to
+the same reviewers before human handoff.

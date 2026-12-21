@@ -60,6 +60,36 @@ helper bodies but does not follow calls, expand data tables or parse shell, SQL
 or OpenTofu. Review those separately. Compare runner results, skips, timings and
 per-suite coverage before and after refactors. This is a review aid only.
 
+## Readability checks
+
+Run from the repository root after installing dependencies and fetching the base.
+
+```sh
+npm run check:readability                    # origin/main
+npm run check:readability -- origin/parent   # substitute the stacked PR's target
+node --test tests/ops/readability.test.mjs
+```
+
+The command compares the working tree with the merge base, including untracked
+source that Git would add. CI scans the merge checkout against its first parent
+(`HEAD^1`). Both measure **whole changed files**, including existing code in
+those files. Deleted files are omitted.
+
+| Source | Initial prompts for review |
+| --- | --- |
+| JavaScript and TypeScript, including JSX and TSX | Above 300 lines per file, 60 per function or cyclomatic complexity 12. ESLint ignores blank and comment-only lines for length. |
+| Python, shell, SQL, CSS, Terraform, HCL, YAML and Dockerfiles | Above 300 nonblank lines per file, including comments. Inspect function length and decisions manually. |
+
+These are advisory starting points. Review other formats manually too. Run
+`npm run check` separately. Its strict lint and type gates still apply. An
+unavailable base or an unmeasurable JS/TS file fails the scan. Inline lint
+directives cannot suppress its findings.
+
+For each warning, describe the fix or explain why keeping the code together
+helps a reader. Identify unchanged or generated content explicitly. Use the
+[review record](delivery.md#readability-review) even when there are zero
+warnings. Avoid line packing, arbitrary file splits and exclusions to hit a number.
+
 ## Control evidence
 
 Engineering produces evidence and links it to the exact revision in Linear.

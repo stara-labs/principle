@@ -61,6 +61,27 @@ Batch related corrections, rerun affected tests and return the revised SHA to th
 same reviewers. Resolve blockers before handoff. Record each review's scope, result
 and exact head. Agent review cannot grant human approval or accept risk.
 
+### Readability review
+
+Before human handoff, read the actual diff against the named base. Follow one
+normal path and one failure where applicable. Record the base and head SHAs,
+reviewer identity, role and a **pass**, **hold**, **justified exception** or
+**not applicable** with concrete evidence for each relevant criterion below.
+Explain omissions. Count distinct reviewers separately from roles.
+
+| Owner | Evidence to record |
+| --- | --- |
+| Author | Self-review against [human readability](standards.md#human-readability), affected files, [scan](testing.md#readability-checks) results and disposition of each warning. |
+| Independent Engineering | Explain the rule in plain language. Trace names, module boundaries, side effects and errors to specific files. Challenge complexity, hidden coupling and unnecessary indirection. |
+| Independent QA | Trace each changed scenario from starting state to action and named expectation. Check fixture ownership, failure labels and cleanup. Compare cases, skips and affected coverage for refactors. |
+| Applicable specialists | Identify where a reader can verify the affected guarantee, such as authorization, transaction order, keyboard behavior or rollback. |
+
+For example, an ordered database test can retain a long function if the record
+identifies the path, why a split would hide lock ownership, the named checks
+and who will recheck it when the transaction changes. Keep unresolved risks on
+hold. A green build alone cannot clear a readability concern. After a fix, the
+same reviewers verify the new head and update their decisions.
+
 **Required checks**
 
 Every change to `main` goes through a PR. The
