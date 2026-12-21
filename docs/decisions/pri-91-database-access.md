@@ -14,8 +14,9 @@ route or permission.
 After [#81](https://github.com/stara-labs/principle/pull/81) and the
 [#76–79 onboarding changes](https://github.com/stara-labs/principle/tree/651e70584349386486bbd3cadaa36d1b9a917187),
 the final extraction moves 11 calls out of three application modules.
-The application still has **28 direct calls**, now in six files. Deployment
-has 29 calls in two files and tests have 383 in 21 files, both unchanged.
+PRI-94 adds two protected denial statements to the staff repository. The
+application has **30 direct calls** in six files. Deployment has 29 calls
+in two files and tests have 387 in 30 files.
 
 | Owner | Sites | Boundary |
 | --- | ---: | --- |
@@ -24,9 +25,11 @@ has 29 calls in two files and tests have 383 in 21 files, both unchanged.
 | [Activation repository](../../apps/api/src/database/activation.repository.ts) | 4 | Context, label, activation and return sign-in. |
 | [Organization repository](../../apps/api/src/database/organization.repository.ts) | 2 | Audited entry and scoped logout. |
 | [Session repository](../../apps/api/src/database/session.repository.ts) | 5 | Poll and Continue each execute once. Guarded reads keep the context check and operation on the same client until commit or rollback. |
-| [Staff invitation repository](../../apps/api/src/database/staff-invitations.repository.ts) | 6 | Two pending-offer queries, one protected action, initial and late observations, and reconciliation. |
+| [Staff invitation repository](../../apps/api/src/database/staff-invitations.repository.ts) | 8 | Two pending-offer queries, one protected action, initial and late observations, reconciliation and two denial paths. |
 
-The extraction adds no database round trips. A list or status check makes one
+An excluded command calls the existing protected function once with no
+matchable target. The denial stays attributable without forwarding an address
+or reference. The extraction adds no database round trips. A list or status check makes one
 issuer call. Only an unknown status needs the observer lookup. A new send
 follows a committed action and records its outcome separately. A late matching
 acknowledgement may confirm an unknown result. Replaying a command never
