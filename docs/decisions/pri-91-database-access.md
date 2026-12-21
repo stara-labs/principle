@@ -36,6 +36,16 @@ acknowledgement may confirm an unknown result. Replaying a command never
 dispatches again. Repeat the inventory commands below with `ref=HEAD` for
 the integrated revision.
 
+### PRI-41 member entry
+
+The [optional member path](../engineering/initial-onboarding.md#firm-member-entry--pri-41)
+adds four protected function calls to the integrated application inventory.
+The activation repository now has six sites including staff context and
+acceptance. Organization has three including own profile. Staff invitations
+has ten including the committed delivery lookup. Return and entry each
+choose one fixed function for the configured host. There are 35 application
+sites across the same six files. No feature handler gains SQL or table grants.
+
 ## Original audit of main
 
 [Baseline b51e118](https://github.com/stara-labs/principle/tree/b51e118501197f692e7268a8860c93dd920f0aa2)

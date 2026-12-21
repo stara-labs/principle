@@ -12,13 +12,15 @@ import { complete, required } from './onboarding-evidence.mjs';
 // must not also remove the test requiring its evidence.
 const walkthrough = {
   qa: ['uncoached-two-firms', 'fresh-non-google-mail', 'operator-delivery-reissue',
-    'administrator-entry', 'member-entry', 'synthetic-notice', 'expired-invite-help',
+    'administrator-entry', 'member-entry', 'two-staff-same-firm', 'cancel-first', 'accept-first',
+    'synthetic-notice', 'expired-invite-help',
     'mfa-setup-retry', 'before-commit', 'lost-http-reply', 'fresh-return'],
   accessibility: ['desktop-keyboard-focus', 'screen-reader', 'contrast-content-reflow', 'countdown'],
   security: ['automated-repeat', 'manual-repeat', 'intended-recipient', 'expired-canceled-used',
     'foreign-firm', 'mfa-required', 'disabled-revoked', 'refresh-same-second',
     'standing-change-during-commit', 'lookup-abort-outage', 'idle-absolute-logout',
-    'immediate-cutoff-no-revival', 'last-admin', 'protected-receipts'],
+    'immediate-cutoff-no-revival', 'staff-own-profile-only', 'staff-no-admin-access',
+    'suspended-reinvite-denied', 'removed-reinvite-denied', 'last-admin', 'protected-receipts'],
   product: ['findings-disposition', 'validation-limits'],
 };
 

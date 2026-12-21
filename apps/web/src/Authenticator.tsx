@@ -129,7 +129,7 @@ function Authenticator(props: AuthenticatorProps) {
   return <main className={styles.entry}>
     <h1 aria-describedby={step ? undefined : describedBy} tabIndex={-1} ref={heading}>{titleFor(step)}</h1>
     {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
-      'Use the verified account from your invitation. If you need help, contact your Principle onboarding contact.'}</p>}
+      'Use the verified account from your invitation. For help, ask an authorized firm administrator. If you’re locked out as an administrator, contact your Principle onboarding contact.'}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
     {returning && <p id="rotation">Signing in again will end your previous sessions for this firm.</p>}
     <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">

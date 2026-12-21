@@ -98,7 +98,7 @@ async function signInWithFirmCode(t: TestContext, scenario: RecoveryCase) {
   await t.test('Harbor / invitation action absent after sign-in', async () =>
     assert.equal(await button('Invite a Firm Member').count(), 0));
   await t.test('Harbor / invitation guidance absent', async () =>
-    assert.equal(await page.getByText(/set up your team and verify staff access/).count(), 0));
+    assert.equal(await page.getByText(/Invite staff and check the status of pending invitations/).count(), 0));
   await browser.captureHome('excluded');
   await button('Sign out').press('Enter');
   await page.getByText('You signed out').waitFor();

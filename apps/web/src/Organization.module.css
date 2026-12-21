@@ -8,10 +8,13 @@
   font: var(--principle-type-supporting);
   overflow-wrap: anywhere;
 }
-.home h1 { margin: 0; font: var(--principle-type-section-title); }
+.home h1, .home h2 { margin: 0; font: var(--principle-type-section-title); }
+.home dl { margin-block: var(--principle-space-3); }
+.home dt { font: var(--principle-type-control-label); color: var(--principle-color-text-muted); }
+.home dd { margin: var(--principle-space-related-text) 0 var(--principle-space-3); }
 .home p { margin: var(--principle-space-3) 0; }
 .home .role { margin-top: var(--principle-space-related-text); color: var(--principle-color-text-muted); }
-.primary, .secondary, .home summary {
+.primary, .secondary, .profileAction, .home summary {
   display: block;
   cursor: pointer;
   font: var(--principle-type-control-label);
@@ -31,8 +34,19 @@
 }
 .primary:hover { background: var(--principle-color-interaction-hover); }
 .secondary { text-decoration: underline; }
+.profileAction {
+  background: var(--principle-color-surface-primary);
+  border: 1px solid var(--principle-color-border-strong);
+  border-radius: var(--principle-radius-control);
+  padding-inline: var(--principle-button-padding-inline);
+}
+.profileAction:hover { border-color: var(--principle-color-interaction-hover); }
 .home :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 @media (forced-colors: active) {
-  .primary { border: 1px solid ButtonText; }
+  .primary, .profileAction { border: 1px solid ButtonText; }
   .home :focus-visible { outline-color: Highlight; }
+}
+
+@media (prefers-color-scheme: dark) {
+  body:has(.home) { background: var(--principle-color-surface-primary); }
 }

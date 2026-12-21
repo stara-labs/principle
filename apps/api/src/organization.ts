@@ -21,8 +21,7 @@ function alreadySignedOut(request: IncomingMessage) {
     !request.headers.cookie?.split(';').some(pair => pair.split('=', 1)[0].trim() === '__Host-principle');
 }
 
-async function clockResponse(pool: Pool, token: string | undefined, member: string | undefined, url?: string) {
-  if (!member) return null;
+async function clockResponse(pool: Pool, token: string | undefined, member: string, url?: string) {
   let time;
   if (url === '/api/organization/time') time = await sessionTime(pool, token, member);
   else if (url === '/api/organization/continue') time = await continueSession(pool, token, member);
@@ -34,11 +33,31 @@ async function clockResponse(pool: Pool, token: string | undefined, member: stri
 
 // Only the disposable composition supplies this restricted database principal.
 function organization(origin: string, pool: Pool, signal: Signal, features: Features): Handler {
-  const access = organizationAccess(pool);
+  const access = organizationAccess(pool, features.memberEntry);
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && origin !== 'http://127.0.0.1:' + site.port)) {
     throw new Error('Invalid organization origin');
   }
+
+  // Logout may retire a credential before a membership is known. If the
+  // caller supplied one, require it to be well-formed and bound by the DB.
+  async function endSession(request: IncomingMessage, digest: Buffer) {
+    const member = request.headers['x-principle-member'];
+    if (member !== undefined && !identifier(member)) return false;
+    return access.logout(digest, member);
+  }
+
+  async function scopedResponse(request: IncomingMessage, token: string | undefined, digest: Buffer) {
+    const member = request.headers['x-principle-member'];
+    if (!identifier(member)) return null;
+    if (features.memberEntry && request.url === '/api/organization/profile') {
+      const profile = await access.profile(digest, member);
+      return profile ? { status: 200, result: profile } : null;
+    }
+    const clock = await clockResponse(pool, token, member, request.url);
+    return clock && { status: clock.status, result: clock.time };
+  }
+
   return async (request, response) => {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('Referrer-Policy', 'no-referrer');
@@ -63,17 +82,15 @@ function organization(origin: string, pool: Pool, signal: Signal, features: Feat
         if (!entry) return deny();
         return reply(200, { ...entry, capabilities: entryCapabilities(features, entry) });
       }
-      const member = request.headers['x-principle-member'];
-      if (member !== undefined && !identifier(member)) return deny();
       if (request.url === '/api/organization/logout') {
-        if (!await access.logout(digest, member)) return deny();
+        if (!await endSession(request, digest)) return deny();
         report('session.ended');
         response.setHeader('Set-Cookie', '__Host-principle=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict');
         return reply(204);
       }
-      const clock = await clockResponse(pool, token, member, request.url);
-      if (!clock) return deny();
-      return reply(clock.status, clock.time);
+      const scoped = await scopedResponse(request, token, digest);
+      if (!scoped) return deny();
+      return reply(scoped.status, scoped.result);
     } catch {
       report('entry.unavailable');
       reply(503);

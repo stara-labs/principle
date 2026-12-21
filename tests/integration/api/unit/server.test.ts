@@ -162,7 +162,7 @@ test('invalid private database configuration stops startup without logging its c
   });
 });
 
-for (const path of ['/', '/preview/cpa', '/preview/client?review=1', '/preview/elsewhere', '/preview/client/missing', '/api/records/unknown']) {
+for (const path of ['/', '/preview/cpa', '/preview/client?review=1', '/preview/elsewhere', '/preview/client/missing', '/api/records/unknown', '/join']) {
   test('preview server GET ' + path, { timeout: 5_000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'principle-preview-test-'));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -177,5 +177,15 @@ for (const path of ['/', '/preview/cpa', '/preview/client?review=1', '/preview/e
     } else {
       await t.test('neutral rejection', async () => assert.deepEqual(await response.json(), { error: 'not found' }));
     }
+  });
+}
+
+for (const path of ['/api/staff/verification', '/api/staff/activation', '/api/organization/profile']) {
+  test('default API leaves POST ' + path + ' unregistered', async t => {
+    const origin = await listen(t);
+    const response = await fetch(origin + path, {
+      method: 'POST', signal: t.signal, headers: { origin, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(response.status, 404);
   });
 }

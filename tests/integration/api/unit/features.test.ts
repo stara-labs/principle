@@ -21,6 +21,10 @@ for (const [reason, settings] of [
   ['ambiguous rollout', { organization: true, staffInvitations: true }],
   ['empty allowlist', { organization: true, staffInvitations: [] }],
   ['invalid firm in list', { organization: true, staffInvitations: [north, 'other'] }],
+  ['member rollout without organization entry', { memberEntry: 'all' }],
+  ['unscoped member flag', { organization: true, memberEntry: true }],
+  ['invalid member firm', { organization: true, memberEntry: ['other'] }],
+  ['empty member list', { organization: true, memberEntry: [] }],
   ['null settings', null],
 ] as const) {
   test('startup rejects ' + reason, () => {
@@ -40,7 +44,23 @@ for (const [name, rollout, actor, expected] of [
 ] as const) {
   test('entry capabilities / ' + name, () => {
     const features = resolveFeatures({ organization: true, staffInvitations: rollout });
-    assert.deepEqual(entryCapabilities(features, actor), { inviteMembers: expected });
+    assert.equal(entryCapabilities(features, actor).inviteMembers, expected);
+  });
+}
+
+for (const [name, rollout, actor, expected] of [
+  ['no profile by default', undefined, admin, false],
+  ['explicitly off', false, admin, false],
+  ['administrator included', [north], admin, true],
+  ['administrator excluded', [south], admin, false],
+  ['member included', [north], { ...admin, role: 'member' }, true],
+  ['member excluded', [south], { ...admin, role: 'member' }, false],
+  ['all firms', 'all', { ...admin, role: 'member' }, true],
+  ['unknown role', 'all', { ...admin, role: 'other' }, false],
+] as const) {
+  test('profile capabilities / ' + name, () => {
+    const features = resolveFeatures({ organization: true, memberEntry: rollout });
+    assert.equal(entryCapabilities(features, actor).viewOwnProfile, expected);
   });
 }
 
@@ -108,6 +128,8 @@ async function host(t: TestContext, features?: FeatureSettings, staff?: Paramete
 
 for (const [method, path] of [
   ['GET', '/activate'], ['GET', '/sign-in'], ['GET', '/organization'],
+  ['GET', '/join'], ['POST', '/api/staff/verification'], ['POST', '/api/staff/activation'],
+  ['POST', '/api/organization/profile'],
   ['POST', '/api/initial/activation'], ['POST', '/api/organization/entry'],
   ['GET', '/api/admin/invitations'], ['POST', '/api/admin/invitations'],
 ] as const) {
@@ -121,6 +143,8 @@ for (const [method, path] of [
 for (const [method, path, status] of [
   ['GET', '/organization', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
   ['POST', '/api/organization/entry', 403], ['GET', '/admin/invitations', 404],
+  ['GET', '/join', 404], ['POST', '/api/staff/verification', 404], ['POST', '/api/staff/activation', 404],
+  ['POST', '/api/organization/profile', 404],
   ['GET', '/api/admin/invitations', 404], ['POST', '/api/admin/invitations', 404],
 ] as const) {
   test('organization only / ' + method + ' ' + path + ' returns ' + status, async t => {

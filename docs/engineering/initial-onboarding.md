@@ -1,4 +1,4 @@
-# Initial administrator onboarding
+# Firm onboarding
 
 See [firm access and audit contracts](firm-access-and-audit.md) for persistence, identity and evidence requirements.
 
@@ -130,14 +130,15 @@ propagation, secure host behavior and the candidate checks below open.
 The composed host serves `/sign-in`. Provide the tenant code through the
 established onboarding contact. It selects the managed challenge only. A
 fresh password and TOTP proof must still match the current provider record
-and locked active administrator in that exact firm. The restricted verifier
-alone needs execute on [sign_in](../../deploy/database/migrations/007-return.sql).
+and locked active membership in that exact firm. The administrator-only
+path uses [sign_in](../../deploy/database/migrations/007-return.sql) through
+the restricted verifier.
 No login is granted by the migration. Keep the host disabled pending approval.
 
 The [verifier repository](../../apps/api/src/database/activation.repository.ts)
 requires exactly one confirmed membership before returning a new handle.
 The [home repository](../../apps/api/src/database/organization.repository.ts)
-checks the firm, member, label and Administrator role for entry. Only a
+checks the firm, member, label and permitted role for entry. Only a
 single positive database confirmation ends a session through logout.
 
 One browser exercise interrupts the protected writer before commit and
@@ -187,8 +188,9 @@ The standalone staff page is disabled in this host. An unconfirmed resend
 keeps its request ID across panel toggles until resolved or dismissed.
 
 Repeat the browser command above with fresh PostgreSQL 17. Follow the prompts
-by keyboard. Confirm the approved name, role and synthetic boundary, open
-help, invite a synthetic Firm Member, then sign out with another tab open.
+by keyboard using synthetic data only. Confirm the approved name, role and
+wrong-firm guidance, open help, invite a synthetic Firm Member, then sign
+out with another tab open.
 Check the old cookie, Back and refresh. Inspect entry receipts using only
 the disposable owner. The test also interrupts receipt storage and checks
 that restoring a revoked membership cannot renew its session.
@@ -217,6 +219,92 @@ that restoring a revoked membership cannot renew its session.
 Only the loopback test supplies a dedicated entry login and the optional
 handlers. The serving image includes inactive customer browser assets, excludes the
 entry handler and carries only migrations 001–002. The dedicated database
-tools image includes 003–008. No serving routes or live grants are enabled.
+tools image also carries the opt-in migrations. No serving routes or live grants are enabled.
 
 Run the [disposable rehearsal and internal qualification walkthrough](qualification.md) before candidate review.
+
+## Firm Member entry · PRI-41
+
+**Disabled by default.** The [protected candidate](../../apps/api/src/onboarding.ts)
+uses the dedicated database tools’ `migrate-members` profile through
+[009](../../deploy/database/migrations/009-members.sql) and separate verifier
+and home connections. Only the disposable test composes the full journey.
+The default listener does not register `/join` or the member APIs.
+
+Engineering owns the temporary `memberEntry` rollout for PRI-41. For one
+synthetic firm set `features: { organization: true, memberEntry: [firm] }`.
+Add `staffInvitations: [firm]` and separate issuer, observer and sender
+adapters to issue new links. The two rollouts are independent. Disabling
+issuance need not lock out existing members. An invitation outside the
+entry rollout keeps the original sender contract without a join link.
+
+The verifier and home functions receive the server’s explicit scope.
+They check the actual firm on verification, activation, return, entry and
+profile reads. The browser sees only the verified action booleans.
+Administrators retain ordinary entry outside the rollout. Withdraw a firm
+and restart to disable new member entry and profile access. Apply the
+separate session revocation policy for an immediate cutoff. Retire this
+setting only after all-firm acceptance and rollback review.
+
+1. The administrator sends through **Invite a Firm Member**. The
+   [issuer](../../apps/api/src/database/staff-invitations.repository.ts)
+   resolves the tenant, firm and invitation from the committed, unobserved
+   dispatch. Only the trusted sender receives the link as its fourth
+   argument. Resend retains the original deadline. A missing row on refresh
+   cannot confirm cancellation. Check the response to the exact cancellation
+   request. If acceptance won, cancellation cannot remove access.
+2. The recipient opens `/join`. The browser removes the routing fragment
+   and uses the existing managed password and authenticator flow. The
+   [verifier](../../apps/api/src/identity.ts) checks the signature, issuer,
+   project, tenant, subject, exact verified work email, completed TOTP and
+   current account standing. It checks the offer before and after provider
+   lookup. Only then does the page show the firm name and proposed role.
+3. For this disposable exercise, enter a synthetic **Display name**.
+   Check that the guidance says firm administrators can see the name,
+   then choose **Accept invitation**.
+   The name is profile data and confers no authority. The server verifies
+   again. The locked transition consumes one live offer and commits a single
+   Firm Member membership, session and protected receipt together. The
+   candidate sets the same secure cookie as administrator entry only on a
+   confirmed commit. Lost replies require fresh sign-in. Never resubmit
+   automatically. If the invitation can’t be used, ask the firm administrator
+   for a new one. Never forward the link or share a sign-in code.
+4. On the firm page, check the firm name, **Firm Member** role, profile
+   guidance and warning against entering client information.
+   **View your profile** asks the server for the signed-in member’s current
+   name, verified email, role and firm. The membership header must
+   match the session. The profile heading receives focus. **Back to
+   organization** removes the details and restores focus. Administrators
+   retain their own profile and invitation actions. Staff have no directory
+   or invitation management access. The server enforces these boundaries.
+
+The shared screens give profile and privacy guidance. For a synthetic pilot,
+the [candidate walkthrough](qualification.md) still requires separate
+[`synthetic-notice` evidence](../../tests/ops/onboarding-evidence.mjs).
+The client-information warning alone does not satisfy that check. Keep
+the pilot closed until reviewers verify the notice on the exact candidate.
+
+### Member verification and rollback
+
+The [browser-enabled PostgreSQL exercise](../../tests/integration/api/PRI-40.md#integrated-administrator-path)
+covers the disposable identity and mail flow. Check both cancellation orders
+and compare the administrator’s message with the committed invitation,
+membership, session and receipt. Verify first use, replay, separate identities
+across firms, rejected suspension and removal, an unchanged administrator
+and two distinct Firm Members. See the [access contract](firm-access-and-audit.md#firm-member-acceptance-pri-41)
+for the permission and evidence boundaries.
+
+This path reuses the [pinned Stara Product System](standards.md#design-and-frontend)
+and Principle’s existing entry and home styles. The light and dark
+[rendered specimens](https://github.com/stara-labs/stara-product-system/blob/60f949e21d0fbe82dbdda5801715dbe1172e7b1b/reference/components.html)
+and local Chromium showed 28px primary actions with 12px labels and 32px
+fields with 13px input text. The shared action uses 10px inline padding
+from the [written spec](https://github.com/stara-labs/stara-product-system/blob/60f949e21d0fbe82dbdda5801715dbe1172e7b1b/standards/ELEMENT_SPECIFICATIONS.md#buttons).
+The rendered action uses 8px. This discrepancy remains open for Design.
+
+Before exposure, require independent verification, [candidate qualification](qualification.md),
+real managed-provider and mailbox checks, assistive technology evidence
+and human approval. For rollback disable the member composition, stop
+dispatching links and follow authorized session revocation. Keep the upgraded
+ledger, compatible tools, consumed offers and protected history. Follow the
+[forward repair and restore rules](../decisions/pri-40-migration-runner.md#changes-and-recovery).

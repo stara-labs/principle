@@ -1,10 +1,13 @@
+import { resolveFeatures } from '../../../../apps/api/src/features.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { signIn } from '../../../../apps/api/src/database/activation.repository.ts';
 import { organizationAccess } from '../../../../apps/api/src/database/organization.repository.ts';
 import { returnedRows } from '../../fixtures/repository.ts';
 
 const firm = '11111111-1111-4111-8111-111111111111';
+const { memberEntry } = resolveFeatures({ organization: true, memberEntry: [firm] });
 const member = '22222222-2222-4222-8222-222222222222';
 const entry = { firm, member, label: 'North', actor_role: 'administrator' };
 
@@ -34,5 +37,47 @@ for (const [reason, rows] of [
       issuer: 'issuer', tenant: 'north', subject: 'subject', email: 'admin@example.test', authenticatedAt: 1, exp: 2,
     }, Buffer.alloc(32));
     assert.equal(confirmed, false);
+  });
+}
+
+test('opted-in organization accepts an authorized Firm Member', async t => {
+  const access = organizationAccess(returnedRows(t, [{ ...entry, actor_role: 'member' }]), memberEntry);
+  assert.equal((await access.enter(Buffer.alloc(32)))?.role, 'member');
+});
+
+test('opted-in organization rejects an unknown role', async t => {
+  const access = organizationAccess(returnedRows(t, [{ ...entry, actor_role: 'unknown' }]), memberEntry);
+  assert.equal(await access.enter(Buffer.alloc(32)), null);
+});
+
+const own = { ...entry, actor_role: 'member', work_email: 'staff@example.test', display_name: 'Example Member' };
+
+test('default organization does not disclose profiles', async t => {
+  const access = organizationAccess(returnedRows(t, [{ ...own, actor_role: 'administrator' }]));
+  assert.equal(await access.profile(Buffer.alloc(32), member) === null, true);
+});
+
+for (const [reason, rows] of [
+  ['missing', []], ['ambiguous', [own, own]],
+  ['different membership', [{ ...own, member: firm }]],
+  ['missing firm', [{ ...own, firm: null }]],
+  ['unknown role', [{ ...own, actor_role: 'unknown' }]],
+  ['blank firm name', [{ ...own, label: ' ' }]],
+  ['missing work email', [{ ...own, work_email: null }]],
+  ['blank display name', [{ ...own, display_name: ' ' }]],
+] as const) {
+  test('own profile denies ' + reason, async t => {
+    const access = organizationAccess(returnedRows(t, rows), memberEntry);
+    assert.equal(await access.profile(Buffer.alloc(32), member) === null, true);
+  });
+}
+
+for (const role of ['administrator', 'member']) {
+  test(role + ' profile projects only current display name, work email, role and firm name', async t => {
+    const access = organizationAccess(returnedRows(t, [{ ...own, actor_role: role, extra: 'restricted' }]), memberEntry);
+    const profile = await access.profile(Buffer.alloc(32), member);
+    assert.equal(isDeepStrictEqual(profile, {
+      displayName: own.display_name, email: own.work_email, role, name: own.label,
+    }), true, 'expected only the approved profile fields');
   });
 }

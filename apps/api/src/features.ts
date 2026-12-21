@@ -2,9 +2,11 @@ import { identifier } from './database/identifier.ts';
 
 // The protected host supplies one deployment's settings. Nothing in an HTTP
 // request, the public listener or a browser bundle can select a rollout.
+type Rollout = false | 'all' | readonly string[];
 type FeatureSettings = Readonly<{
   organization?: boolean;
-  staffInvitations?: false | 'all' | readonly string[];
+  staffInvitations?: Rollout;
+  memberEntry?: Rollout;
 }>;
 
 type FirmEntitlement = Readonly<{
@@ -14,15 +16,16 @@ type FirmEntitlement = Readonly<{
 type Features = Readonly<{
   organization: boolean;
   staffInvitations?: FirmEntitlement;
+  memberEntry?: FirmEntitlement;
 }>;
 
-function invitationEntitlement(value: FeatureSettings['staffInvitations']): FirmEntitlement | undefined {
+function firmEntitlement(value: Rollout | undefined, feature: string): FirmEntitlement | undefined {
   if (value === undefined || value === false) return;
   if (value === 'all') return Object.freeze({ scope: 'all', includes: identifier });
-  if (!Array.isArray(value) || !value.length) throw new Error('Invalid invitation rollout');
+  if (!Array.isArray(value) || !value.length) throw new Error('Invalid ' + feature + ' rollout');
   const firms = new Set<string>();
   for (const firm of value) {
-    if (!identifier(firm)) throw new Error('Invalid invitation firm');
+    if (!identifier(firm)) throw new Error('Invalid ' + feature + ' firm');
     firms.add(firm);
   }
   return Object.freeze({
@@ -33,25 +36,34 @@ function invitationEntitlement(value: FeatureSettings['staffInvitations']): Firm
 
 function resolveFeatures(settings: FeatureSettings = {}): Features {
   if (!settings || typeof settings !== 'object' || Object.getPrototypeOf(settings) !== Object.prototype ||
-      Object.keys(settings).some(key => key !== 'organization' && key !== 'staffInvitations')) {
+      Object.keys(settings).some(key => !['organization', 'staffInvitations', 'memberEntry'].includes(key))) {
     throw new Error('Invalid feature settings');
   }
   if (settings.organization !== undefined && typeof settings.organization !== 'boolean') {
     throw new Error('Invalid organization rollout');
   }
   const organization = settings.organization === true;
-  const staffInvitations = invitationEntitlement(settings.staffInvitations);
+  const staffInvitations = firmEntitlement(settings.staffInvitations, 'invitation');
+  const memberEntry = firmEntitlement(settings.memberEntry, 'member entry');
+  if (memberEntry && !organization) throw new Error('Member entry requires organization entry');
   if (staffInvitations && !organization) throw new Error('Staff invitations require organization entry');
-  return Object.freeze({ organization, staffInvitations });
+  return Object.freeze({ organization, staffInvitations, memberEntry });
+}
+
+// Member-aware functions require an explicit scope, including for an all-firm rollout.
+function rolloutFirms(rollout: FirmEntitlement) {
+  return rollout.scope === 'all' ? ['all'] : rollout.scope;
 }
 
 // Use only the scope returned by the authorized organization entry. This
 // describes available controls. It cannot authorize a subsequent operation.
 function entryCapabilities(features: Features, entry: { firm: string; role: string }) {
   return {
+    viewOwnProfile: (entry.role === 'administrator' || entry.role === 'member') &&
+      features.memberEntry?.includes(entry.firm) === true,
     inviteMembers: entry.role === 'administrator' && features.staffInvitations?.includes(entry.firm) === true,
   };
 }
 
-export { resolveFeatures, entryCapabilities };
-export type { FeatureSettings, Features, FirmEntitlement };
+export { resolveFeatures, entryCapabilities, rolloutFirms };
+export type { FeatureSettings, Features, FirmEntitlement, Rollout };
