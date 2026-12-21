@@ -88,7 +88,7 @@
   border-top: 1px solid var(--principle-color-border-subtle);
   padding-top: var(--principle-space-3);
 }
-.panel .actions button { min-height: var(--principle-control-standard); }
+.actions :where(.primary) { min-height: var(--principle-control-standard); }
 @media (pointer: coarse) {
   .panel :is(button,select,a) { min-height: var(--principle-row-minimum); }
 }

@@ -24,6 +24,7 @@ function action(setting: Setting) {
 type Review = { setting: Setting; cancel: () => void; save: (reason: string) => void };
 
 function ConfirmFeature({ setting, cancel, save }: Review) {
+  const verb = setting.enabled ? 'disabling' : 'enabling';
   const reason = useRef<HTMLSelectElement>(null);
   const [purpose, setPurpose] = useState('');
   useEffect(() => { reason.current?.focus(); }, []);
@@ -43,7 +44,9 @@ function ConfirmFeature({ setting, cancel, save }: Review) {
       </select>
     </label>
     <div className={styles.actions}>
-      <button className={styles.primary} disabled={!purpose} aria-describedby="decision effect">Confirm change</button>
+      <button className={styles.primary} disabled={!purpose} aria-describedby="decision effect">
+        Confirm {verb} {descriptions[setting.feature].label.toLowerCase()}
+      </button>
       <button type="button" onClick={cancel}>Cancel</button>
     </div>
   </form>;

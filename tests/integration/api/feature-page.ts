@@ -55,7 +55,11 @@ async function enableInvitations(t: TestContext, controls: Controls) {
   await t.test('firm features / cancel returns keyboard focus', async () =>
     assert.equal(await enable.evaluate((node: HTMLElement) => node === document.activeElement), true));
   await enable.press('Enter');
-  const confirm = button('Confirm change');
+  const confirm = button('Confirm enabling staff invitations');
+  await t.test('firm features / primary submission height', async () =>
+    assert.equal(await confirm.evaluate((node: HTMLElement) => node.offsetHeight), 32));
+  await t.test('firm features / secondary cancel height', async () =>
+    assert.equal(await button('Cancel').evaluate((node: HTMLElement) => node.offsetHeight), 28));
   await t.test('firm features / confirmation requires reason', async () => assert.equal(await confirm.isDisabled(), true));
   await page.getByRole('combobox', { name: 'Reason' }).selectOption('approved_rollout');
   await capture(controls, 'review-1280');
@@ -85,7 +89,7 @@ async function featurePage(t: TestContext, scenario: Scenario, driver: string) {
     await t.test('firm features / confirmation reflows at double text size', async () =>
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
     await page.getByRole('combobox', { name: 'Reason' }).selectOption('incident_response');
-    await button('Confirm change').press('Enter');
+    await button('Confirm disabling staff invitations').press('Enter');
     await button('Enable staff invitations').waitFor();
     await t.test('firm features / browser withdrawal closes the customer list without restart', async () =>
       assert.equal((await operator.invitations(customer.origin, north)).status, 403));
