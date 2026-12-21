@@ -73,8 +73,9 @@ async function recordInvitationDenial(issuer: Pool, digest: Buffer, operation: A
 function deliveryDestination(rows: Row[], address: string, reference: string) {
   if (rows.length !== 1) return null;
   const { firm, tenant, email } = rows[0];
-  if (!identifier(firm) || !identifier(reference) || rows[0].reference !== reference || email !== address ||
-      typeof tenant !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(tenant)) return null;
+  if (!identifier(firm) || !identifier(reference) || rows[0].reference !== reference || email !== address) return null;
+  // Only a committed, matching dispatch may omit a link when member entry is off.
+  if (tenant !== null && (typeof tenant !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(tenant))) return null;
   return { firm, tenant };
 }
 

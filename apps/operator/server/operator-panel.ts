@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { Confirmation, DeliveryAccess, Dispatch, Observation, OperatorAccess } from './database/operator.repository.ts';
+import {
+  featureName, uuid, type Confirmation, type DeliveryAccess, type Dispatch, type FeatureChange,
+  type Observation, type OperatorAccess,
+} from './database/operator.repository.ts';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 
@@ -60,7 +63,7 @@ type Host = {
 
 type Reply = (status: number, body?: unknown) => void;
 type QueueItem = Awaited<ReturnType<OperatorAccess['queue']>>[number];
-type AuthorizedQueue = { operator: OperatorAccess; digest: Buffer; rows: QueueItem[] };
+type Principal = { operator: OperatorAccess; digest: Buffer };
 const onboardingReason = 'initial_administrator_onboarding';
 
 function matchesHost(request: IncomingMessage, origin: string) {
@@ -73,13 +76,15 @@ function route(method: string | undefined, path: string) {
   if (method === 'GET') {
     if (path === '/health/ready') return 'ready';
     if (/^\/assets\/[\w.-]+$/.test(path)) return 'asset';
-    if (path === '/internal/onboarding') return 'page';
+    if (path === '/internal/onboarding') return 'onboardingPage';
+    if (path === '/internal/features') return 'featurePage';
   }
-  if (path === '/internal/api/onboarding') return 'api';
+  if (path === '/internal/api/onboarding') return 'onboarding';
+  if (path === '/internal/api/features') return 'features';
   return 'missing';
 }
 
-async function authorizedQueue(request: IncomingMessage, host: Host): Promise<AuthorizedQueue | null> {
+async function resolvePrincipal(request: IncomingMessage, host: Host): Promise<Principal | null> {
   const prefix = '__Host-operator=';
   const cookies = request.headers.cookie?.split(';').map(part => part.trim()).filter(part => part.startsWith(prefix));
   if (cookies?.length !== 1) return null;
@@ -89,9 +94,7 @@ async function authorizedQueue(request: IncomingMessage, host: Host): Promise<Au
   const digest = createHash('sha256').update(token).digest();
   const assertion = request.headers['x-goog-iap-jwt-assertion'];
   const operator = await host.resolve(digest, typeof assertion === 'string' ? assertion : undefined);
-  if (!operator) return null;
-  const rows = await operator.queue(digest);
-  return { operator, digest, rows };
+  return operator ? { operator, digest } : null;
 }
 
 function fingerprint(row: QueueItem) {
@@ -117,22 +120,65 @@ function confirmedItem(rows: QueueItem[], body: Record<string, unknown> | null) 
   return row;
 }
 
-async function issue(request: IncomingMessage, host: Host, queue: AuthorizedQueue, reply: Reply) {
-  if (request.method !== 'POST' || request.headers.origin !== host.origin ||
-      request.headers['content-type'] !== 'application/json') return reply(403);
+function confirmedFeature(body: Record<string, unknown>): FeatureChange | null {
+  const { firm, feature, enabled, expected, reason, confirm } = body;
+  if (Object.keys(body).length !== 6 || !uuid(firm) || !featureName(feature)) return null;
+  if (typeof enabled !== 'boolean' || confirm !== (enabled ? 'enable' : 'disable')) return null;
+  if (expected !== null && !uuid(expected)) return null;
+  if (reason !== 'approved_rollout' && reason !== 'support_request' && reason !== 'incident_response') return null;
+  return { firm, feature, enabled, expected, reason };
+}
+
+async function readCommand(request: IncomingMessage): Promise<Record<string, unknown> | null> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request) {
-    if ((size += part.length) > 2048) return reply(400);
+    if ((size += part.length) > 2048) return null;
     parts.push(part);
   }
   const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)));
-  const row = confirmedItem(queue.rows, body);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid command');
+  return body;
+}
+
+async function submit(request: IncomingMessage, host: Host, principal: Principal, target: 'onboarding' | 'features', reply: Reply) {
+  if (request.method !== 'POST' || request.headers.origin !== host.origin ||
+      request.headers['content-type'] !== 'application/json') return reply(403);
+  const body = await readCommand(request);
+  if (!body) return reply(400);
+  const { operator, digest } = principal;
+  if (target === 'features') {
+    const change = confirmedFeature(body);
+    if (!change) return reply(403);
+    // Current assignment, release, version and audit are one protected transaction.
+    if (!await operator.setFeature(digest, change)) return reply(409);
+    return reply(200, { changed: true });
+  }
+  const row = confirmedItem(await operator.queue(digest), body);
   if (!row) return reply(403);
-  const receipt = await dispatchConfirmed(queue.operator, host.observer, host.send, row.approval,
-    { digest: queue.digest, evidence: row.evidence, email: row.email, reason: onboardingReason });
+  const receipt = await dispatchConfirmed(operator, host.observer, host.send, row.approval,
+    { digest, evidence: row.evidence, email: row.email, reason: onboardingReason });
   if (!receipt) return reply(409);
   reply(200, receipt);
+}
+
+type PanelRoute = 'onboarding' | 'features' | 'onboardingPage' | 'featurePage';
+
+async function panel(request: IncomingMessage, response: ServerResponse, host: Host, target: PanelRoute, reply: Reply) {
+  const principal = await resolvePrincipal(request, host);
+  if (!principal) return reply(403);
+  if (request.method !== 'GET' && (target === 'features' || target === 'onboarding')) {
+    return await submit(request, host, principal, target, reply);
+  }
+  // Even the HTML requires a fresh, purpose-specific MFA check under the named login.
+  const { operator, digest } = principal;
+  const rows = target === 'features' || target === 'featurePage'
+    ? await operator.features(digest)
+    : (await operator.queue(digest)).map(publicItem);
+  if (target === 'onboardingPage' || target === 'featurePage') {
+    return await serve(response, host.webRoot, 'index.html');
+  }
+  reply(200, rows);
 }
 
 // Separate origin and listener. No serving CLI, customer routes or session issuer.
@@ -159,15 +205,7 @@ function createOperatorServer(host: Host) {
       }
       if (target === 'missing') return reply(404);
 
-      // Even the HTML page requires a fresh queue read under the named login.
-      const queue = await authorizedQueue(request, host);
-      if (!queue) return reply(403);
-      if (target === 'page') {
-        await serve(response, host.webRoot, 'index.html');
-        return;
-      }
-      if (request.method === 'GET') return reply(200, queue.rows.map(publicItem));
-      await issue(request, host, queue, reply);
+      await panel(request, response, host, target, reply);
     } catch {
       if (!response.headersSent) reply(403);
     }

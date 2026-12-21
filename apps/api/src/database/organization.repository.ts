@@ -1,4 +1,4 @@
-import { rolloutFirms, type FirmEntitlement } from '../features.ts';
+import { rolloutFirms, type FirmEntitlement, type FirmFeatures } from '../features.ts';
 import type { Pool } from 'pg';
 import { identifier, workEmail } from './identifier.ts';
 
@@ -10,16 +10,35 @@ function authorizedScope(rows: Record<string, unknown>[], memberEntry?: FirmEnti
   return { name, role, member, firm };
 }
 
+// The feature decisions and entry receipt share one verified session and
+// transaction. Keep these values separate from the public entry response.
+async function managedEntry(home: Pool, digest: Buffer, memberEntry?: FirmEntitlement) {
+  const { rows } = await home.query<Record<string, unknown>>(`
+    SELECT firm, member, label, actor_role, invitations, profiles, management
+    FROM firm_access.organization_features($1,$2)`, [digest, memberEntry ? rolloutFirms(memberEntry) : []]);
+  const entry = authorizedScope(rows, memberEntry);
+  if (!entry) return null;
+  const { invitations, profiles, management } = rows[0];
+  if (typeof invitations !== 'boolean' || typeof profiles !== 'boolean' || typeof management !== 'boolean') return null;
+  if (entry.role === 'member' && !profiles) return null;
+  const current: FirmFeatures = {
+    staffInvitations: invitations, memberEntry: profiles, membershipManagement: management,
+  };
+  return { entry, current };
+}
+
 // The home login can only act on the presented session. The database
 // authorizes entry and commits its own receipt before returning the scope.
 function organizationAccess(home: Pool, memberEntry?: FirmEntitlement) {
   return {
-    async enter(digest: Buffer) {
+    async enter(digest: Buffer, managed = false) {
+      if (managed) return managedEntry(home, digest, memberEntry);
       const { rows } = await home.query<Record<string, unknown>>(
         memberEntry ? 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry_with_members($1,$2)'
           : 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry($1)',
         memberEntry ? [digest, rolloutFirms(memberEntry)] : [digest]);
-      return authorizedScope(rows, memberEntry);
+      const entry = authorizedScope(rows, memberEntry);
+      return entry && { entry, current: undefined };
     },
     async profile(digest: Buffer, expected: string) {
       if (!memberEntry || !identifier(expected)) return null;

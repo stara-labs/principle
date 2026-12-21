@@ -35,7 +35,8 @@ function imageFiles(tag) {
     if (path.startsWith('apps/operator/')) process.exit(1);
     if (['.js','.html','.ts'].some(ext => path.endsWith(ext))) {
       const code = fs.readFileSync('/app/' + path, 'utf8');
-      if (code.includes('/internal/api/onboarding') || code.includes('createOperatorServer')
+      if (code.includes('/internal/api/onboarding') || code.includes('/internal/api/features')
+          || code.includes('createOperatorServer')
           || code.includes('__Host-operator=') || code.includes('First administrator invitations')) process.exit(1);
     }
   }
@@ -70,7 +71,13 @@ if (process.argv[3]) {
   const tools = imageFiles(process.argv[3]);
   const parts = ['activation-audit', 'activation', 'audit', 'firm-access', 'identity',
     'install', 'request-guard', 'retention', 'staff-issue-audit', 'staff-issue'];
-  assert.deepEqual(migrations(tools), [...base, '004-initial-delivery.sql', '005-initial-confirmation.sql', '006-organization-entry.sql', '007-return.sql', '008-invitation-rollout.sql', '009-members.sql', '010-membership-lifecycle.sql', ...parts.map(name => '003-staff-invitations/' + name + '.sql')].sort());
+  const expected = [
+    ...base, ...parts.map(name => '003-staff-invitations/' + name + '.sql'),
+    '004-initial-delivery.sql', '005-initial-confirmation.sql', '006-organization-entry.sql',
+    '007-return.sql', '008-invitation-rollout.sql', '009-members.sql',
+    '010-membership-lifecycle.sql', '011-firm-features.sql',
+  ];
+  assert.deepEqual(migrations(tools), expected.sort(), 'database tools contain only reviewed migrations');
   assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
   // npm workspace metadata is shared by every installation target.
   assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);

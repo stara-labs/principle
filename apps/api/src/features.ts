@@ -5,6 +5,7 @@ import { identifier } from './database/identifier.ts';
 type Rollout = false | 'all' | readonly string[];
 type FeatureSettings = Readonly<{
   organization?: boolean;
+  managed?: boolean;
   staffInvitations?: Rollout;
   memberEntry?: Rollout;
   membershipManagement?: Rollout;
@@ -16,6 +17,7 @@ type FirmEntitlement = Readonly<{
 }>;
 type Features = Readonly<{
   organization: boolean;
+  managed: boolean;
   staffInvitations?: FirmEntitlement;
   memberEntry?: FirmEntitlement;
   membershipManagement?: FirmEntitlement;
@@ -38,24 +40,29 @@ function firmEntitlement(value: Rollout | undefined, feature: string): FirmEntit
 
 function validateSettings(settings: FeatureSettings) {
   if (!settings || typeof settings !== 'object' || Object.getPrototypeOf(settings) !== Object.prototype ||
-      Object.keys(settings).some(key => !['organization', 'staffInvitations', 'memberEntry', 'membershipManagement'].includes(key))) {
+      Object.keys(settings).some(key => !['organization', 'managed', 'staffInvitations', 'memberEntry', 'membershipManagement'].includes(key))) {
     throw new Error('Invalid feature settings');
   }
   if (settings.organization !== undefined && typeof settings.organization !== 'boolean') {
     throw new Error('Invalid organization rollout');
+  }
+  if (settings.managed !== undefined && typeof settings.managed !== 'boolean') {
+    throw new Error('Invalid managed rollout');
   }
 }
 
 function resolveFeatures(settings: FeatureSettings = {}): Features {
   validateSettings(settings);
   const organization = settings.organization === true;
+  const managed = settings.managed === true;
+  if (managed && !organization) throw new Error('Managed features require organization entry');
   const staffInvitations = firmEntitlement(settings.staffInvitations, 'invitation');
   const memberEntry = firmEntitlement(settings.memberEntry, 'member entry');
   const membershipManagement = firmEntitlement(settings.membershipManagement, 'membership management');
   if (membershipManagement && !organization) throw new Error('Membership management requires organization entry');
   if (memberEntry && !organization) throw new Error('Member entry requires organization entry');
   if (staffInvitations && !organization) throw new Error('Staff invitations require organization entry');
-  return Object.freeze({ organization, staffInvitations, memberEntry, membershipManagement });
+  return Object.freeze({ organization, managed, staffInvitations, memberEntry, membershipManagement });
 }
 
 // Member-aware functions require an explicit scope, including for an all-firm rollout.
@@ -63,16 +70,24 @@ function rolloutFirms(rollout: FirmEntitlement) {
   return rollout.scope === 'all' ? ['all'] : rollout.scope;
 }
 
+type FirmFeatures = Readonly<{
+  memberEntry: boolean;
+  membershipManagement: boolean;
+  staffInvitations: boolean;
+}>;
+
 // Use only the scope returned by the authorized organization entry. This
 // describes available controls. It cannot authorize a subsequent operation.
-function entryCapabilities(features: Features, entry: { firm: string; role: string }) {
+function entryCapabilities(features: Features, entry: { firm: string; role: string }, current?: FirmFeatures) {
+  function available(name: keyof FirmFeatures) {
+    return features[name]?.includes(entry.firm) === true && (!features.managed || current?.[name] === true);
+  }
   return {
-    viewOwnProfile: (entry.role === 'administrator' || entry.role === 'member') &&
-      features.memberEntry?.includes(entry.firm) === true,
-    manageMembers: entry.role === 'administrator' && features.membershipManagement?.includes(entry.firm) === true,
-    inviteMembers: entry.role === 'administrator' && features.staffInvitations?.includes(entry.firm) === true,
+    viewOwnProfile: (entry.role === 'administrator' || entry.role === 'member') && available('memberEntry'),
+    manageMembers: entry.role === 'administrator' && available('membershipManagement'),
+    inviteMembers: entry.role === 'administrator' && available('staffInvitations'),
   };
 }
 
 export { resolveFeatures, entryCapabilities, rolloutFirms };
-export type { FeatureSettings, Features, FirmEntitlement, Rollout };
+export type { FeatureSettings, Features, FirmEntitlement, FirmFeatures, Rollout };

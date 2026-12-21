@@ -18,10 +18,39 @@ connections. Check each login on its own pool. Request-time identity binding,
 the approval queue and issuance run as the named principal. The synthetic sink
 and delivery observations run as the observer after the issue commits.
 Use a TCP startup probe. The host-checked readiness route is
-`/health/ready`. Serve the [panel](initial-onboarding.md) only at
-`/internal/onboarding` behind the dedicated HTTPS load balancer and Google
+`/health/ready`. Serve the [panel](initial-onboarding.md) at
+`/internal/onboarding` and `/internal/features` behind the dedicated HTTPS load balancer and Google
 IAP. Block direct Internet ingress and limit invocation to the IAP service
 agent. Never pass credentials, cookies or assertions in URLs or logs.
+
+## Firm features
+
+Open **Firm features** from the operator panel. Choose the assigned firm and
+verify its stable ID. Select **Enable** or **Disable**, check the effect, choose
+a reason and confirm. Review the refreshed status. If another operator changed
+it or the response was lost, refresh before making a new decision.
+
+| Feature | Effect |
+| --- | --- |
+| Staff invitations | Controls invitation reads and commands. Existing offers keep their deadlines. |
+| Member sign-in | Controls staff acceptance, member sign-in and profile access. Administrator entry stays available. |
+| Membership management | Controls the directory and membership changes independently of member sign-in. Existing suspensions stay in force. |
+
+The [managed profile](../../deploy/database/migrations/011-firm-features.sql)
+uses an environment-specific database. The dedicated tools command
+`migrate-features` installs 011 with all releases off and no assignments.
+Engineering must align the protected host's `managed: true` settings and
+registered routes with the environment's approved `feature_releases`.
+Withdrawal masks saved choices. Check them before releasing again.
+The home principal needs execute on `organization_features(bytea,text[])`.
+Only approved named principals with a separate `feature_operators` assignment
+use `panel_features` and `panel_set_feature`. No table grants, customer access
+or release controls belong to an operator.
+
+Changes apply on the next protected request. They never revoke a session or
+change a membership. For access removal use the membership workflow. The
+[availability standard](standards.md#feature-availability-and-authorization)
+covers future features. These changes require separate release approval.
 
 ## Staging profile
 

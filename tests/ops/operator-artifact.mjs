@@ -19,6 +19,7 @@ for (const item of files) {
   if (item.name.endsWith('.js')) {
     const code = readFileSync(path, 'utf8');
     assert.ok(code.includes('/internal/api/onboarding'));
+    assert.ok(code.includes('/internal/api/features'), 'operator bundle includes firm feature controls');
     assert.ok(!code.includes('/api/admin/invitations') && !code.includes('/api/initial/activation'));
     scripts++;
   }

@@ -1,14 +1,14 @@
 # Database entity relationship diagrams
 
-[Access](#firm-access) · [Provisioning](#first-administrator) · [Staff](#staff-invitations) · [Audit](#protected-audit) · [Retention](#retention-and-holds) · [Baseline](#baseline-and-test-sink)
+[Access](#firm-access) · [Provisioning](#first-administrator) · [Staff](#staff-invitations) · [Features](#firm-features) · [Audit](#protected-audit) · [Retention](#retention-and-holds) · [Baseline](#baseline-and-test-sink)
 
 The [PostgreSQL migrations](../../deploy/database/migrations/) define the schema.
 A fresh ordinary install through **002** has three tables in `public`.
 The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Schema through 010** includes 28 tables and 25 foreign keys, including the baseline.
-<!-- erd:rules ac2e2e4d21867271fa3538bd000b0d3a2d9d5abdeaff7e485fed358fee13b87a -->
+**Schema through 011** includes 32 tables and 30 foreign keys, including the baseline.
+<!-- erd:rules 41dcb33dea398751f31a211a6d6610e7d1acc553fc545f70a8ce26f9b3537414 -->
 
 Use the migration ledger to identify an environment's installed version.
 
@@ -291,8 +291,8 @@ for [PRI-41](https://linear.app/principle-tax/issue/PRI-41).
 
 ### Membership lifecycle upgrade
 
-Only the database-tools command `node src/migrate.ts migrate-lifecycle` opts
-into [010](../../deploy/database/migrations/010-membership-lifecycle.sql).
+The database-tools command `node src/migrate.ts migrate-lifecycle` targets
+[010](../../deploy/database/migrations/010-membership-lifecycle.sql).
 It installs no runtime login or grants to customer roles. The
 [disposable fixture](../../tests/integration/fixtures/access/lifecycle.ts)
 separates four existing roles from the membership manager (directory,
@@ -314,6 +314,49 @@ the approved operation for idempotency. It cannot authorize a new change.
 A session marked `membership_ended` must be revoked. The firm's
 `reauthentication_minutes` ranges from 1 to 10 and defaults to 10,
 independently of invitation lifetime.
+
+## Firm features
+
+The database-tools command `node src/migrate.ts migrate-features` targets
+[011](../../deploy/database/migrations/011-firm-features.sql). It installs
+three unreleased features and leaves every firm off. It creates no operator
+assignments, logins or customer permissions. Installing 011 also restricts
+earlier invitation, member and management calls. Coordinate the cutover
+with the [operator service](operator-service.md#firm-features) before an
+upgrade. Keep 011-compatible tools for later releases and rollback. An older
+profile in those tools verifies the installed ledger without downgrading it.
+
+In `firm_access`, `feature_releases` sets the environment limit.
+`feature_operators` grants a named operator responsibility for a specific
+firm. An onboarding assignment alone does not grant this permission.
+`firm_features` holds at most one decision per firm and feature. Disabling
+keeps the row and changes its version so stale confirmations fail.
+See [feature availability and authorization](standards.md#feature-availability-and-authorization)
+for the checks required on each request.
+
+<!-- erd:tables firm_access feature_releases feature_operators firm_features -->
+```mermaid
+erDiagram
+    feature_releases {
+        text feature PK
+        boolean released
+    }
+    feature_operators {
+        uuid actor_id PK, FK
+        uuid organization_id PK, FK
+    }
+    firm_features {
+        uuid organization_id PK, FK
+        text feature PK, FK
+        boolean enabled
+        uuid version
+    }
+    operators ||--o{ feature_operators : "actor_id"
+    organizations ||--o{ feature_operators : "organization_id"
+    feature_releases ||--o{ firm_features : "feature"
+    organizations ||--o{ firm_features : "organization_id"
+```
+<!-- /erd:tables -->
 
 ## Protected audit
 
@@ -425,6 +468,30 @@ erDiagram
 ```
 <!-- /erd:tables -->
 
+The `protected_audit.feature_events` receipt records a named operator's
+decision for one firm and feature, including the reason and previous
+and resulting values. Its event-time identity survives the removal
+of an assignment. Core holds and the two-year retention period apply.
+
+<!-- erd:tables protected_audit feature_events -->
+```mermaid
+erDiagram
+    feature_events {
+        uuid receipt_id PK
+        timestamptz occurred_at
+        uuid organization_id FK
+        uuid actor_id
+        text verified_email
+        text feature
+        boolean previous_enabled
+        boolean enabled
+        text reason
+        text outcome
+    }
+    organizations ||..o{ feature_events : "organization_id"
+```
+<!-- /erd:tables -->
+
 ## Retention and holds
 
 In `protected_audit`, a custodian's actor ID is unique within the firm.
@@ -521,7 +588,7 @@ Run `npm run db:erd:check` to reproduce the required PR check without editing
 files. Preview the diagrams in GitHub before review.
 
 The [disposable runner](../../tests/ops/database-diagrams.sh) builds the
-database tools from this checkout, applies the member migrations and
+database tools from this checkout, applies migrations through 011 and
 installs the separate staging sink inside a private PostgreSQL 17 container.
 It uses no live database connection. The [catalog query](../../scripts/database/catalog.sql)
 reads schema metadata and the migration version. A change to a constraint

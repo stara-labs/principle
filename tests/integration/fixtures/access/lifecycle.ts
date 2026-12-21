@@ -196,9 +196,11 @@ function teamFactory(db: Pool, setup: Setup, identity: ReturnType<typeof identit
   return { staff, team };
 }
 
-async function lifecycleFixture(db: Pool, setup: Setup, login: Login, issuer: Pool, observer: Pool) {
-  const logins = await restrictedLogins(db, login);
+type Logins = Awaited<ReturnType<typeof restrictedLogins>>;
+
+async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: Pool, observer: Pool) {
   const events: string[] = [];
+  const includesJoinLink: boolean[] = [];
   const notices: Parameters<Lifecycle['notify']>[0][] = [];
   let verdict: Observation | 'interrupt' = 'accepted';
   const identity = identityProvider();
@@ -214,7 +216,10 @@ async function lifecycleFixture(db: Pool, setup: Setup, login: Login, issuer: Po
       origin, features, project, verifier: logins.verifier, home: logins.home, browserKey: 'synthetic-key',
       accessToken: async () => 'fixture', signal: event => events.push(event),
       webRoot: fileURLToPath(new URL('../../../../apps/web/dist/', import.meta.url)),
-      staff: features.staffInvitations ? { issuer, observer, send: async () => 'sent' } : undefined,
+      staff: features.staffInvitations ? { issuer, observer, send: async (_address, _reference, _action, link) => {
+        includesJoinLink.push(link !== undefined);
+        return 'sent';
+      } } : undefined,
       memberLifecycle: { manager: logins.manager, noticeObserver: logins.noticeObserver,
         notify: async notice => {
           notices.push(notice);
@@ -257,9 +262,9 @@ async function lifecycleFixture(db: Pool, setup: Setup, login: Login, issuer: Po
     throw error;
   }
 
-  return { db, origin, logins, ...teams, sign: identity.sign, ...client, events, notices, restart,
+  return { db, origin, logins, ...teams, sign: identity.sign, ...client, events, notices, includesJoinLink, restart,
     setOutcome(next: Observation | 'interrupt') { verdict = next; }, close };
 }
 
-export { lifecycleFixture, command, competingChanges, issuerName, now, receipt };
-export type { Session, ServerFixture, Setup };
+export { lifecycleFixture, command, competingChanges, issuerName, now, receipt, restrictedLogins };
+export type { Logins, Session, ServerFixture, Setup };

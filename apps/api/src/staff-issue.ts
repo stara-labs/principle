@@ -59,6 +59,7 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: Sender, session: un
     // choose the link destination, tenant, recipient or invitation.
     const destination = await staffIssuer(issuer).delivery(attempt, correlation, address, reference);
     if (!destination || !send.rollout.includes(destination.firm) || timedOut) return 'failed' as const;
+    if (destination.tenant === null) return send.send(address, reference, correlation);
     const link = send.origin + '/join#' + destination.firm + '/' + reference + '/' + destination.tenant;
     return send.send(address, reference, correlation, link);
   });
