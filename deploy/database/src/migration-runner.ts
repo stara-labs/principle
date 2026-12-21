@@ -284,17 +284,25 @@ async function verifyOperatorPanel(client: PoolClient) {
   requireState(check.valid);
 }
 
+async function verifyInvitationReads(client: PoolClient) {
+  // Renaming the prior read preserves its ACL. Reject any unexpected direct
+  // grantee on either function, including grants outside the staff roles.
+  const reads = await client.query(rolloutFunctions + ` AND p.proowner=n.nspowner AND p.prosecdef
+    AND has_function_privilege('principle_staff_issuer',p.oid,'EXECUTE') = (p.proname='pending_staff')
+    AND NOT EXISTS (
+      SELECT FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner)))
+      WHERE grantee <> p.proowner AND (
+        p.proname <> 'pending_staff' OR grantee <> 'principle_staff_issuer'::regrole OR is_grantable
+      ))`);
+  requireState(reads.rowCount === 2);
+}
+
 async function verifyMigratedObjects(client: PoolClient, version: number) {
   if (version >= 3) {
     await verifyInvitationSchema(client);
     await verifyInvitationRoles(client);
   }
-  if (version >= 8) {
-    const rollout = await client.query(rolloutFunctions + ` AND p.proowner=n.nspowner
-      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
-      AND has_function_privilege('principle_staff_issuer',p.oid,'EXECUTE') = (p.proname='pending_staff')`);
-    requireState(rollout.rowCount === 2);
-  }
+  if (version >= 8) await verifyInvitationReads(client);
   if (version >= 7) {
     const functions = await client.query(returnFunctions + ` AND p.proowner=n.nspowner
       AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);

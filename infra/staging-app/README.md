@@ -197,9 +197,12 @@ shared staging state. **publish-only** leaves the database and workloads alone.
 4. Ordinary migrate verifies installed history and never opts into onboarding.
    Keep the [admin qualification gates](../staging-admin/README.md#ordered-qualification-gates)
    separate, including database prerequisites and explicit schema approval.
-   After an approved upgrade, verify the seven-entry ledger and candidate smoke
-   again. Repeat the pinned plan and variable review for each tools change.
+   For this tools revision, `migrate-onboarding` includes 008. Approval through
+   007 alone is insufficient. After an approved upgrade, verify each ledger
+   entry against the pinned manifest and repeat candidate smoke. Repeat the
+   pinned plan and variable review for each tools change.
 5. For customer rollback route traffic to a verified compatible revision.
-   Leave migration image, variable and ledger untouched. After 007 keep tools supporting all seven migrations. After 002 never use
-   the old shared job, even for recovery. Use compatible pinned tools and
-   forward repairs or a separately authorized rehearsed restore.
+   Leave the migration image, variable and ledger untouched. Retain pinned
+   tools supporting every installed migration. A runner ending at 007 cannot
+   verify an 008 ledger. After 002 never use the old shared job, even for
+   recovery. Use forward repairs or a separately authorized rehearsed restore.

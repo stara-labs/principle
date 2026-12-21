@@ -33,7 +33,43 @@ async function activate(db: pg.Pool) {
   return { firm, token };
 }
 
-async function checkMigrationAndRoles(db: pg.Pool, login: Login) {
+async function checkInvitationReadGrants(t: TestContext, db: pg.Pool, runner: pg.Pool) {
+  // Simulate a pre-existing named grant that would otherwise survive the rename.
+  const original = 'firm_access.pending_staff(bytea,text,text)';
+  await db.query('GRANT EXECUTE ON FUNCTION ' + original + ' TO invite_migrator');
+  try {
+    await assert.rejects(migrate(runner, 'onboarding'), /Unexpected migration state/,
+      'pre-existing read grant must roll back the upgrade');
+  } finally {
+    await db.query('REVOKE EXECUTE ON FUNCTION ' + original + ' FROM invite_migrator');
+  }
+  await migrate(runner, 'onboarding');
+  const helper = 'firm_access.pending_staff_for_session(bytea,text,text)';
+  const wrapper = 'firm_access.pending_staff(bytea,text,text,uuid[])';
+  for (const [label, method, role] of [
+    ['issuer on internal read', helper, 'principle_staff_issuer'],
+    ['unexpected role on internal read', helper, 'invite_migrator'],
+    ['unexpected role on scoped read', wrapper, 'invite_migrator'],
+  ]) {
+    await db.query('GRANT EXECUTE ON FUNCTION ' + method + ' TO ' + role);
+    try {
+      await t.test('invitation grants / reject ' + label, () =>
+        assert.rejects(migrate(runner), /Unexpected migration state/));
+    } finally {
+      await db.query('REVOKE EXECUTE ON FUNCTION ' + method + ' FROM ' + role);
+    }
+  }
+  await db.query('GRANT EXECUTE ON FUNCTION ' + wrapper + ' TO principle_staff_issuer WITH GRANT OPTION');
+  try {
+    await t.test('invitation grants / issuer cannot delegate the scoped read', () =>
+      assert.rejects(migrate(runner), /Unexpected migration state/));
+  } finally {
+    await db.query('REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ' + wrapper + ' FROM principle_staff_issuer');
+  }
+  await migrate(runner);
+}
+
+async function checkMigrationAndRoles(t: TestContext, db: pg.Pool, login: Login) {
   const runner = await login('invite_migrator');
   await db.query(`GRANT CREATE ON SCHEMA public TO invite_migrator;
     CREATE ROLE principle_access_owner NOLOGIN;
@@ -69,16 +105,7 @@ async function checkMigrationAndRoles(db: pg.Pool, login: Login) {
     await assert.rejects(pool.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
     await assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), { code: '42501' });
   }
-  await migrate(runner, 'onboarding');
-  await migrate(runner);
-  const helper = 'firm_access.pending_staff_for_session(bytea,text,text)';
-  await db.query('GRANT EXECUTE ON FUNCTION ' + helper + ' TO principle_staff_issuer');
-  try {
-    await assert.rejects(migrate(runner), /Unexpected migration state/, 'reject access to the internal read');
-  } finally {
-    await db.query('REVOKE EXECUTE ON FUNCTION ' + helper + ' FROM principle_staff_issuer');
-  }
-  await migrate(runner);
+  await checkInvitationReadGrants(t, db, runner);
   return { issuer, observer, sender };
 }
 
@@ -245,7 +272,7 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     return pool;
   }
   try {
-    const roles = await checkMigrationAndRoles(db, login);
+    const roles = await checkMigrationAndRoles(t, db, login);
     const onboarding = await checkInitialInvitation(t, db, login);
     const delivery = mailbox(roles);
     await checkInitialActivation(t, db, login, onboarding, { ...delivery.deps });

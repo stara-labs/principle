@@ -16,7 +16,7 @@ After [#81](https://github.com/stara-labs/principle/pull/81) and the
 the final extraction moves 11 calls out of three application modules.
 PRI-94 adds a firm-restricted list and two denial statements to the staff repository. The
 application has **31 direct calls** in six files. Deployment has 31 calls
-in two files and tests have 394 in 30 files.
+in two files and tests have 398 in 30 files.
 
 | Owner | Sites | Boundary |
 | --- | ---: | --- |
