@@ -71,6 +71,14 @@ async function checkMigrationAndRoles(db: pg.Pool, login: Login) {
   }
   await migrate(runner, 'onboarding');
   await migrate(runner);
+  const helper = 'firm_access.pending_staff_for_session(bytea,text,text)';
+  await db.query('GRANT EXECUTE ON FUNCTION ' + helper + ' TO principle_staff_issuer');
+  try {
+    await assert.rejects(migrate(runner), /Unexpected migration state/, 'reject access to the internal read');
+  } finally {
+    await db.query('REVOKE EXECUTE ON FUNCTION ' + helper + ' FROM principle_staff_issuer');
+  }
+  await migrate(runner);
   return { issuer, observer, sender };
 }
 
@@ -108,12 +116,17 @@ async function checkForeignStatusDenials(t: TestContext, db: pg.Pool, api: Check
   })));
 }
 
-async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Administrator,
-  other: Administrator, { deps, mail }: ReturnType<typeof mailbox>) {
+type InvitationHost = {
+  origin: string;
+  api: (body?: object, session?: string, source?: string) => Promise<Response>;
+};
+
+async function withInvitationServer(deps: ReturnType<typeof mailbox>['deps'], token: string,
+  scope: 'all' | readonly string[], run: (host: InvitationHost) => Promise<void>) {
   const web = fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url));
   const { port } = await reserveLoopback();
   const origin = 'http://' + loopback + ':' + port;
-  const { staffInvitations } = resolveFeatures({ organization: true, staffInvitations: 'all' });
+  const { staffInvitations } = resolveFeatures({ organization: true, staffInvitations: scope });
   assert.ok(staffInvitations, 'standalone fixture / invitation rollout required');
   const standalone = invitationRoutes({ ...deps, origin }, staffInvitations, 'standalone');
   const server = createApiServer(undefined, web, [standalone]);
@@ -128,6 +141,53 @@ async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Admi
       body: JSON.stringify(body),
       headers: { cookie: '__Host-principle=' + session, origin: source, 'content-type': 'application/json' },
     });
+    await run({ origin, api });
+  } finally {
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
+  }
+}
+
+async function expectWithdrawal(t: TestContext, label: string, response: Response, status: 403 | 409) {
+  const name = 'withdrawn invitations / ' + label;
+  await t.test(name + ' denied', () => assert.equal(response.status, status));
+  // A denial must never print a leaked offer or page in the test log.
+  const empty = await response.text() === '{}';
+  await t.test(name + ' empty', () => assert.equal(empty, true));
+}
+
+async function checkWithdrawnAccess(t: TestContext, { origin, api }: InvitationHost, token: string,
+  issue: { firm: string; email: string; requestId: string; operation: string }, reference: string) {
+  await expectWithdrawal(t, 'list', await api(), 403);
+  const page = await fetch(origin + '/admin/invitations', { headers: { cookie: '__Host-principle=' + token } });
+  await expectWithdrawal(t, 'page', page, 403);
+  await expectWithdrawal(t, 'issue replay', await api(issue), 409);
+  const target = { firm: issue.firm, reference };
+  for (const operation of ['check', 'resend', 'cancel']) {
+    await expectWithdrawal(t, operation, await api({ ...target, operation, requestId: randomUUID() }), 409);
+  }
+  const correction = { ...target, operation: 'correct', requestId: randomUUID(), email: 'corrected@example.test' };
+  await expectWithdrawal(t, 'correct', await api(correction), 409);
+}
+
+async function checkPreservedOffer(t: TestContext, response: Response, mail: string[],
+  original: { reference: string; email: string; expiresAt: string }) {
+  assert.equal(response.status, 200, 'withdrawn invitations / original host still authorized');
+  const { offers } = await response.json();
+  assert.equal(offers?.length, 1, 'withdrawn invitations / one pending offer');
+  const [pending] = offers;
+  await t.test('withdrawn invitations / reference unchanged', () =>
+    assert.equal(pending.reference === original.reference, true));
+  await t.test('withdrawn invitations / mailbox unchanged', () => assert.equal(pending.email === original.email, true));
+  await t.test('withdrawn invitations / expiry unchanged', () => assert.equal(pending.expiresAt, original.expiresAt));
+  await t.test('withdrawn invitations / delivery unchanged', () => assert.equal(pending.delivery, 'sent'));
+  await t.test('withdrawn invitations / no extra send', () => assert.equal(mail.length, 1));
+}
+
+async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Administrator,
+  other: Administrator, { deps, mail }: ReturnType<typeof mailbox>) {
+  await withInvitationServer(deps, token, 'all', async ({ origin, api }) => {
     const list = async () => (await api()).json();
 
     assert.deepEqual(await list(), { firm, offers: [] });
@@ -149,6 +209,11 @@ async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Admi
     assert.deepEqual(await (await api(undefined, other.token)).json(), { firm: other.firm, offers: [] });
     await checkForeignStatusDenials(t, db, api, firm, other, reference);
 
+    // Keep the same session and pending offer. Only the second host's rollout changes.
+    await withInvitationServer(deps, token, [other.firm], host =>
+      checkWithdrawnAccess(t, host, token, issue, reference));
+    await checkPreservedOffer(t, await api(), mail, offers[0]);
+
     const cancel = { operation: 'cancel', firm, reference, requestId: randomUUID() };
     assert.equal((await api(cancel)).status, 200, 'admin-invites / cancel');
     assert.equal((await api(cancel)).status, 200, 'admin-invites / replay cancellation');
@@ -160,11 +225,7 @@ async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Admi
     await db.query('UPDATE firm_access.sessions SET revoked_at=now()');
     assert.equal((await api()).status, 403, 'admin-invites / revoked read');
     assert.equal((await api(issue)).status, 409, 'admin-invites / revoked write');
-  } finally {
-    const closed = server[Symbol.asyncDispose]();
-    server.closeAllConnections();
-    await closed;
-  }
+  });
 }
 
 // Only called after verifying the disposable Docker cluster's system identifier.

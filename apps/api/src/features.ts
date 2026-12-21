@@ -7,7 +7,10 @@ type FeatureSettings = Readonly<{
   staffInvitations?: false | 'all' | readonly string[];
 }>;
 
-type FirmEntitlement = (firm: string) => boolean;
+type FirmEntitlement = Readonly<{
+  scope: 'all' | readonly string[];
+  includes: (firm: string) => boolean;
+}>;
 type Features = Readonly<{
   organization: boolean;
   staffInvitations?: FirmEntitlement;
@@ -15,14 +18,17 @@ type Features = Readonly<{
 
 function invitationEntitlement(value: FeatureSettings['staffInvitations']): FirmEntitlement | undefined {
   if (value === undefined || value === false) return;
-  if (value === 'all') return identifier;
+  if (value === 'all') return Object.freeze({ scope: 'all', includes: identifier });
   if (!Array.isArray(value) || !value.length) throw new Error('Invalid invitation rollout');
   const firms = new Set<string>();
   for (const firm of value) {
     if (!identifier(firm)) throw new Error('Invalid invitation firm');
     firms.add(firm);
   }
-  return firm => firms.has(firm);
+  return Object.freeze({
+    scope: Object.freeze([...firms]),
+    includes: (firm: string) => firms.has(firm),
+  });
 }
 
 function resolveFeatures(settings: FeatureSettings = {}): Features {
@@ -43,7 +49,7 @@ function resolveFeatures(settings: FeatureSettings = {}): Features {
 // describes available controls. It cannot authorize a subsequent operation.
 function entryCapabilities(features: Features, entry: { firm: string; role: string }) {
   return {
-    inviteMembers: entry.role === 'administrator' && features.staffInvitations?.(entry.firm) === true,
+    inviteMembers: entry.role === 'administrator' && features.staffInvitations?.includes(entry.firm) === true,
   };
 }
 

@@ -76,19 +76,46 @@ async function activateNorth(t: TestContext, host: ActivationHost) {
   return { handle, valid };
 }
 
+async function checkListAuditFailure(t: TestContext, host: ActivationHost, member: string, read: () => Promise<Response>) {
+  const { db, north } = host;
+  await db.query('ALTER TABLE protected_audit.staff_issuance RENAME TO unavailable_receipts');
+  try {
+    const denied = await read();
+    await t.test('North / list stays denied during receipt failure', () => assert.equal(denied.status, 403));
+    const evidence = await db.query(`SELECT FROM protected_audit.staff_failures
+      WHERE organization_id=$1 AND actor_id=$2 AND operation='list' AND stage='denial'`, [north.firm, member]);
+    await t.test('North / protected list failure attributed', () => assert.equal(evidence.rowCount, 1));
+
+    await db.query('ALTER TABLE protected_audit.staff_failures RENAME TO unavailable_failures');
+    try {
+      const unavailable = await read();
+      await t.test('North / list unavailable without protected evidence', () => assert.equal(unavailable.status, 503));
+      await t.test('North / no list or error details', async () => assert.equal(await unavailable.text() === '{}', true));
+    } finally {
+      await db.query('ALTER TABLE protected_audit.unavailable_failures RENAME TO staff_failures');
+    }
+  } finally {
+    await db.query('ALTER TABLE protected_audit.unavailable_receipts RENAME TO staff_issuance');
+  }
+}
+
 // North has a real administrator session but only South can invite staff.
 // Both claims must leave the protected denial with the authenticated actor.
 async function checkExcludedFirm(t: TestContext, host: ActivationHost, cookie: string, member: string) {
   const { db, north, south, local, origin, staffDeliveries } = host;
   const url = origin + '/api/admin/invitations';
   const headers = { origin, cookie, 'content-type': 'application/json' };
-  const list = await local(url, { headers });
-  await t.test('North / staff list denied', () => assert.equal(list.status, 403));
-  await t.test('North / staff list discloses nothing', async () => assert.ok(await list.text() === '{}'));
-
   const denialCount = async (operation: string) => (await db.query(`SELECT FROM protected_audit.staff_issuance
     WHERE operation=$3 AND outcome='denied' AND organization_id=$1 AND actor_id=$2
       AND actor_role='administrator' AND invitation_id IS NULL AND target_id IS NULL`, [north.firm, member, operation])).rows.length;
+  const beforeList = await denialCount('list');
+  const read = () => local(url, { headers });
+  const list = await read();
+  await t.test('North / staff list denied', () => assert.equal(list.status, 403));
+  await t.test('North / staff list discloses nothing', async () => assert.ok(await list.text() === '{}'));
+  await t.test('North / list denial attributed to North', async () =>
+    assert.equal(await denialCount('list'), beforeList + 1));
+  await checkListAuditFailure(t, host, member, read);
   const email = 'invitee@example.test';
   const reference = randomUUID();
   for (const [label, firm, command] of [

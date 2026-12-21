@@ -70,8 +70,10 @@ async function executeCommand(deps: Invitations, available: FirmEntitlement,
   const { firm, requestId } = command;
   // The requested firm can only narrow access. SQL independently matches the
   // exact firm to the session under lock, including on a replay.
-  if (!available(firm.toLowerCase())) {
-    await recordInvitationDenial(issuer, digest, command.operation);
+  if (!available.includes(firm.toLowerCase())) {
+    // Match each operation's existing response to database unavailability.
+    if (command.operation === 'check') await recordInvitationDenial(issuer, digest, 'check');
+    else await recordInvitationDenial(issuer, digest, command.operation).catch(() => null);
     return null;
   }
   const args = [issuer, observer, send, token, firm, requestId] as const;
@@ -107,8 +109,8 @@ async function invitations(request: IncomingMessage, response: ServerResponse,
     const digest = sessionDigest(token);
     if (!digest) return reply(403);
     if (request.method === 'GET') {
-      const list = await staffIssuer(issuer).list(digest);
-      if (!list || !available(list.firm)) return reply(403);
+      const list = await staffIssuer(issuer).list(digest, available.scope);
+      if (!list || !available.includes(list.firm)) return reply(403);
       if (render) {
         if (!await render()) reply(404);
         return;

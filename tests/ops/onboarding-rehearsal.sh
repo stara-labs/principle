@@ -22,10 +22,16 @@ for check in 'operator startup rejects role membership' 'operator startup reject
     'activation / Work email field height' 'activation / Password field height' \
     'activation / code field height' 'activation / compact submit height' \
     'activation / enrollment grants no session' 'organization / other firm hidden' \
-    'North / invitations unavailable to administrator' 'North / staff list denied' \
+    'North / invitations unavailable to administrator' 'North / staff list denied' 'North / list denial attributed to North' \
+    'North / protected list failure attributed' 'North / list unavailable without protected evidence' \
     'North / own firm / invitation denied' 'North / claimed South firm / invitation denied' \
     'North / claimed South firm / denial attributed to North' \
     'North / no staff offer in either firm' 'North / no staff delivery' \
+    'withdrawn invitations / page denied' 'withdrawn invitations / list denied' \
+    'withdrawn invitations / issue replay denied' 'withdrawn invitations / check denied' \
+    'withdrawn invitations / resend denied' 'withdrawn invitations / cancel denied' \
+    'withdrawn invitations / correct denied' 'withdrawn invitations / expiry unchanged' \
+    'withdrawn invitations / delivery unchanged' 'withdrawn invitations / no extra send' \
     'South / invitation guidance visible' 'organization / one same-firm invitation' 'Harbor / invitation action absent after sign-in' \
     'organization / logout clears cookies' 'activation interruption / before commit / no session' \
     'activation interruption / before commit / offer unconsumed' \

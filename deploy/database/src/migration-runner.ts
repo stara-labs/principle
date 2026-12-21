@@ -14,6 +14,7 @@ const manifest = [
   ['005-initial-confirmation', 'c0504c39bedb6df90a339684e2f886fdd096c50a25402e99f6a920d6785c2108'],
   ['006-organization-entry', 'f560e6c2b66d2d2bfa9d423adba793edf7fe2bad13bf6eedf4de3a1348162d60'],
   ['007-return', '5351809023c1066dc34d86280be1622b83837d3089ea2f338da787f2592f1073'],
+  ['008-invitation-rollout', '2b9bb75320b696f1c95111f0a0ee6114e3f0ba5c6de248995b0cd1c8bcdec4b2'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -243,6 +244,11 @@ const entryFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pro
 const returnFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE (n.nspname,p.proname) IN (('firm_access','sign_in'),('protected_audit','record_return'))`;
 
+const rolloutFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname = 'firm_access' AND (p.proname, oidvectortypes(p.proargtypes)) IN (
+    ('pending_staff_for_session', 'bytea, text, text'),
+    ('pending_staff', 'bytea, text, text, uuid[]'))`;
+
 async function verifyInstalledObjects(client: PoolClient, installed: number) {
   const schemas = await client.query(`SELECT FROM pg_namespace
     WHERE nspname IN ('firm_access','protected_audit')`);
@@ -256,6 +262,7 @@ async function verifyInstalledObjects(client: PoolClient, installed: number) {
   requireState(label.rowCount === (installed >= 5 ? 1 : 0));
   requireState((await client.query(entryFunctions)).rowCount === (installed >= 6 ? 3 : 0));
   requireState((await client.query(returnFunctions)).rowCount === (installed >= 7 ? 2 : 0));
+  requireState((await client.query(rolloutFunctions)).rowCount === (installed >= 8 ? 2 : 0));
 }
 
 async function verifyOperatorPanel(client: PoolClient) {
@@ -281,6 +288,12 @@ async function verifyMigratedObjects(client: PoolClient, version: number) {
   if (version >= 3) {
     await verifyInvitationSchema(client);
     await verifyInvitationRoles(client);
+  }
+  if (version >= 8) {
+    const rollout = await client.query(rolloutFunctions + ` AND p.proowner=n.nspowner
+      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
+      AND has_function_privilege('principle_staff_issuer',p.oid,'EXECUTE') = (p.proname='pending_staff')`);
+    requireState(rollout.rowCount === 2);
   }
   if (version >= 7) {
     const functions = await client.query(returnFunctions + ` AND p.proowner=n.nspowner

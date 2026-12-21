@@ -89,13 +89,13 @@ test('startup rejects a shared invitation and organization login pool', t => {
   assert.throws(() => onboarding({ ...setup, staff }), /Separate database pools/);
 });
 
-async function host(t: TestContext, features?: FeatureSettings) {
+async function host(t: TestContext, features?: FeatureSettings, staff?: Parameters<typeof onboarding>[0]['staff']) {
   const webRoot = await mkdtemp(join(tmpdir(), 'principle-features-'));
   t.after(() => rm(webRoot, { recursive: true, force: true }));
   await writeFile(join(webRoot, 'index.html'), 'fixture');
   const { port } = await reserveLoopback();
   const origin = 'http://' + loopback + ':' + port;
-  const server = onboarding({ ...candidate(t), webRoot, origin, features });
+  const server = onboarding({ ...candidate(t), webRoot, origin, features, staff });
   t.after(async () => {
     const closed = server[Symbol.asyncDispose]();
     server.closeAllConnections();
@@ -128,4 +128,27 @@ for (const [method, path, status] of [
     const response = await fetch(origin + path, { method, signal: t.signal });
     assert.equal(response.status, status);
   });
+}
+
+for (const [label, firm] of [['included', south], ['excluded', north]]) {
+  for (const [operation, status] of [
+    ['issue', 409], ['resend', 409], ['correct', 409], ['cancel', 409], ['check', 503],
+  ] as const) {
+    test('unavailable issuer / ' + label + ' / ' + operation + ' returns ' + status, async t => {
+      const issuer = returnedRows(t, []);
+      t.mock.method(issuer, 'query', async () => { throw new Error('issuer unavailable'); });
+      const origin = await host(t, { organization: true, staffInvitations: [south] },
+        { issuer, observer: returnedRows(t, []), send: async () => 'failed' });
+      const response = await fetch(origin + '/api/admin/invitations', {
+        method: 'POST', signal: t.signal,
+        headers: { origin, cookie: '__Host-principle=' + 'x'.repeat(43), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          operation, firm, requestId: north,
+          reference: operation === 'issue' ? undefined : south,
+          email: operation === 'issue' || operation === 'correct' ? 'example@example.test' : undefined,
+        }),
+      });
+      assert.equal(response.status, status);
+    });
+  }
 }

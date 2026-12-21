@@ -91,9 +91,15 @@ function staffIssuer(issuer: Pool) {
   }
 
   return {
-    async list(digest: Buffer) {
-      const { rows } = await issuer.query<Row>(
-        'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1)', [digest]);
+    async list(digest: Buffer, scope: 'all' | readonly string[]) {
+      // Keep the original all-firm read compatible with the staff-only profile.
+      // A scoped deployment requires 008 and must never fall back to that read.
+      const { rows } = scope === 'all'
+        ? await issuer.query<Row>(
+          'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1)', [digest])
+        : await issuer.query<Row>(
+          'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1,NULL,NULL,$2::uuid[])',
+          [digest, scope]);
       return pendingOffers(rows);
     },
 

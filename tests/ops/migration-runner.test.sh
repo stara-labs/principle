@@ -240,7 +240,12 @@ SQL
   reject
   job "$DATABASE_TOOLS_IMAGE" migrate-onboarding
   job "$DATABASE_TOOLS_IMAGE" migrate
-  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 7 ]]
+  echo 'Explicit onboarding includes the scoped invitation read'
+  [[ $(sql -c 'SELECT count(*) FROM public.migration_history') == 8 ]]
+  echo 'Issuer can call the scoped function'
+  [[ $(sql -c "SELECT has_function_privilege('principle_staff_issuer','firm_access.pending_staff(bytea,text,text,uuid[])','EXECUTE')") == t ]]
+  echo 'Issuer cannot call the internal read directly'
+  [[ $(sql -c "SELECT has_function_privilege('principle_staff_issuer','firm_access.pending_staff_for_session(bytea,text,text)','EXECUTE')") == f ]]
   reject
   upgraded=$(ledger)
   # Each case changes one condition on the same approved profile, then
@@ -288,7 +293,7 @@ SQL
   done
   echo 'Role checks and recovery preserve the upgraded ledger'
   [[ $(ledger) == "$upgraded" ]]
-  echo 'Checking follow-on customer release at 007'
+  echo 'Checking follow-on customer release at 008'
   release_job
   [[ $(ledger) == "$upgraded" ]]
   if [[ -n "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-}}" ]]; then

@@ -89,7 +89,8 @@ For example, `{ organization: true, staffInvitations: [firmId] }` enables organi
 entry and limits invitations to one approved firm. Omitting `staffInvitations` keeps
 home and sign-out available. An all-firm rollout requires explicit `'all'` scope.
 A rollout change requires a new server startup. Recheck access even if an older
-page still shows the action.
+page still shows the action. On a restricted list read, [the database check](../../deploy/database/migrations/008-invitation-rollout.sql)
+records a verified refusal before returning any pending offers.
 
 Record each temporary switch's owner, scope, rollback and removal condition in
 its issue. Engineering owns the organization and invitation switches in PRI-94.

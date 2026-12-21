@@ -109,7 +109,7 @@ uses the [activation repository](../../apps/api/src/database/activation.reposito
 to read the exact invitation before and after the account lookup. A separate
 autocommit call runs the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
 is restricted to the trusted verifier in the exercise. The same opt-in
-onboarding command now installs through 007. The ordinary job stays at 002.
+onboarding command now installs through [008](../../deploy/database/migrations/008-invitation-rollout.sql). The ordinary job stays at 002.
 
 Only a confirmed commit sets the Secure, HttpOnly, host-only, SameSite=Strict
 cookie. Neither response body nor persistent browser storage holds the handle.
@@ -177,7 +177,12 @@ must explicitly enable organization entry. In the disposable rehearsal only Sout
 can invite. An excluded administrator can still use home and sign out. The panel
 reuses PRI-40 and the server independently enforces
 [availability and authorization](standards.md#feature-availability-and-authorization)
-on direct requests.
+on direct requests. For a restricted rollout, 008 checks the verified session's
+firm and records excluded list requests in protected history before any offer
+read. The issuer keeps one executable invitation read function. Only the access
+owner can call its internal helper. Keep the upgraded schema and compatible
+tools during rollback. Withdraw the protected routes before reverting to a
+server that does not understand the rollout.
 The standalone staff page is disabled in this host. An unconfirmed resend
 keeps its request ID across panel toggles until resolved or dismissed.
 
@@ -212,6 +217,6 @@ that restoring a revoked membership cannot renew its session.
 Only the loopback test supplies a dedicated entry login and the optional
 handlers. The serving image includes inactive customer browser assets, excludes the
 entry handler and carries only migrations 001–002. The dedicated database
-tools image includes 003–007. No serving routes or live grants are enabled.
+tools image includes 003–008. No serving routes or live grants are enabled.
 
 Run the [disposable rehearsal and internal qualification walkthrough](qualification.md) before candidate review.

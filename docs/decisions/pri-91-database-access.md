@@ -14,9 +14,9 @@ route or permission.
 After [#81](https://github.com/stara-labs/principle/pull/81) and the
 [#76–79 onboarding changes](https://github.com/stara-labs/principle/tree/651e70584349386486bbd3cadaa36d1b9a917187),
 the final extraction moves 11 calls out of three application modules.
-PRI-94 adds two protected denial statements to the staff repository. The
-application has **30 direct calls** in six files. Deployment has 29 calls
-in two files and tests have 387 in 30 files.
+PRI-94 adds a firm-restricted list and two denial statements to the staff repository. The
+application has **31 direct calls** in six files. Deployment has 31 calls
+in two files and tests have 394 in 30 files.
 
 | Owner | Sites | Boundary |
 | --- | ---: | --- |
@@ -25,7 +25,7 @@ in two files and tests have 387 in 30 files.
 | [Activation repository](../../apps/api/src/database/activation.repository.ts) | 4 | Context, label, activation and return sign-in. |
 | [Organization repository](../../apps/api/src/database/organization.repository.ts) | 2 | Audited entry and scoped logout. |
 | [Session repository](../../apps/api/src/database/session.repository.ts) | 5 | Poll and Continue each execute once. Guarded reads keep the context check and operation on the same client until commit or rollback. |
-| [Staff invitation repository](../../apps/api/src/database/staff-invitations.repository.ts) | 8 | Two pending-offer queries, one protected action, initial and late observations, reconciliation and two denial paths. |
+| [Staff invitation repository](../../apps/api/src/database/staff-invitations.repository.ts) | 9 | Three pending-offer queries, one protected action, initial and late observations, reconciliation and two denial paths. |
 
 An excluded command calls the existing protected function once with no
 matchable target. The denial stays attributable without forwarding an address
