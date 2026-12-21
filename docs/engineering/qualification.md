@@ -53,7 +53,12 @@ Keep the rehearsal result separate from candidate evidence.
    coaching. Record delivery and reissue, rejected previous link, first
    administrator setup, MFA retry without bypass, firm, role, next action,
    synthetic-data understanding, staff invitation and Firm Member entry.
-   Missing member acceptance under PRI-41 blocks qualification.
+   Have two staff recipients join one firm. Confirm that each sees the
+   intended firm, Firm Member role and only their own profile. The initial
+   administrator must retain the same access and membership. Test both
+   cancellation orders and compare the administrator's message, membership,
+   session and protected receipt. Cancellation first must block entry.
+   Acceptance first must never produce an assurance that access was removed.
 3. Repeat expired invitation help and [both interruption cases](initial-onboarding.md#interrupted-setup-and-return--pri-38).
    Check the same safe browser guidance, no automatic resubmission, durable
    counts and bounded signals, then fresh sign-in and old-session denial.
@@ -70,6 +75,11 @@ Keep the rehearsal result separate from candidate evidence.
    refreshed and same-second authentication, propagation during commit,
    abort and outage handling. Verify immediate cutoff, logout, idle and hard
    expiry, no revival, last administrator safety and scoped protected receipts.
+   For [staff entry](https://linear.app/principle-tax/issue/PRI-41), verify
+   same-firm identity reuse without cross-firm linking. Confirm that staff
+   cannot access another profile, the directory or administrator actions.
+   Verify a new invitation cannot reactivate a suspended or removed member.
+   Check the original membership ID, retained history and revoked sessions.
    Record gaps including unimplemented controls. Never infer a pass.
 6. Record pass/fail and restricted references in PRI-44 and PRI-66. Assign
    findings, recheck fixes and document Product validation limits. Required

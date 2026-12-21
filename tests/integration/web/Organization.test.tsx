@@ -66,6 +66,6 @@ it('opens the invitation list when the administrator selects the enabled action'
 });
 
 it('keeps the invitation action unavailable for a non-administrator even with a positive hint', async () => {
-  const { button } = await openOrganization({ inviteMembers: true }, 'member');
+  const { button } = await openOrganization({ inviteMembers: true, viewOwnProfile: true }, 'member');
   expect(button(invite)).toBeUndefined();
 });

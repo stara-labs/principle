@@ -47,6 +47,7 @@ function App() {
   }, [path]);
   if (path === '/organization') return <Organization />;
   if (path === '/sign-in') return <SignIn />;
+  if (path === '/join') return <InitialActivation staff />;
   if (path === '/activate') return <InitialActivation />;
   if (path === '/admin/invitations') return <Invitations />;
   if (path === '/preview/cpa') {

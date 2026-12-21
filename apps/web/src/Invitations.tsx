@@ -27,13 +27,19 @@ async function send(command: Command): Promise<Update> {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
       signal: AbortSignal.timeout(10000),
     });
-    if (response.ok) {
+    if (response.status === 200) {
       const affected = (await response.json()).reference;
+      if (!affected || (command.operation === 'cancel' && affected !== command.reference)) {
+        return { uncertain: command };
+      }
       const notice = command.operation === 'cancel' ? 'Invitation cancelled.' : 'Invitation no longer pending.';
       return { affected, notice };
     }
     if (response.status === 409) {
-      return { uncertain: command, notice: 'Action unconfirmed. Check the address and pending list before trying again.' };
+      const notice = command.operation === 'cancel'
+        ? 'Cancellation unconfirmed. If the invitation was accepted, cancelling it won’t remove access. Verify membership before taking further action.'
+        : 'Action unconfirmed. Check the address and pending list before trying again.';
+      return { uncertain: command, notice };
     }
   } catch {
     // A missing reply can follow a successful write. Recover with the same request ID only.

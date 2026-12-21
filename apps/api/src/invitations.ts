@@ -6,14 +6,15 @@ import { recordInvitationDenial, staffIssuer } from './database/staff-invitation
 import { sessionDigest } from './request-guard.ts';
 import {
   cancelStaffInvitation, correctStaffInvitation, issueStaffInvitation,
-  reconcileStaffSend, resendStaffInvitation,
+  reconcileStaffSend, resendStaffInvitation, type SyntheticSender,
 } from './staff-issue.ts';
 
 type Invitations = {
   origin: string;
   issuer: Pool;
   observer: Pool;
-  send: Parameters<typeof issueStaffInvitation>[2];
+  send: SyntheticSender;
+  memberEntry?: FirmEntitlement;
 };
 
 function credential(request: IncomingMessage) {
@@ -64,9 +65,16 @@ async function checkDelivery(deps: Invitations, digest: Buffer, firm: string, re
   return reference;
 }
 
+// Only an included firm may receive a join link. Dispatch also verifies
+// the destination from the committed record before building that link.
+function senderForFirm({ origin, memberEntry, send }: Invitations, firm: string) {
+  if (!memberEntry?.includes(firm.toLowerCase())) return send;
+  return { origin, send, rollout: memberEntry };
+}
+
 async function executeCommand(deps: Invitations, available: FirmEntitlement,
   token: string | undefined, digest: Buffer, command: Command) {
-  const { issuer, observer, send } = deps;
+  const { issuer, observer } = deps;
   const { firm, requestId } = command;
   // The requested firm can only narrow access. SQL independently matches the
   // exact firm to the session under lock, including on a replay.
@@ -76,7 +84,8 @@ async function executeCommand(deps: Invitations, available: FirmEntitlement,
     else await recordInvitationDenial(issuer, digest, command.operation).catch(() => null);
     return null;
   }
-  const args = [issuer, observer, send, token, firm, requestId] as const;
+  const sender = senderForFirm(deps, firm);
+  const args = [issuer, observer, sender, token, firm, requestId] as const;
   switch (command.operation) {
     case 'issue':
       return (await issueStaffInvitation(...args, command.email))?.reference;

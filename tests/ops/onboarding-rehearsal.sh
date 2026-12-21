@@ -40,6 +40,13 @@ for check in 'operator startup rejects role membership' 'operator startup reject
     'activation interruption / after commit / activation receipt count' \
     'activation interruption / after commit / previous handle denied' \
     'activation interruption / after commit / Continue preserves absolute cap' \
+    'staff recovery / previous handle retired' 'staff recovery / one protected acceptance receipt' \
+    'cancel first / no session' 'accept first / no false cancellation' \
+    'staff entry / distinct memberships by role' 'staff entry / correct sessions by role' \
+    'staff 1 / no pending invitation access' 'staff 2 / profile reflows at double text size' \
+    'excluded offer / stale confirmation denied by server' 'excluded member / fresh challenge denied' \
+    'excluded administrator / profile denied' 'member entry only / no invitation route' \
+    'excluded firm / no member success receipts' 'excluded offer / no membership' \
     'manual firm code / fresh challenge' 'manual firm code / correct organization' \
     'return / failed rotation preserves prior handle'; do
   grep -Eq "^[[:space:]]*ok [0-9]+ - $check$" "$log" ||

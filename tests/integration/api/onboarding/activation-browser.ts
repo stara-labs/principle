@@ -55,15 +55,30 @@ async function verifyWorkAccount(t: TestContext, host: ActivationHost, browser: 
   ]));
 }
 
+async function captureAdministrator(browser: ActivationBrowser, state: 'confirm' | 'home') {
+  if (!process.env.ONBOARDING_CAPTURES) return;
+  for (const colorScheme of ['light', 'dark']) {
+    await browser.page.emulateMedia({ colorScheme });
+    await browser.capture('admin-' + state + '-' + colorScheme);
+  }
+}
+
 async function acceptInvitation(t: TestContext, origin: string, browser: ActivationBrowser) {
   const { page, button } = browser;
   await page.getByRole('heading', { name: 'Join South Example as Organization Administrator?' }).waitFor();
+  await t.test('activation / wrong firm directs the administrator to their onboarding contact', async () =>
+    assert.ok(await page.getByText('If this is not your firm, close this page and contact your Principle onboarding contact.',
+      { exact: true }).isVisible()));
+  await captureAdministrator(browser, 'confirm');
   assert.equal((await page.context().cookies()).length, 0, 'no session before acceptance');
   await button('Accept invitation').press('Enter');
   await page.locator('h1:focus').filter({ hasText: 'South Example' }).waitFor();
   await t.test('organization / organization URL', () => assert.ok(page.url() === origin + '/organization'));
   await page.getByText('Organization Administrator', { exact: true }).waitFor();
-  await page.getByText(/Use synthetic data only/).waitFor();
+  await t.test('South / invitation guidance visible', async () =>
+    assert.ok(await page.getByText('Invite staff and check the status of pending invitations. Don’t enter client information here.',
+      { exact: true }).isVisible()));
+  await captureAdministrator(browser, 'home');
   await t.test('organization / other firm hidden', async () => assert.equal(await page.getByText('North Example').count(), 0));
   const cookies = await page.context().cookies();
   assert.equal(cookies.length, 1, 'activation / exactly one session cookie');
@@ -166,8 +181,6 @@ async function checkBrowserActivation(t: TestContext, host: ActivationHost,
     const cookie = await acceptInvitation(t, host.origin, browser);
     const invite = browser.button('Invite a Firm Member');
     assert.ok(await invite.isVisible() && await invite.isEnabled(), 'South / invitation action required before issuing');
-    await t.test('South / invitation guidance visible', async () =>
-      assert.equal(await browser.page.getByText(/set up your team and verify staff access/).isVisible(), true));
     await browser.captureHome('enabled');
     await inviteStaff(t, host, browser);
     await retryLostResend(t, host.origin, browser);

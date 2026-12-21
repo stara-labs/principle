@@ -63,5 +63,5 @@
 .entry input:hover { border-color: var(--principle-color-text-primary); }
 
 @media (prefers-color-scheme: dark) {
-  body:has(.entry) { background: #17171b; }
+  body:has(.entry) { background: var(--principle-color-surface-primary); }
 }

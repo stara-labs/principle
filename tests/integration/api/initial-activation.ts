@@ -169,7 +169,7 @@ async function enterNorth(t: TestContext, host: ActivationHost) {
   assert.equal(binding.rowCount, 1, 'organization / member belongs to the activated firm and session');
   await t.test('organization / exact firm and role', () => assert.deepEqual(view, { name: 'North Example', firm: north.firm, role: 'administrator' }));
   await t.test('North / invitations unavailable to administrator', () =>
-    assert.deepEqual(capabilities, { inviteMembers: false }));
+    assert.deepEqual(capabilities, { inviteMembers: false, viewOwnProfile: false }));
   await checkExcludedFirm(t, host, handle, member);
   await t.test('organization / foreign logout denied', async () => assert.equal((await access('logout', south.firm)).status, 403));
   await t.test('organization / own clock available', async () => assert.equal((await access('time', member)).status, 200));
@@ -194,7 +194,7 @@ async function activateSouth(t: TestContext, host: ActivationHost, access: North
   const entry = await access('entry', '', cookie);
   assert.equal(entry.status, 200, 'South / authorized entry required before reading capabilities');
   await t.test('South / administrator can invite staff', async () =>
-    assert.deepEqual((await entry.json()).capabilities, { inviteMembers: true }));
+    assert.deepEqual((await entry.json()).capabilities, { inviteMembers: true, viewOwnProfile: false }));
   return cookie;
 }
 

@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { resolveFeatures, type FeatureSettings } from './features.ts';
 import { invitationRoutes, type Invitations } from './invitations.ts';
-import { activationRoutes, initialActivation, type ActivationEvent } from './initial-activation.ts';
+import { activationRoutes, initialActivation, memberRoutes, type ActivationEvent } from './initial-activation.ts';
 import { managedAccounts } from './managed-identity.ts';
 import { organization, organizationRoutes, type OrganizationEvent } from './organization.ts';
 import { createApiServer } from './server.ts';
@@ -14,7 +14,7 @@ type Candidate = {
   accessToken: () => Promise<string>;
   verifier: Pool;
   home: Pool;
-  staff?: Omit<Invitations, 'origin'>;
+  staff?: Omit<Invitations, 'origin' | 'memberEntry'>;
   webRoot: string;
   signal: (event: ActivationEvent | OrganizationEvent) => void;
 };
@@ -37,14 +37,14 @@ function onboarding(candidate: Candidate) {
   }
   requireSeparatePools([verifier, home]);
   const account = managedAccounts(project, accessToken);
-  const routes = [
-    activationRoutes(initialActivation(origin, verifier, account, signal, browserKey, project)),
-    organizationRoutes(organization(origin, home, signal, features)),
-  ];
+  const activate = initialActivation(origin, verifier, account, signal, browserKey, project, features.memberEntry);
+  const homeHandler = organization(origin, home, signal, features);
+  const routes = [activationRoutes(activate), organizationRoutes(homeHandler)];
+  if (features.memberEntry) routes.push(memberRoutes(activate, homeHandler));
   if (features.staffInvitations) {
     if (typeof staff?.send !== 'function') throw new Error('Invitation delivery unavailable');
     requireSeparatePools([verifier, home, staff.issuer, staff.observer]);
-    routes.push(invitationRoutes({ ...staff, origin }, features.staffInvitations));
+    routes.push(invitationRoutes({ ...staff, origin, memberEntry: features.memberEntry }, features.staffInvitations));
   }
   return createApiServer(undefined, webRoot, routes);
 }

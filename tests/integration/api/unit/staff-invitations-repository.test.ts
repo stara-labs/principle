@@ -89,3 +89,24 @@ test('reconciliation exposes only the bounded offer status', async t => {
   const expected = { reference, expiresAt: offer.expires_at, delivery: 'unknown' };
   assert.equal(isDeepStrictEqual(result, expected), true, 'expected only the bounded offer status');
 });
+
+const route = { firm, reference, tenant: 'north', email };
+for (const [reason, rows] of [
+  ['no dispatch', []], ['ambiguous dispatch', [route, route]],
+  ['different offer', [{ ...route, reference: request }]],
+  ['different recipient', [{ ...route, email: 'Staff@example.test' }]],
+  ['invalid firm', [{ ...route, firm: 'unknown' }]],
+  ['missing tenant', [{ ...route, tenant: '' }]],
+  ['invalid tenant', [{ ...route, tenant: 'two parts' }]],
+] as const) {
+  test('delivery withholds the staff invitation route for ' + reason, async t => {
+    const issuer = staffIssuer(returnedRows(t, rows));
+    assert.equal(await issuer.delivery(dispatch, correlation, email, reference) === null, true);
+  });
+}
+
+test('delivery returns only the confirmed offer firm and tenant', async t => {
+  const issuer = staffIssuer(returnedRows(t, [route]));
+  const result = await issuer.delivery(dispatch, correlation, email, reference);
+  assert.equal(isDeepStrictEqual(result, { firm, tenant: route.tenant }), true);
+});

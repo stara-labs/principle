@@ -53,6 +53,21 @@ function SignIn({ hint }: { hint?: string }) {
   }} />;
 }
 
+function AcceptStaffInvitation({ accept }: { accept(displayName: string): void }) {
+  return <form method="post" onSubmit={event => {
+    event.preventDefault();
+    const displayName = String(new FormData(event.currentTarget).get('displayName')).trim();
+    accept(displayName);
+  }}>
+    <label>Display name
+      <input name="displayName" autoComplete="off" required maxLength={128} pattern={String.raw`.*\S.*`}
+        aria-describedby="name-help" />
+    </label>
+    <p id="name-help">Enter your name as you’d like it to appear on your profile. Your firm’s administrators can see it.</p>
+    <button>Accept invitation</button>
+  </form>;
+}
+
 type ActivationState = 'ready' | 'signin' | 'confirm' | 'busy' | 'uncertain' | 'retire' | 'return'
   | 'access' | 'enrollment' | 'provider' | 'invitation';
 
@@ -65,13 +80,13 @@ function readOffer() {
   return { firm, invitation, tenant };
 }
 
-function useOfferPage(state: ActivationState, proof: React.RefObject<string | null>) {
+function useOfferPage(staff: boolean, state: ActivationState, proof: React.RefObject<string | null>) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    window.history.replaceState(null, '', '/activate');
-    document.title = 'Administrator setup | Principle';
+    window.history.replaceState(null, '', staff ? '/join' : '/activate');
+    document.title = staff ? 'Firm Member setup | Principle' : 'Administrator setup | Principle';
     heading.current?.focus();
-  }, [state]);
+  }, [state, staff]);
 
   useLayoutEffect(() => {
     const restart = () => window.location.reload();
@@ -94,12 +109,17 @@ function verificationName(data: { name?: unknown } | null) {
   return typeof data?.name === 'string' && data.name ? data.name : null;
 }
 
-function useActivation() {
+function activationPath(staff: boolean, confirming: boolean) {
+  const endpoint = staff ? '/api/staff/' : '/api/initial/';
+  return endpoint + (confirming ? 'activation' : 'verification');
+}
+
+function useActivation(staff: boolean) {
   const [offer] = useState(readOffer);
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
   const [state, setState] = useState<ActivationState>('ready');
-  const heading = useOfferPage(state, proof);
+  const heading = useOfferPage(staff, state, proof);
   const submitting = useRef(false);
 
   async function recover() {
@@ -116,7 +136,7 @@ function useActivation() {
     setState('retire');
   }
 
-  async function activate(resultToken?: string | null) {
+  async function activate(resultToken?: string | null, displayName?: string) {
     if (!offer || submitting.current) return;
     submitting.current = true;
     setState('busy');
@@ -125,11 +145,11 @@ function useActivation() {
       const token = confirming ? proof.current : resultToken;
       proof.current = null;
       if (!token) return setState('enrollment');
-      const result = await fetch(confirming ? '/api/initial/activation' : '/api/initial/verification', {
+      const result = await fetch(activationPath(staff, confirming), {
         method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(18000),
-        body: JSON.stringify({ firm: offer.firm, invitation: offer.invitation, token }),
+        body: JSON.stringify({ firm: offer.firm, invitation: offer.invitation, token, displayName }),
       });
       if (confirming) {
         if (result.status === 204) return window.location.replace('/organization');
@@ -155,37 +175,65 @@ function restartableFailure(state: ActivationState) {
   return ['provider', 'access', 'enrollment', 'invitation'].includes(state);
 }
 
-function InitialActivation() {
-  const { offer, name, heading, state, setState, activate, recover } = useActivation();
+type ConfirmProps = {
+  staff: boolean;
+  name: string;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+  accept(displayName?: string): void;
+};
+
+function ConfirmInvitation({ staff, name, heading, accept }: ConfirmProps) {
+  return <main className={styles.entry}>
+    <h1 ref={heading} tabIndex={-1} aria-describedby="confirmation">Join {name} as {staff ? 'Firm Member' : 'Organization Administrator'}?</h1>
+    <p id="confirmation">If this is not your firm, close this page and contact {staff ? 'your firm administrator' : 'your Principle onboarding contact'}.</p>
+    {staff
+      ? <AcceptStaffInvitation accept={accept} />
+      : <button type="button" onClick={() => accept()}>Accept invitation</button>}
+    <Help />
+  </main>;
+}
+
+type RecoveryProps = {
+  staff: boolean;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+  retirementUnconfirmed: boolean;
+  recover(): Promise<void>;
+};
+
+function ActivationRecovery({ staff, heading, retirementUnconfirmed, recover }: RecoveryProps) {
+  return <main className={styles.entry}>
+    <h1 ref={heading} tabIndex={-1} aria-describedby="recovery">We couldn’t confirm setup</h1>
+    <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your {staff ? 'firm administrator' : 'Principle onboarding contact'} for help. Don’t share the link or a sign-in code.</p>
+    {retirementUnconfirmed && <p role="status">Sign-out unconfirmed. Try again or contact support.</p>}
+    <button onClick={recover}>Sign in again</button>
+    <Help />
+  </main>;
+}
+
+function InitialActivation({ staff = false }: { staff?: boolean }) {
+  const { offer, name, heading, state, setState, activate, recover } = useActivation(staff);
   if (!offer) {
     if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
-    return <EntryFailure reason="invitation" startSignIn={() => {
-      window.location.replace('/sign-in');
-    }} />;
+    return <EntryFailure reason="invitation" startSignIn={() => window.location.replace('/sign-in')} />;
   }
   if (restartableFailure(state)) {
-    return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
+    return <EntryFailure reason={state} startSignIn={() => {
+      if (staff && state === 'invitation') window.location.replace('/sign-in');
+      else setState('ready');
+    }} />;
   }
   if (state === 'return') return <SignIn hint={offer.tenant} />;
   if (state === 'signin') return <Authenticator tenant={offer.tenant} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
   if (state === 'confirm') {
-    return <main className={styles.entry}>
-      <h1 ref={heading} tabIndex={-1}>Join {name} as Organization Administrator?</h1>
-      <p>This pilot uses synthetic data only. If this is not your firm, close this page and contact Principle.</p>
-      <button type="button" onClick={() => activate()}>Accept invitation</button>
-      <Help />
-    </main>;
+    return <ConfirmInvitation staff={staff} name={name} heading={heading}
+      accept={displayName => void activate(undefined, displayName)} />;
   }
   if (state === 'uncertain' || state === 'retire') {
-    return <main className={styles.entry}><h1 ref={heading} tabIndex={-1} aria-describedby="recovery">We couldn’t confirm setup</h1>
-      <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your Principle onboarding contact for help. Don’t share the link or a sign-in code.</p>
-      {state === 'retire' && <p role="status">Sign-out unconfirmed. Try again or contact support.</p>}
-      <button onClick={recover}>Sign in again</button>
-      <Help />
-    </main>;
+    return <ActivationRecovery staff={staff} heading={heading} retirementUnconfirmed={state === 'retire'}
+      recover={recover} />;
   }
   return <main className={styles.entry}>
-    <h1 ref={heading} tabIndex={-1}>Set up administrator access</h1>
+    <h1 ref={heading} tabIndex={-1}>{staff ? 'Set up Firm Member access' : 'Set up administrator access'}</h1>
     <p>Use the invited work email. Set up your authenticator app or use your existing authenticator to continue.</p>
     <Help />
     <button type="button" disabled={state === 'busy'} onClick={() => setState('signin')}>Verify work email</button>

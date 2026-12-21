@@ -1,9 +1,11 @@
+import type { FirmEntitlement } from './features.ts';
 import type pg from 'pg';
 import { sessionDigest } from './request-guard.ts';
 import { staffIssuer, staffObserver, type Delivery, type SendAction, type Status } from './database/staff-invitations.repository.ts';
 
 type Acknowledgment = Readonly<{ delivery: 'sent'; actionId: string }>;
-type SyntheticSender = (email: string, reference: string, actionId: string) => Promise<Delivery | Acknowledgment>;
+type SyntheticSender = (email: string, reference: string, actionId: string, link?: string) => Promise<Delivery | Acknowledgment>;
+type Sender = SyntheticSender | { origin: string; send: SyntheticSender; rollout: FirmEntitlement };
 
 function confirms(result: Delivery | Acknowledgment, correlation: string) {
   return result !== null && typeof result === 'object' && result.delivery === 'sent'
@@ -12,17 +14,17 @@ function confirms(result: Delivery | Acknowledgment, correlation: string) {
 
 // Private synthetic seam only. Both pools use independent autocommit statements.
 // The caller retains one request ID across retries, including a lost response.
-async function issueStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+async function issueStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: Sender,
   session: unknown, firm: string, requestId: string, email: string): Promise<Status | null> {
   return act(issuer, observer, send, session, firm, requestId, { operation: 'issue', target: null, email });
 }
 
-function resendStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+function resendStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: Sender,
   session: unknown, firm: string, requestId: string, reference: string) {
   return act(issuer, observer, send, session, firm, requestId, { operation: 'resend', target: reference, email: null });
 }
 
-function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender,
+function correctStaffInvitation(issuer: pg.Pool, observer: pg.Pool, send: Sender,
   session: unknown, firm: string, requestId: string, reference: string, email: string) {
   return act(issuer, observer, send, session, firm, requestId, { operation: 'correct', target: reference, email });
 }
@@ -36,7 +38,7 @@ async function cancelStaffInvitation(issuer: pg.Pool, session: unknown, firm: st
   }
 }
 
-async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, session: unknown,
+async function act(issuer: pg.Pool, observer: pg.Pool, send: Sender, session: unknown,
   firm: string, requestId: string, action: SendAction): Promise<Status | null> {
   const receipt = await staffIssuer(issuer).prepareSend(sessionDigest(session), firm, requestId, action)
     .catch(() => null);
@@ -49,9 +51,17 @@ async function act(issuer: pg.Pool, observer: pg.Pool, send: SyntheticSender, se
   // Even if the sender accepted before losing its reply, never send again.
   let result: Delivery = 'unknown';
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const pending = Promise.resolve().then(() => send(address, reference, correlation));
   const elapsed = Symbol();
   let timedOut = false;
+  const pending = Promise.resolve().then(async () => {
+    if (typeof send === 'function') return send(address, reference, correlation);
+    // Use the committed dispatch only. The browser's firm selector cannot
+    // choose the link destination, tenant, recipient or invitation.
+    const destination = await staffIssuer(issuer).delivery(attempt, correlation, address, reference);
+    if (!destination || !send.rollout.includes(destination.firm) || timedOut) return 'failed' as const;
+    const link = send.origin + '/join#' + destination.firm + '/' + reference + '/' + destination.tenant;
+    return send.send(address, reference, correlation, link);
+  });
   try {
     const timeout = new Promise<typeof elapsed>(resolve => {
       timer = setTimeout(() => resolve(elapsed), 3000);
@@ -100,3 +110,4 @@ export {
   cancelStaffInvitation,
   reconcileStaffSend,
 };
+export type { SyntheticSender };

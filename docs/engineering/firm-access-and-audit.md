@@ -215,9 +215,9 @@ Under READ COMMITTED one statement locks the approval, active Organization,
 invitation, tenant mapping and any existing scoped Identity. It checks time
 after locking. The exact issuer, tenant, subject and verified work address must
 agree. A conflicting binding fails closed. Provisioned firms start active.
-The Membership table currently allows only the initial Administrator per
-Organization. Preserve that uniqueness for the initial invitation when adding
-staff later. Consumption is terminal even if access changes.
+The 003 Membership table allows only the initial Administrator per
+Organization. The [member upgrade](#firm-member-acceptance-pri-41) keeps that
+initial invitation unique. Consumption is terminal even if access changes.
 
 The winner gets Organization and Membership IDs and a fresh opaque session
 token after commit. Only its SHA-256 digest is stored, with initial one-hour
@@ -293,7 +293,8 @@ Never leave the old one-argument function callable in an upgrade. The initial
 membership schema still creates administrators only. The disposable test
 temporarily relaxes the role constraint to exercise staff and unknown roles.
 It uses synthetic response markers and grants a fixture update to test rollback.
-It provides no staff lifecycle, profile or directory endpoint.
+This guard-only test provides no staff lifecycle, profile or directory endpoint.
+The [member candidate](#firm-member-acceptance-pri-41) uses the migrated roles.
 
 Before enablement review transport, database timeouts, lifecycle writers,
 remaining role checks, expiry and continuation (PRI-51), protected audit
@@ -347,8 +348,8 @@ provisioning. The read guard cannot select these operations.
 
 Disabled. Install pending staff-issue.sql after request-guard.sql as the access
 owner and staff-issue-audit.sql as the separate audit owner only in a disposable
-database. No startup migration, public route, account creation, invitation link
-or acceptance. The test supplies all grants and the only sender.
+database. PRI-40 alone has no startup migration, public route, account creation,
+invitation link or acceptance. The disposable host supplies the only sender.
 
 Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
 issuer executes `staff_action` and only the delivery observer executes
@@ -445,3 +446,27 @@ and preserve evidence on rollback.
 
 See the [acceptance checks](../../tests/integration/api/PRI-40.md) for
 scope, reproduction and downstream link and walkthrough qualification.
+
+### Firm Member acceptance (PRI-41)
+
+The [member candidate](initial-onboarding.md#firm-member-entry--pri-41) adds
+protected operations on [migration 009](../../deploy/database/migrations/009-members.sql).
+Keep direct table access disabled. Only test roles exercise these permissions.
+The server passes an explicit firm scope to the five member-aware functions.
+They evaluate the bound firm before disclosing a profile, granting member
+access or committing a member session. No browser input can enable a firm.
+
+| Principal | Operation and evidence |
+| --- | --- |
+| Staff issuer | `staff_delivery` resolves a valid dispatch by attempt and action. A send alone cannot activate a membership. |
+| Managed verifier | `staff_context` binds the invitation to the exact firm and verified subject. `accept_staff` rechecks current binding, valid handoff, authority and time after locking. A new identity is firm-scoped. Only the same verified identity without a membership can be reused. Suspension and terminal removal cannot be reversed by a new offer. |
+| Returning verifier | `sign_in_with_members` rotates only that active membership’s handles after fresh authentication. Keep the idle and absolute limits and a separate return receipt. |
+| Home | `organization_entry_with_members` records protected entry. `own_profile` uses the existing locked `read-own-profile` capability and expected membership. The [repository](../../apps/api/src/database/organization.repository.ts) returns only the four approved fields. |
+
+The protected acceptance event binds the specific invitation, firm, immutable
+membership, role and verified email. Failure rolls the transition back.
+Rejected database transitions use a bounded denial record. Earlier HTTP
+or provider failures may produce only `staff.unconfirmed`. Keep all signals
+restricted. Neither this signal nor silence can prove whether a commit occurred.
+Do not log or attach links, provider payloads, credentials, addresses or form
+contents. Existing restricted retention, monitoring and outage gates still apply.

@@ -70,26 +70,34 @@ async function recordInvitationDenial(issuer: Pool, digest: Buffer, operation: A
   await issuer.query('SELECT FROM firm_access.staff_action($1,NULL,NULL,$2,NULL,NULL)', [digest, operation]);
 }
 
-function staffIssuer(issuer: Pool) {
-  // Every operation goes through the same protected statement, including malformed
-  // requests. Never expose a dispatch until the database confirms the commit.
-  async function command(digest: Buffer | null, firm: string, requestId: string, action: Action) {
-    const { operation, target, email } = action;
-    const recipient = typeof email === 'string' && email.length <= 254 && !email.includes('\0') ? email : null;
-    const targetId = commandId(target);
-    const organization = commandId(firm);
-    const request = commandId(requestId);
-    const { rows } = await issuer.query<Row>(`
-      SELECT reference, expires_at, delivery, dispatch, address, correlation
-      FROM firm_access.staff_action($1,$2,$3,$4,$5,$6)`,
-      [digest, organization, request, operation, targetId, recipient]);
-    if (rows.length !== 1 || !digest || !organization || !request ||
-        (operation !== 'issue' && !targetId)) return null;
-    const row = rows[0];
-    const withheld = row.dispatch === null && row.address === null && row.correlation === null;
-    return { row, targetId, withheld };
-  }
+function deliveryDestination(rows: Row[], address: string, reference: string) {
+  if (rows.length !== 1) return null;
+  const { firm, tenant, email } = rows[0];
+  if (!identifier(firm) || !identifier(reference) || rows[0].reference !== reference || email !== address ||
+      typeof tenant !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(tenant)) return null;
+  return { firm, tenant };
+}
 
+// Every operation goes through the same protected statement, including malformed
+// requests. Never expose a dispatch until the database confirms the commit.
+async function executeStaffAction(issuer: Pool, digest: Buffer | null, firm: string, requestId: string, action: Action) {
+  const { operation, target, email } = action;
+  const recipient = typeof email === 'string' && email.length <= 254 && !email.includes('\0') ? email : null;
+  const targetId = commandId(target);
+  const organization = commandId(firm);
+  const request = commandId(requestId);
+  const { rows } = await issuer.query<Row>(`
+    SELECT reference, expires_at, delivery, dispatch, address, correlation
+    FROM firm_access.staff_action($1,$2,$3,$4,$5,$6)`,
+    [digest, organization, request, operation, targetId, recipient]);
+  if (rows.length !== 1 || !digest || !organization || !request ||
+      (operation !== 'issue' && !targetId)) return null;
+  const row = rows[0];
+  const withheld = row.dispatch === null && row.address === null && row.correlation === null;
+  return { row, targetId, withheld };
+}
+
+function staffIssuer(issuer: Pool) {
   return {
     async list(digest: Buffer, scope: 'all' | readonly string[]) {
       // Keep the original all-firm read compatible with the staff-only profile.
@@ -101,6 +109,13 @@ function staffIssuer(issuer: Pool) {
           'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1,NULL,NULL,$2::uuid[])',
           [digest, scope]);
       return pendingOffers(rows);
+    },
+
+    // Only a still-valid, unobserved dispatch can supply a destination.
+    async delivery(attempt: string, correlation: string, address: string, reference: string) {
+      const { rows } = await issuer.query<Row>(
+        'SELECT firm, reference, tenant, email FROM firm_access.staff_delivery($1,$2)', [attempt, correlation]);
+      return deliveryDestination(rows, address, reference);
     },
 
     async check(digest: Buffer, firm: string, reference: string) {
@@ -115,7 +130,7 @@ function staffIssuer(issuer: Pool) {
     },
 
     async cancel(digest: Buffer | null, firm: string, requestId: string, target: string) {
-      const receipt = await command(digest, firm, requestId, { operation: 'cancel', target, email: null });
+      const receipt = await executeStaffAction(issuer, digest, firm, requestId, { operation: 'cancel', target, email: null });
       if (!receipt) return null;
       const { row, targetId, withheld } = receipt;
       return withheld && row.reference === targetId && row.delivery === null ? true : null;
@@ -123,7 +138,7 @@ function staffIssuer(issuer: Pool) {
 
     async prepareSend(digest: Buffer | null, firm: string, requestId: string,
       action: SendAction): Promise<{ status: Status; dispatch: Dispatch | null } | null> {
-      const receipt = await command(digest, firm, requestId, action);
+      const receipt = await executeStaffAction(issuer, digest, firm, requestId, action);
       if (!receipt) return null;
       const { row, targetId, withheld } = receipt;
       const { operation } = action;
