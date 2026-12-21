@@ -7,6 +7,7 @@ function parseAction(action: string | undefined) {
     case 'migrate': return false;
     case 'migrate-staff': return true;
     case 'migrate-onboarding': return 'onboarding';
+    case 'migrate-members': return 'members';
     case 'seed': return 'seed';
   }
 }

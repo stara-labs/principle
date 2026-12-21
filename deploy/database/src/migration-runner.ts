@@ -15,6 +15,7 @@ const manifest = [
   ['006-organization-entry', 'f560e6c2b66d2d2bfa9d423adba793edf7fe2bad13bf6eedf4de3a1348162d60'],
   ['007-return', '5351809023c1066dc34d86280be1622b83837d3089ea2f338da787f2592f1073'],
   ['008-invitation-rollout', '2b9bb75320b696f1c95111f0a0ee6114e3f0ba5c6de248995b0cd1c8bcdec4b2'],
+  ['009-members', '042bb425470a0329a973e85a9c1aa51539781964c275a1ab3f5b63eca2b516c1'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -188,7 +189,7 @@ async function verifyInvitationSchema(client: PoolClient) {
   requireState(schema.valid);
 }
 
-async function verifyInvitationRoles(client: PoolClient) {
+async function verifyInvitationRoles(client: PoolClient, members: boolean) {
   // PostgreSQL 17 gives a non-superuser creator ADMIN on each new login.
   // Match all three incoming edges to the catalog owner of this staging DB.
   // A staff principal must still have no memberships of its own.
@@ -227,12 +228,76 @@ async function verifyInvitationRoles(client: PoolClient) {
         AND (SELECT array_agg(p.proname::text ORDER BY p.proname) FROM pg_proc p
           WHERE p.pronamespace = 'firm_access'::regnamespace AND has_function_privilege(r.oid,p.oid,'EXECUTE'))
           IS NOT DISTINCT FROM CASE r.rolname
-            WHEN 'principle_staff_issuer' THEN ARRAY['pending_staff','staff_action']
+            WHEN 'principle_staff_issuer' THEN CASE WHEN $1::boolean
+              THEN ARRAY['pending_staff','staff_action','staff_delivery'] ELSE ARRAY['pending_staff','staff_action'] END
             WHEN 'principle_staff_sender' THEN ARRAY['accept_staff_handoff']
             WHEN 'principle_staff_observer' THEN ARRAY['finish_staff_send','reconcile_staff_send'] END
       ))
-    ) AS valid FROM principals r`);
+    ) AS valid FROM principals r`, [members]);
   requireState(roles.valid);
+}
+
+// PostgreSQL 17 deparses these definitions with the runner's pg_catalog
+// search path. A same-named check, unscoped FK or disabled trigger must fail
+// both the upgrade postcondition and a later release using the same ledger.
+async function verifyMemberIntegrity(client: PoolClient) {
+  const { rows: [state] } = await client.query(`
+    WITH expected(rel, name, definition) AS (VALUES
+      ('memberships','membership_origin',
+        $$CHECK ((num_nonnulls(invitation_id, staff_invitation_id) = 1))$$),
+      ('memberships','membership_role',
+        $$CHECK ((role = ANY (ARRAY['administrator'::text, 'member'::text])))$$),
+      ('memberships','removed_inactive',
+        $$CHECK (((removed_at IS NULL) OR ((NOT active) AND isfinite(removed_at))))$$),
+      ('memberships','staff_name',
+        $$CHECK (((staff_invitation_id IS NULL) OR ((display_name IS NOT NULL) AND ((length(display_name) >= 1) AND (length(display_name) <= 128)) AND (display_name = btrim(display_name)) AND (display_name !~ '[[:cntrl:]]'::text))))$$),
+      ('staff_invitations','staff_invitations_role_check',
+        $$CHECK ((role = 'member'::text))$$),
+      ('staff_invitations','staff_acceptance_window',
+        $$CHECK (((accepted_at IS NULL) OR ((retired_at IS NOT NULL) AND (retired_at = accepted_at) AND (accepted_at >= issued_at) AND (accepted_at < expires_at))))$$),
+      ('memberships','staff_origin',
+        'FOREIGN KEY (organization_id, staff_invitation_id) REFERENCES firm_access.staff_invitations(organization_id, id)'),
+      ('memberships','memberships_organization_id_identity_id_fkey',
+        'FOREIGN KEY (organization_id, identity_id) REFERENCES firm_access.identities(organization_id, id)'),
+      ('memberships','memberships_organization_id_invitation_id_fkey',
+        'FOREIGN KEY (organization_id, invitation_id) REFERENCES firm_access.invitations(organization_id, id)'),
+      ('staff_invitations','staff_invitations_organization_id_issuer_id_fkey',
+        'FOREIGN KEY (organization_id, issuer_id) REFERENCES firm_access.memberships(organization_id, id)'),
+      ('staff_actions','staff_actions_organization_id_actor_id_fkey',
+        'FOREIGN KEY (organization_id, actor_id) REFERENCES firm_access.memberships(organization_id, id)'),
+      ('staff_actions','staff_actions_organization_id_invitation_id_fkey',
+        'FOREIGN KEY (organization_id, invitation_id) REFERENCES firm_access.staff_invitations(organization_id, id)'),
+      ('staff_actions','staff_actions_organization_id_target_id_fkey',
+        'FOREIGN KEY (organization_id, target_id) REFERENCES firm_access.staff_invitations(organization_id, id)'),
+      ('sessions','sessions_organization_id_membership_id_fkey',
+        'FOREIGN KEY (organization_id, membership_id) REFERENCES firm_access.memberships(organization_id, id)')
+    ), access_tables AS (
+      SELECT oid, relname FROM pg_class WHERE relnamespace='firm_access'::regnamespace AND relkind='r'
+    )
+    SELECT NOT EXISTS (
+      SELECT * FROM expected EXCEPT
+      SELECT c.relname, k.conname, pg_get_constraintdef(k.oid)
+      FROM access_tables c JOIN pg_constraint k ON k.conrelid=c.oid WHERE k.convalidated
+    ) AND (SELECT count(*)=3 FROM access_tables c JOIN pg_trigger t ON t.tgrelid=c.oid
+      JOIN pg_proc p ON p.oid=t.tgfoid
+      WHERE t.tgenabled='O' AND p.pronamespace='firm_access'::regnamespace
+        AND p.proowner='principle_access_owner'::regrole
+        AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
+        AND pg_get_triggerdef(t.oid) IN (
+          'CREATE TRIGGER guard_membership BEFORE INSERT OR DELETE OR UPDATE ON firm_access.memberships FOR EACH ROW EXECUTE FUNCTION firm_access.guard_membership()',
+          'CREATE TRIGGER invalidate_member AFTER UPDATE OF active ON firm_access.memberships FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION firm_access.invalidate_sessions()',
+          'CREATE TRIGGER invalidate_firm AFTER UPDATE OF active ON firm_access.organizations FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION firm_access.invalidate_sessions()'
+        )
+    ) AND (SELECT count(*)=4 FROM access_tables c JOIN pg_index i ON i.indrelid=c.oid
+      WHERE c.relname='memberships' AND i.indisvalid AND i.indisready AND i.indisunique
+        AND pg_get_indexdef(i.indexrelid) IN (
+          'CREATE UNIQUE INDEX one_initial_membership ON firm_access.memberships USING btree (organization_id) WHERE (invitation_id IS NOT NULL)',
+          'CREATE UNIQUE INDEX memberships_identity_id_key ON firm_access.memberships USING btree (identity_id)',
+          'CREATE UNIQUE INDEX memberships_organization_id_id_key ON firm_access.memberships USING btree (organization_id, id)',
+          'CREATE UNIQUE INDEX memberships_staff_invitation_id_key ON firm_access.memberships USING btree (staff_invitation_id)'
+        )
+    ) AS valid`);
+  requireState(state.valid);
 }
 
 // Match the installed catalog to its ledger before applying any new SQL.
@@ -249,6 +314,11 @@ const rolloutFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.p
     ('pending_staff_for_session', 'bytea, text, text'),
     ('pending_staff', 'bytea, text, text, uuid[]'))`;
 
+const membershipFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname='firm_access' AND p.proname IN ('member_included','staff_context','accept_staff','own_profile',
+      'organization_entry_with_members','rotate_session','sign_in_with_members','staff_delivery')
+      OR (n.nspname='protected_audit' AND p.proname='record_staff_acceptance'))`;
+
 async function verifyInstalledObjects(client: PoolClient, installed: number) {
   const schemas = await client.query(`SELECT FROM pg_namespace
     WHERE nspname IN ('firm_access','protected_audit')`);
@@ -263,6 +333,7 @@ async function verifyInstalledObjects(client: PoolClient, installed: number) {
   requireState((await client.query(entryFunctions)).rowCount === (installed >= 6 ? 3 : 0));
   requireState((await client.query(returnFunctions)).rowCount === (installed >= 7 ? 2 : 0));
   requireState((await client.query(rolloutFunctions)).rowCount === (installed >= 8 ? 2 : 0));
+  requireState((await client.query(membershipFunctions)).rowCount === (installed >= 9 ? 9 : 0));
 }
 
 async function verifyOperatorPanel(client: PoolClient) {
@@ -300,7 +371,22 @@ async function verifyInvitationReads(client: PoolClient) {
 async function verifyMigratedObjects(client: PoolClient, version: number) {
   if (version >= 3) {
     await verifyInvitationSchema(client);
-    await verifyInvitationRoles(client);
+    await verifyInvitationRoles(client, version >= 9);
+  }
+  if (version >= 9) {
+    const functions = await client.query(membershipFunctions + ` AND p.proowner=n.nspowner
+      AND p.prosecdef = (p.proname <> 'member_included')
+      AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
+      AND (p.proname NOT IN ('staff_context','accept_staff','own_profile','organization_entry_with_members','sign_in_with_members')
+        OR (p.pronargdefaults=0 AND p.proisstrict AND p.proargtypes[p.pronargs-1]='text[]'::regtype))
+      AND (p.proname NOT IN ('rotate_session','member_included','staff_delivery','record_staff_acceptance') OR NOT EXISTS (
+        SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee<>p.proowner
+          AND (is_grantable OR NOT (
+            (p.proname='staff_delivery' AND grantee='principle_staff_issuer'::regrole) OR
+            (p.proname='record_staff_acceptance' AND grantee='principle_access_owner'::regrole)
+          ))))`);
+    requireState(functions.rowCount === 9);
+    await verifyMemberIntegrity(client);
   }
   if (version >= 8) await verifyInvitationReads(client);
   if (version >= 7) {
@@ -329,11 +415,12 @@ async function verifyMigratedObjects(client: PoolClient, version: number) {
 }
 
 // Preserve the original boolean API for the baseline and staff profiles.
-type Profile = boolean | 'onboarding';
+const profileVersions = { onboarding: 8, members: 9 } as const;
+type Profile = boolean | keyof typeof profileVersions;
 
 function requestedVersion(profile: Profile) {
-  if (profile === 'onboarding') return manifest.length;
-  return profile ? 3 : 2;
+  if (typeof profile === 'boolean') return profile ? 3 : 2;
+  return profileVersions[profile];
 }
 
 // All catalog checks and writes share the transaction and advisory lock in migrate().

@@ -7,8 +7,8 @@ A fresh ordinary install through **002** has three tables in `public`.
 The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Onboarding through 008** includes 25 tables and 20 foreign keys, including the baseline.
-<!-- erd:rules b856b4f6b43c7a515d4103744b97ed547b5732ca7c71225e2a86010354c6f22f -->
+**Schema through 009** includes 25 tables and 21 foreign keys, including the baseline.
+<!-- erd:rules b14da083b0c09e795b7a4cedc3947733283931fc4b3f2349c0a7ef042c05ec42 -->
 
 Use the migration ledger to identify an environment's installed version.
 
@@ -28,12 +28,14 @@ In `firm_access`, an identity belongs to one organization. Its provider key
 is `(issuer, tenant, subject)`. A verified email is unique within a firm.
 The tenant mapping also requires a unique `(project, tenant)` pair.
 
-**Membership limit.** A firm can have multiple identities.
-The unique constraint on `memberships.organization_id` allows at most one
-membership per firm, even if inactive. Its role must be `administrator`.
-[PRI-41](https://linear.app/principle-tax/issue/PRI-41) requires a forward
-migration before staff acceptance. The intended multi-member model is
-outside this diagram.
+**Membership origin.** [009](../../deploy/database/migrations/009-members.sql)
+supports multiple memberships per firm and a single membership per identity.
+Either the initial or the staff invitation is required, never both. The
+partial unique index on the firm for initial invitations permits only one
+initial administrator activation, even after a role change. A staff invitation
+can activate one member. Neither origin can change. A suspended membership
+is inactive. Removal also sets `removed_at` and is terminal. Restoration from
+suspension requires authentication after `reactivated_at`.
 
 <!-- erd:tables firm_access organizations identity_tenants invitations identities memberships sessions -->
 ```mermaid
@@ -70,11 +72,15 @@ erDiagram
     }
     memberships {
         uuid id PK
-        uuid organization_id FK, UK
-        uuid invitation_id FK
+        uuid organization_id FK
+        uuid invitation_id FK "nullable"
         uuid identity_id FK, UK
         text role
         boolean active
+        uuid staff_invitation_id FK, UK "nullable"
+        text display_name "nullable"
+        timestamptz removed_at "nullable"
+        timestamptz reactivated_at "nullable"
     }
     sessions {
         bytea token_hash PK
@@ -90,13 +96,18 @@ erDiagram
     organizations ||..o{ invitations : "organization_id"
     organizations ||..o{ identities : "organization_id"
     identities ||..o| memberships : "identity_id"
-    invitations ||..o| memberships : "invitation_id"
+    invitations |o..o| memberships : "invitation_id"
+    staff_invitations |o..o| memberships : "staff_invitation_id"
     memberships ||..o{ sessions : "membership_id"
 ```
 <!-- /erd:tables -->
 
-Both membership foreign keys include `organization_id`, as does the session
-link to membership. These composite references keep the identity, initial
+The optional one-to-one `invitation_id` link reflects the partial unique
+index `one_initial_membership`. It applies when `invitation_id` is present,
+so other memberships can still share the same firm.
+
+All three membership foreign keys include `organization_id`, as does the session
+link to membership. These composite references keep the identity, accepted
 invitation, membership and session in the same firm. Each references
 `(organization_id, id)` on its parent. See [activation](../../deploy/database/migrations/003-staff-invitations/activation.sql)
 and [session checks](../../deploy/database/migrations/003-staff-invitations/request-guard.sql).
@@ -203,6 +214,7 @@ erDiagram
         timestamptz issued_at
         timestamptz expires_at
         timestamptz retired_at "nullable"
+        timestamptz accepted_at "nullable"
     }
     staff_actions {
         uuid id PK
@@ -228,7 +240,39 @@ erDiagram
 The [staff issuance rules](../../deploy/database/migrations/003-staff-invitations/staff-issue.sql)
 allow at most one unretired offer per firm and address and at most one
 unresolved delivery per offer. Request IDs must be unique within a firm.
-Staff acceptance needs a separate path from initial administrator activation.
+The [member migration](../../deploy/database/migrations/009-members.sql) permits
+issuance to a verified identity with no membership. Only a signed-in recipient
+with matching managed MFA, tenant, subject and exact address can accept.
+`accepted_at` and `retired_at` coincide on acceptance. The same transaction
+records the new membership, session and protected activation receipt. A
+cancellation has no `accepted_at` and never removes access already granted.
+
+### Member upgrade and recovery
+
+The database-tools image requires explicit `node src/migrate.ts migrate-members`
+for 009. Ordinary migrations still target 002, staff issuance 003 and
+onboarding 008. The current tools verify an already upgraded ledger without
+downgrading it. The customer image remains limited to 001 and 002. Keep
+compatible tools pinned on rollback and follow the
+[restore and recovery gates](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+
+The existing issuer can resolve only an exact unobserved dispatch for
+delivery. No login or recipient grant is installed. In the
+[disposable checks](../../tests/integration/api/member-data.ts) only the
+trusted verifier has staff context, acceptance and member sign-in. A separate
+home reader has member entry and own-profile access. Existing administrator
+entry and return functions stay administrator-only. The host must verify MFA
+and current provider standing before submitting claims.
+
+The five member-aware functions require the [server rollout](standards.md#feature-availability-and-authorization)
+as their last argument. Supply a list of canonical firm IDs or exactly
+`ARRAY['all']::text[]` for an explicit all-firm release. Never take this list
+from the caller. Context and acceptance each enforce scope and retain a bounded
+denial on exclusion. Acceptance checks again under the firm lock. Excluded
+firms retain administrator entry and sign-in. Neither role can read its own
+profile through this feature in an excluded firm. Keep staff entry disabled
+pending the separate API, candidate, security and human checks
+for [PRI-41](https://linear.app/principle-tax/issue/PRI-41).
 
 ## Protected audit
 
@@ -318,6 +362,12 @@ A hold targets a particular receipt and tier in a case. The three foreign
 keys below point to `firm_access.organizations`. See the
 [retention contract](firm-access-and-audit.md) for hold and purge behavior.
 
+**Before enabling staff acceptance**, establish and verify separate retention,
+hold and purge authority for unattributed denials. The protected
+`staff_issuance` rows for denied acceptance have a NULL `organization_id`.
+The [firm-scoped functions](../../deploy/database/migrations/003-staff-invitations/retention.sql)
+cannot hold or purge them. A claimed firm must never determine custody.
+
 <!-- erd:tables protected_audit custodians case_targets purges -->
 ```mermaid
 erDiagram
@@ -401,7 +451,7 @@ Run `npm run db:erd:check` to reproduce the required PR check without editing
 files. Preview the diagrams in GitHub before review.
 
 The [disposable runner](../../tests/ops/database-diagrams.sh) builds the
-database tools from this checkout, applies the onboarding migrations and
+database tools from this checkout, applies the member migrations and
 installs the separate staging sink inside a private PostgreSQL 17 container.
 It uses no live database connection. The [catalog query](../../scripts/database/catalog.sql)
 reads schema metadata and the migration version. A change to a constraint

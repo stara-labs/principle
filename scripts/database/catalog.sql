@@ -19,6 +19,7 @@ WITH tables AS (
 ), indexes AS (
   SELECT i.indrelid AS tab, pg_get_indexdef(i.indexrelid) AS definition,
          i.indpred IS NULL AND i.indexprs IS NULL AS unconditional,
+         CASE WHEN i.indexprs IS NULL THEN pg_get_expr(i.indpred,i.indrelid) END AS predicate,
          ARRAY(SELECT c.name FROM unnest(i.indkey) WITH ORDINALITY AS part(num, ord)
                JOIN columns c ON c.tab = i.indrelid AND c.pos = part.num
                WHERE part.ord <= i.indnkeyatts ORDER BY part.ord) AS fields
@@ -40,7 +41,13 @@ SELECT json_build_object(
     'primary', COALESCE((SELECT fields FROM keys WHERE tab = t.oid AND kind = 'p'), '{}'),
     'unique', ARRAY(SELECT to_json(fields) FROM indexes WHERE tab = t.oid AND unconditional
                     ORDER BY definition COLLATE "C"),
-    'foreign', ARRAY(SELECT json_build_object('parent', parent, 'fields', fields)
-                     FROM keys WHERE tab = t.oid AND kind = 'f' ORDER BY definition COLLATE "C")
+    -- Each field is non-null on a matching reference. A partial unique
+    -- subset guarded by that exact condition limits this relationship only.
+    'foreign', ARRAY(SELECT json_build_object('parent', k.parent, 'fields', k.fields,
+                      'uniqueOnMatch', EXISTS (
+                        SELECT FROM indexes i CROSS JOIN LATERAL unnest(k.fields) AS f(name)
+                        WHERE i.tab=k.tab AND i.fields <@ k.fields
+                          AND i.predicate=format('(%I IS NOT NULL)', f.name)))
+                     FROM keys k WHERE k.tab = t.oid AND k.kind = 'f' ORDER BY k.definition COLLATE "C")
   ) ORDER BY t.name COLLATE "C")
 ) FROM tables t;

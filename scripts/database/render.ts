@@ -3,7 +3,7 @@ type Table = {
   columns: { name: string; type: string; required: boolean }[];
   primary: string[];
   unique: string[][];
-  foreign: { parent: string; fields: string[] }[];
+  foreign: { parent: string; fields: string[]; uniqueOnMatch?: boolean }[];
 };
 
 type Catalog = { version: number; rules: string; tables: Table[] };
@@ -26,12 +26,12 @@ function relationships(table: Table, child: string, alias: (key: string) => stri
   const { columns, primary, unique, foreign } = table;
   const byName = new Map(columns.map(c => [c.name, c]));
   const keys = [primary, ...unique].filter(key => key.length > 0);
-  return foreign.map(({ parent, fields }) => {
+  return foreign.map(({ parent, fields, uniqueOnMatch }) => {
     if (!fields.length || fields.some(name => !byName.has(name))) throw new Error('Invalid foreign key.');
     const required = fields.every(name => byName.get(name)?.required);
     const identifying = fields.every(name => primary.includes(name));
-    // Any unconditional unique subset also makes the full child tuple unique.
-    const one = keys.some(key => key.every(name => fields.includes(name)));
+    // A partial index can constrain matching references without making the column globally unique.
+    const one = uniqueOnMatch === true || keys.some(key => key.every(name => fields.includes(name)));
     const shape = (required ? '||' : '|o') + (identifying ? '--' : '..') + (one ? 'o|' : 'o{');
     return '    ' + alias(parent) + ' ' + shape + ' ' + child + ' : "' + fields.at(-1) + '"';
   });
@@ -119,7 +119,7 @@ function render(document: string, catalog: Catalog) {
   }
   return rendered.replace(summary, [
     '<!-- erd:summary -->',
-    '**Onboarding through ' + String(version).padStart(3, '0') + '** includes ' +
+    '**Schema through ' + String(version).padStart(3, '0') + '** includes ' +
       migrated.length + ' tables and ' + links + ' foreign keys, including the baseline.',
     '<!-- erd:rules ' + rules + ' -->',
   ].join('\n'));

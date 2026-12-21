@@ -3,6 +3,7 @@ import { invitationRoutes } from '../../../apps/api/src/invitations.ts';
 import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
+import { checkMemberData } from './member-data.ts';
 import { checkPanel } from './operator-panel.ts';
 import { checkInitialActivation } from './initial-activation.ts';
 import { checkInitialInvitation, type Login } from './initial-invitation.ts';
@@ -106,7 +107,7 @@ async function checkMigrationAndRoles(t: TestContext, db: pg.Pool, login: Login)
     await assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), { code: '42501' });
   }
   await checkInvitationReadGrants(t, db, runner);
-  return { issuer, observer, sender };
+  return { runner, issuer, observer, sender };
 }
 
 function mailbox({ issuer, observer, sender }: Awaited<ReturnType<typeof checkMigrationAndRoles>>) {
@@ -278,6 +279,8 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     await checkInitialActivation(t, db, login, onboarding, { ...delivery.deps });
     const expected = process.env.INVITE_BROWSER ? ['team@example.test', 'team@example.test'] : [];
     assert.equal(isDeepStrictEqual(delivery.mail.splice(0), expected), true, 'landing / exact issue and resend deliveries');
+
+    await checkMemberData(t, db, roles.runner, login, roles.issuer, roles.observer, onboarding);
 
     const home = await activate(db);
     const other = await activate(db);
