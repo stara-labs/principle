@@ -22,6 +22,21 @@ function columnType(value: string) {
   return type;
 }
 
+function relationships(table: Table, child: string, alias: (key: string) => string) {
+  const { columns, primary, unique, foreign } = table;
+  const byName = new Map(columns.map(c => [c.name, c]));
+  const keys = [primary, ...unique].filter(key => key.length > 0);
+  return foreign.map(({ parent, fields }) => {
+    if (!fields.length || fields.some(name => !byName.has(name))) throw new Error('Invalid foreign key.');
+    const required = fields.every(name => byName.get(name)?.required);
+    const identifying = fields.every(name => primary.includes(name));
+    // Any unconditional unique subset also makes the full child tuple unique.
+    const one = keys.some(key => key.every(name => fields.includes(name)));
+    const shape = (required ? '||' : '|o') + (identifying ? '--' : '..') + (one ? 'o|' : 'o{');
+    return '    ' + alias(parent) + ' ' + shape + ' ' + child + ' : "' + fields.at(-1) + '"';
+  });
+}
+
 function diagram(tables: Table[], catalog: Map<string, Table>) {
   const lines = ['erDiagram'];
   const edges: string[] = [];
@@ -42,8 +57,6 @@ function diagram(tables: Table[], catalog: Map<string, Table>) {
   for (const table of tables) {
     const child = alias(table.name);
     const { columns, primary, unique, foreign } = table;
-    const byName = new Map(columns.map(c => [c.name, c]));
-    const keys = [primary, ...unique].filter(key => key.length > 0);
     lines.push('    ' + child + ' {');
     for (const { name, type, required } of columns) {
       const tags = [
@@ -55,26 +68,14 @@ function diagram(tables: Table[], catalog: Map<string, Table>) {
         (tags ? ' ' + tags : '') + (required ? '' : ' "nullable"'));
     }
     lines.push('    }');
-    for (const { parent, fields } of foreign) {
-      if (!fields.length || fields.some(name => !byName.has(name))) throw new Error('Invalid foreign key.');
-      const required = fields.every(name => byName.get(name)?.required);
-      const identifying = fields.every(name => primary.includes(name));
-      // Any unconditional unique subset also makes the full child tuple unique.
-      const one = keys.some(key => key.every(name => fields.includes(name)));
-      const shape = (required ? '||' : '|o') + (identifying ? '--' : '..') + (one ? 'o|' : 'o{');
-      edges.push('    ' + alias(parent) + ' ' + shape + ' ' + child + ' : "' + fields.at(-1) + '"');
-    }
+    edges.push(...relationships(table, child, alias));
   }
   return [...lines, ...edges].join('\n');
 }
 
 // Only replace explicitly marked, complete fenced blocks. Never claim an
 // unfamiliar table, lose a section or replace the surrounding explanation.
-function render(document: string, catalog: Catalog) {
-  const { version, tables, rules } = catalog;
-  if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(rules) || !tables.length) {
-    throw new Error('Incomplete database catalog.');
-  }
+function replaceDiagrams(document: string, tables: Table[]) {
   const lookup = new Map(tables.map(t => [t.name, t]));
   if (lookup.size !== tables.length) throw new Error('Duplicate catalog table.');
   const remaining = new Set(lookup.keys());
@@ -100,6 +101,15 @@ function render(document: string, catalog: Catalog) {
     throw new Error('Assign new tables to erd:tables markers: ' + [...remaining].join(', '));
   }
 
+  return rendered;
+}
+
+function render(document: string, catalog: Catalog) {
+  const { version, tables, rules } = catalog;
+  if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(rules) || !tables.length) {
+    throw new Error('Incomplete database catalog.');
+  }
+  const rendered = replaceDiagrams(document, tables);
   const migrated = tables.filter(t => !t.name.startsWith('operator_test.'));
   const links = migrated.reduce((n, t) => n + t.foreign.length, 0);
   const summary = /^<!-- erd:summary -->\n[^\n]*\n<!-- erd:rules [a-f0-9]+ -->$/m;

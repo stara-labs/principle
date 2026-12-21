@@ -41,6 +41,35 @@ function delivery(value: unknown): value is Delivery {
   return value === 'unknown' || value === 'accepted' || value === 'failed';
 }
 
+// Before first issue, an approval can have no associated offer or delivery.
+function offerStatus(row: Record<string, unknown>) {
+  const { firm, expiry, delivery: status, reference } = row;
+  requireValid((firm === null || uuid(firm)) && (expiry === null || date(expiry)) &&
+    (status === null || delivery(status)) && (reference === null || uuid(reference)));
+  return { firm, expiry, delivery: status, reference };
+}
+
+function queueItem(row: Record<string, unknown>) {
+  const { approval, evidence, organization, recipient, email, replacement, until_at: until, sampled } = row;
+  requireValid(uuid(approval) && uuid(evidence) && typeof organization === 'string' &&
+    typeof recipient === 'string' && typeof email === 'string' && typeof replacement === 'boolean');
+  const offer = offerStatus(row);
+  requireValid(date(until) && date(sampled));
+  return { approval, evidence, organization, recipient, email, replacement, ...offer,
+    until, remaining: until.getTime() - sampled.getTime() };
+}
+
+function issuance(row: Record<string, unknown>, confirmedEmail: string) {
+  const { reference, expires_at: expiresAt, status, attempt, address, firm, invitation } = row;
+  if (!uuid(firm) || !uuid(reference) || !date(expiresAt) || !delivery(status)) return null;
+  const receipt = { firm, reference, expiresAt, status };
+
+  // A replay returns the committed receipt without permission to send again.
+  if (attempt === null && address === null && invitation === null) return { receipt, dispatch: null };
+  if (status !== 'unknown' || !uuid(attempt) || !uuid(invitation) || address !== confirmedEmail) return null;
+  return { receipt, dispatch: { address, firm, invitation, attempt, expiresAt } };
+}
+
 // Bound to the individual login selected by the signed identity, never the observer.
 function operatorAccess(db: Pool) {
   return {
@@ -53,17 +82,7 @@ function operatorAccess(db: Pool) {
         SELECT approval, evidence, organization, recipient, email, replacement,
           firm, expiry, delivery, reference, until_at, clock_timestamp() AS sampled
         FROM firm_access.operator_queue($1)`, [digest]);
-      return rows.map(row => {
-        const { approval, evidence, organization, recipient, email, replacement, firm,
-          expiry, delivery: status, reference, until_at: until, sampled } = row;
-        requireValid(uuid(approval) && uuid(evidence) && typeof organization === 'string' &&
-          typeof recipient === 'string' && typeof email === 'string' && typeof replacement === 'boolean' &&
-          (firm === null || uuid(firm)) && (expiry === null || date(expiry)) &&
-          (status === null || delivery(status)) && (reference === null || uuid(reference)) &&
-          date(until) && date(sampled));
-        return { approval, evidence, organization, recipient, email, replacement, firm, expiry,
-          delivery: status, reference, until, remaining: until.getTime() - sampled.getTime() };
-      });
+      return rows.map(queueItem);
     },
     // A fresh autocommit statement seals the receipt before any external handoff.
     async issue(approval: string, panel: Confirmation) {
@@ -72,12 +91,7 @@ function operatorAccess(db: Pool) {
         FROM firm_access.panel_issue($1,$2,$3,$4,$5)`,
       [panel.digest, uuid(approval) ? approval : null, panel.evidence, panel.email, panel.reason]);
       if (rows.length !== 1) return null;
-      const { reference, expires_at: expiresAt, status, attempt, address, firm, invitation } = rows[0];
-      if (!uuid(firm) || !uuid(reference) || !date(expiresAt) || !delivery(status)) return null;
-      const receipt = { firm, reference, expiresAt, status };
-      if (attempt === null && address === null && invitation === null) return { receipt, dispatch: null };
-      if (status !== 'unknown' || !uuid(attempt) || !uuid(invitation) || address !== panel.email) return null;
-      return { receipt, dispatch: { address, firm, invitation, attempt, expiresAt } };
+      return issuance(rows[0], panel.email);
     },
   };
 }
