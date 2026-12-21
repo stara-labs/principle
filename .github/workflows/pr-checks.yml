@@ -80,6 +80,9 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
           tofu test
+      - name: Check the image-only migration cutover guard against the offline staging mock
+        working-directory: infra/staging-app
+        run: python3 -I ../../tests/ops/staging-migration-plan.test.py -v
       - name: Validate isolated admin deployment without credentials
         run: |
           tofu -chdir=infra/staging-admin fmt -check -recursive

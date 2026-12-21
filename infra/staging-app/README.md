@@ -22,6 +22,7 @@ tofu fmt -check -recursive
 tofu init -backend=false -input=false -lockfile=readonly
 tofu validate
 tofu test
+python3 -I ../../tests/ops/staging-migration-plan.test.py -v
 ```
 
 ## Before approving an apply or release
@@ -188,7 +189,7 @@ shared staging state. **publish-only** leaves the database and workloads alone.
    restore. With explicit infrastructure approval supply that full
    `.../staging-app-images/database-tools@sha256:…` as
    `app_release.migration_image`. For existing staging accept only the
-   migration job image change in the saved plan. Preserve the private
+   migration job image change in the [saved plan](#review-the-first-migration-cutover). Preserve the private
    connection, migration identity, secret version and single-task override
    `sh -c 'node src/migrate.ts migrate && node src/migrate.ts seed'`.
    Set the repository variable to the same full digest under change control.
@@ -206,3 +207,47 @@ shared staging state. **publish-only** leaves the database and workloads alone.
    tools supporting every installed migration. A runner ending at 007 cannot
    verify an 008 ledger. After 002 never use the old shared job, even for
    recovery. Use forward repairs or a separately authorized rehearsed restore.
+
+## Review the first migration cutover
+
+The infrastructure owner uses the [offline guard](../../scripts/ci/verify-staging-migration-plan.py)
+during step 3 above, after draining releases and rehearsing restore. Keep the
+saved plan and its JSON private. Neither belongs in CI, source, logs or Linear.
+
+1. Independently verify the tools image against the approved **publish-only**
+   run and immutable registry tag. Obtain the **currently serving** app digest
+   from protected release evidence and confirm it also matches the smoke job.
+   The separately rebuilt app in the tools publication may differ. Supply the
+   two full repository references with `@sha256:` digests as `TOOLS` and
+   `SERVING`. Never derive either expectation from the plan.
+2. In the protected workspace verify the reviewed commit, pinned provider
+   lock, staging backend, state and scope. Use a fresh full saved plan with
+   refresh enabled and no targeting. Set `PLAN` to its private absolute path.
+   Run from this root with Bash, OpenTofu 1.13.10 and Python 3.
+
+```bash
+(
+  set -euo pipefail
+  receipt="$(tofu show -json "${PLAN:?}" 2>/dev/null |
+    python3 -I ../../scripts/ci/verify-staging-migration-plan.py "${TOOLS:?}" "${SERVING:?}")"
+  printf '%s\n' "$receipt"
+)
+```
+
+3. Stop on a nonzero exit, missing receipt or any discrepancy. The guard
+   requires the current 14 resources, one in-place update from the frozen
+   002 image and exactly one changed value, the migration container image.
+   It rejects drift, incomplete inventory and unknown values, even provider
+   metadata. It checks the service and smoke image pins independently because
+   OpenTofu ignores their image changes. Reconcile unexpected differences
+   before preparing another plan. Never filter or edit the JSON to pass.
+4. Independently inspect the same plan and verify effective access. Bind the
+   restricted review receipt to the unchanged saved file, commit, environment,
+   image references and time. The JSON cannot establish plan provenance,
+   freshness, backend selection or live permissions. A pass authorizes no
+   apply, job execution, schema upgrade or traffic change. Continue the
+   separate approval and readback gates in step 3 only for that exact plan.
+
+The [regression tests](../../tests/ops/staging-migration-plan.test.py)
+use the pinned Google provider mock and synthesize the prior state and image
+update. They never need an operator's saved plan.
