@@ -23,44 +23,42 @@ function Help() {
   </details>;
 }
 
-function Organization() {
+function watchSession(invalidate: () => void, signedOut: () => void) {
+  const hide = () => {
+    invalidate();
+    document.body.hidden = true;
+  };
+  const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+  const session = new BroadcastChannel('principle-session');
+  session.onmessage = () => {
+    invalidate();
+    signedOut();
+  };
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('pageshow', restore);
+  function close() {
+    invalidate();
+    session.close();
+    window.removeEventListener('pagehide', hide);
+    window.removeEventListener('pageshow', restore);
+  }
+  return { session, close };
+}
+
+function useOrganizationSession() {
   const [scope, setScope] = useState<Scope>();
   const [status, setStatus] = useState<Status>('checking');
-  const [invite, setInvite] = useState(false);
-  const [pending, setPending] = useState(false);
-  const heading = useRef<HTMLHeadingElement>(null);
   const ending = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
   const unavailable = () => setStatus(previous => previous === 'open' ? 'unavailable' : previous);
-  const source = useMemo(() => {
-    async function sample(action: 'time' | 'continue') {
-      const response = await request(action, scope?.member);
-      return response.status === 200 ? response.json() : null;
-    }
-    return { read: () => sample('time'), continueSession: () => sample('continue'), unavailable };
-  }, [scope]);
-
-  useLayoutEffect(() => {
-    document.title = 'Organization | Principle';
-    heading.current?.focus();
-  }, [status, invite]);
-
   useEffect(() => {
     let current = true;
-    const hide = () => {
-      current = false;
-      document.body.hidden = true;
-    };
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
-    const session = new BroadcastChannel('principle-session');
-    channel.current = session;
-    session.onmessage = () => {
-      current = false;
+    const invalidate = () => { current = false; };
+    const { session, close } = watchSession(invalidate, () => {
       setScope(undefined);
       setStatus('unavailable');
-    };
-    window.addEventListener('pagehide', hide);
-    window.addEventListener('pageshow', restore);
+    });
+    channel.current = session;
     request('entry').then(async response => {
       const entry = response.status === 200 && await response.json();
       if (!current) return;
@@ -68,12 +66,7 @@ function Organization() {
       setScope(entry);
       setStatus('open');
     }).catch(() => { if (current) setStatus('unavailable'); });
-    return () => {
-      current = false;
-      session.close();
-      window.removeEventListener('pagehide', hide);
-      window.removeEventListener('pageshow', restore);
-    };
+    return close;
   }, []);
 
   async function end(restart = false) {
@@ -94,19 +87,59 @@ function Organization() {
     }
   }
 
+  return { scope, status, unavailable, end };
+}
+
+type StatusProps = {
+  status: Status;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+  end(restart?: boolean): Promise<void>;
+  logout: React.ReactNode;
+};
+
+const accessTitles: Record<Status, string> = {
+  checking: 'Checking access…',
+  ending: 'Signing out…',
+  ended: 'You signed out',
+  uncertain: 'Sign-out unconfirmed',
+  unavailable: 'We couldn’t verify access',
+  // An open session without a verified scope cannot display firm details.
+  open: 'We couldn’t verify access',
+};
+
+function AccessStatus({ status, heading, end, logout }: StatusProps) {
+  return <main className={styles.home}>
+    <h1 tabIndex={-1} ref={heading}>{accessTitles[status]}</h1>
+    {status === 'uncertain' && <p>Your session may still be active. Try signing out again.</p>}
+    {status === 'unavailable' && <p>Sign in again with your invited work email or ask your onboarding contact for help.</p>}
+    {(status === 'unavailable' || status === 'uncertain') && logout}
+    {(status === 'ended' || status === 'unavailable') &&
+      <button className={styles.primary} type="button" onClick={() => status === 'ended' ? window.location.replace('/sign-in') : void end(true)}>Back to sign-in</button>}
+    <Help />
+  </main>;
+}
+
+function Organization() {
+  const { scope, status, unavailable, end } = useOrganizationSession();
+  const [invite, setInvite] = useState(false);
+  const [pending, setPending] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const source = useMemo(() => {
+    async function sample(action: 'time' | 'continue') {
+      const response = await request(action, scope?.member);
+      return response.status === 200 ? response.json() : null;
+    }
+    return { read: () => sample('time'), continueSession: () => sample('continue'), unavailable };
+  }, [scope]);
+
+  useLayoutEffect(() => {
+    document.title = 'Organization | Principle';
+    heading.current?.focus();
+  }, [status, invite]);
+
   const logout = <button type="button" className={styles.secondary} onClick={() => end()}>Sign out</button>;
   if (!scope || status !== 'open') {
-    const title = status === 'ended' ? 'You signed out' : status === 'checking' ? 'Checking access…'
-      : status === 'ending' ? 'Signing out…' : status === 'uncertain' ? 'Sign-out unconfirmed' : 'We couldn’t verify access';
-    return <main className={styles.home}>
-      <h1 tabIndex={-1} ref={heading}>{title}</h1>
-      {status === 'uncertain' && <p>Your session may still be active. Try signing out again.</p>}
-      {status === 'unavailable' && <p>Sign in again with your invited work email or ask your onboarding contact for help.</p>}
-      {(status === 'unavailable' || status === 'uncertain') && logout}
-      {(status === 'ended' || status === 'unavailable') &&
-        <button className={styles.primary} type="button" onClick={() => status === 'ended' ? window.location.replace('/sign-in') : void end(true)}>Back to sign-in</button>}
-      <Help />
-    </main>;
+    return <AccessStatus status={status} heading={heading} end={end} logout={logout} />;
   }
 
   return <main className={styles.home}>

@@ -20,6 +20,15 @@ function isSampleRecord(value: unknown): value is SampleRecord {
     && typeof value.label === 'string';
 }
 
+// Only the API's exact missing-record response means an empty sample.
+async function isMissingRecord(response: Response) {
+  const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (mediaType !== 'application/json') return false;
+  const body: unknown = await response.json();
+  return typeof body === 'object' && body !== null && Object.keys(body).length === 1
+    && 'error' in body && body.error === 'not found';
+}
+
 type ViewState =
   | { status: 'loading' }
   | { status: 'success'; record: SampleRecord }
@@ -59,13 +68,9 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
           method: 'GET',
           signal: controller.signal,
         });
-        if (response.status === 404 && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
-          const body: unknown = await response.json();
-          if (typeof body === 'object' && body !== null && Object.keys(body).length === 1
-            && 'error' in body && body.error === 'not found') {
-            if (!controller.signal.aborted) setState({ status: 'empty' });
-            return;
-          }
+        if (response.status === 404 && await isMissingRecord(response)) {
+          if (!controller.signal.aborted) setState({ status: 'empty' });
+          return;
         }
         if (response.status !== 200) {
           throw new Error('Sample record request failed');

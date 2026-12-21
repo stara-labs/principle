@@ -2,11 +2,13 @@ import '@fontsource-variable/inter';
 import React, { useEffect, useRef, useState } from 'react';
 import styles from './OperatorPanel.module.css';
 
-type Case = {
+type Assignment = {
   key: string; organization: string; recipient: string; email: string; replacement: boolean;
   firm: string | null; expiry: string | null; delivery: 'accepted' | 'unknown' | 'failed' | null;
-  reference: string | null; until: string; remaining: number; limit: number;
+  reference: string | null; until: string; remaining: number;
 };
+type ReviewCase = Assignment & { deadlineMs: number };
+const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origin' } as const;
 const path = '/internal/api/onboarding';
 const statuses = {
   accepted: 'Accepted for test delivery',
@@ -14,50 +16,83 @@ const statuses = {
   failed: 'Delivery failed. Request a verified replacement through the existing onboarding contact.',
 };
 
-function OperatorPanel() {
-  const [queue, setQueue] = useState<Case[]>([]);
+// Respect both the server deadline and elapsed time on this page.
+function inWindow(item: ReviewCase) {
+  return Date.parse(item.until) > Date.now() && item.deadlineMs > performance.now();
+}
+
+type Outcome = 'read' | 'confirmed' | 'unconfirmed';
+
+async function submitInvitation(entry: ReviewCase): Promise<Outcome> {
+  try {
+    const result = await fetch(path, {
+      ...options, method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: entry.key, email: entry.email, reason: 'initial_administrator_onboarding',
+        confirm: entry.replacement ? 'replace' : 'issue',
+      }),
+    });
+    return result.status === 200 ? 'confirmed' : 'unconfirmed';
+  } catch {
+    // A lost reply may follow a successful write. Read back instead of resending.
+    return 'unconfirmed';
+  }
+}
+
+async function readAssignments() {
+  const sentMs = performance.now();
+  const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error('Assignments unavailable');
+  const assignments: Assignment[] = await response.json();
+  return { sentMs, assignments };
+}
+
+function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome) {
+  const current = items.find(item => item.key === trackedKey);
+  if ((outcome === 'unconfirmed' && !current?.delivery) || (outcome !== 'read' && !current)) {
+    return 'Action unconfirmed. Check status before taking further action.';
+  }
+  if (current?.delivery) return statuses[current.delivery];
+  return items.length ? 'Verified assignments updated.' : 'No current verified assignments.';
+}
+
+function useAssignments() {
+  const [queue, setQueue] = useState<ReviewCase[]>([]);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('Checking operator access…');
   const active = useRef(false);
   const generation = useRef(0);
   const tracked = useRef('');
-  const valid = (item: Case) => Date.parse(item.until) > Date.now() && item.limit > performance.now();
   const status = useRef<HTMLParagraphElement>(null);
 
-  async function refresh(entry?: Case, background = false) {
+  function begin(entry: ReviewCase | undefined, background: boolean) {
     if (active.current) {
       if (entry) setMessage('Checking status. Review the current assignment before confirming again.');
       return;
     }
-    if (document.hidden || (entry && !valid(entry))) return;
+    if (document.hidden || (entry && !inWindow(entry))) return;
     const id = ++generation.current;
     if (entry) tracked.current = entry.key;
     active.current = true;
-    if (!background) setBusy(true);
-    if (!background) setMessage(entry ? 'Submitting invitation…' : 'Checking operator access…');
-    let uncertain = false;
-    const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origin' } as const;
+    if (!background) {
+      setBusy(true);
+      setMessage(entry ? 'Submitting invitation…' : 'Checking operator access…');
+    }
+    return id;
+  }
+
+  async function refresh(entry?: ReviewCase, background = false) {
+    const id = begin(entry, background);
+    if (!id) return;
     try {
-      if (entry) {
-        try {
-          const result = await fetch(path, { ...options, method: 'POST', signal: AbortSignal.timeout(10000),
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: entry.key, email: entry.email, reason: 'initial_administrator_onboarding',
-              confirm: entry.replacement ? 'replace' : 'issue' }) });
-          uncertain = result.status !== 200;
-        } catch { uncertain = true; }
-      }
+      const outcome = entry ? await submitInvitation(entry) : 'read';
       if (id !== generation.current) return;
-      const sent = performance.now();
-      const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error();
-      const data: Case[] = await response.json();
+      const { sentMs, assignments } = await readAssignments();
       if (id !== generation.current || document.hidden) return;
-      const items = data.map(item => ({ ...item, limit: sent + item.remaining })).filter(valid);
+      const items = assignments.map(item => ({ ...item, deadlineMs: sentMs + item.remaining })).filter(inWindow);
       setQueue(items);
-      const current = items.find(item => item.key === tracked.current);
-      setMessage((uncertain && !current?.delivery) || (entry && !current) ? 'Action unconfirmed. Check status before taking further action.'
-        : current?.delivery ? statuses[current.delivery] : items.length ? 'Verified assignments updated.' : 'No current verified assignments.');
+      setMessage(queueMessage(items, tracked.current, outcome));
     } catch {
       if (id !== generation.current) return;
       setQueue([]);
@@ -71,22 +106,34 @@ function OperatorPanel() {
     }
   }
 
+  useAssignmentExpiry(queue, () => {
+    setQueue(previous => previous.filter(inWindow));
+    setMessage('Assignment window ended. Check current access.');
+  });
+  usePanelVisibility(() => {
+    generation.current++;
+    active.current = false;
+    setQueue([]);
+    setMessage('Checking operator access…');
+  }, refresh, generation);
+  return { busy, message, queue, refresh, status };
+}
+
+function useAssignmentExpiry(queue: ReviewCase[], expire: () => void) {
   useEffect(() => {
     if (!queue.length) return;
-    const delay = Math.min(...queue.map(item => Math.min(Date.parse(item.until) - Date.now(), item.limit - performance.now())));
-    const timer = window.setTimeout(() => {
-      setQueue(previous => previous.filter(valid));
-      setMessage('Assignment window ended. Check current access.');
-    }, Math.max(0, Math.ceil(delay)));
+    const delayMs = Math.min(...queue.map(item =>
+      Math.min(Date.parse(item.until) - Date.now(), item.deadlineMs - performance.now())));
+    const timer = window.setTimeout(expire, Math.max(0, Math.ceil(delayMs)));
     return () => window.clearTimeout(timer);
   }, [queue]);
+}
 
+function usePanelVisibility(invalidate: () => void, refresh: (entry?: ReviewCase, background?: boolean) => Promise<void>,
+  generation: React.RefObject<number>) {
   useEffect(() => {
     const visibility = () => {
-      generation.current++;
-      active.current = false;
-      setQueue([]);
-      setMessage('Checking operator access…');
+      invalidate();
       if (!document.hidden) void refresh();
     };
     document.addEventListener('visibilitychange', visibility);
@@ -105,7 +152,10 @@ function OperatorPanel() {
       window.removeEventListener('pageshow', restore);
     };
   }, []);
+}
 
+function OperatorPanel() {
+  const { busy, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
     <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
     <p>Principle · Internal operations</p>

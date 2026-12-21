@@ -22,17 +22,39 @@ function required(value: unknown) {
   return value;
 }
 
-function Authenticator({ tenant, complete, returning }: { returning?: boolean; tenant: string; complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void }) {
+type AuthenticatorProps = {
+  returning?: boolean;
+  tenant: string;
+  complete(token: string | null, reason?: 'access' | 'provider' | 'enrollment'): void;
+};
+
+async function providerKey() {
+  const response = await fetch('/api/initial/provider', {
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Unavailable');
+  return required((await response.json()).key);
+}
+
+function challenge(pending: unknown, info?: { totpInfo?: object; mfaEnrollmentId?: string }[]): Challenge | null {
+  const factors = info?.filter(item => item.totpInfo);
+  if (factors?.length !== 1) return null;
+  return { pending: required(pending), enrollment: required(factors[0].mfaEnrollmentId) };
+}
+
+async function enroll(api: string, tenant: string, token: string): Promise<Setup> {
+  const { totpSessionInfo } = await google(api, 'v2/accounts/mfaEnrollment:start',
+    { idToken: token, tenantId: tenant, totpEnrollmentInfo: {} });
+  return { token, session: required(totpSessionInfo.sessionInfo), secret: required(totpSessionInfo.sharedSecretKey) };
+}
+
+function useAuthenticator({ tenant, complete, returning }: AuthenticatorProps) {
   const [step, setStep] = useState<Step>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(false);
   const api = useRef('');
-  const heading = useRef<HTMLHeadingElement>(null);
   const active = useRef(false);
-  const setup = step && 'secret' in step;
-  useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [step]);
+  const allowEnrollment = !retry && !returning;
   useLayoutEffect(() => {
     const clear = () => { setStep(undefined); api.current = ''; };
     window.addEventListener('pagehide', clear);
@@ -46,29 +68,22 @@ function Authenticator({ tenant, complete, returning }: { returning?: boolean; t
     setBusy(true);
     const data = new FormData(event.currentTarget);
     event.currentTarget.reset();
-    let enrolling = setup;
+    let enrolling = step && 'secret' in step;
     try {
       if (!step) {
-        const response = await fetch('/api/initial/provider', {
-          cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
-        });
-        if (!response.ok) throw new Error('Unavailable');
-        api.current = required((await response.json()).key);
+        api.current = await providerKey();
         const result = await google(api.current, 'v1/accounts:signInWithPassword', {
           tenantId: tenant, email: data.get('email'), password: data.get('password'), returnSecureToken: true,
         });
         if (result.mfaPendingCredential) {
-          const factors = result.mfaInfo?.filter((item: { totpInfo?: object }) => item.totpInfo);
-          if (factors?.length !== 1) return complete(null, 'access');
-          setStep({ pending: required(result.mfaPendingCredential), enrollment: required(factors[0].mfaEnrollmentId) });
+          const next = challenge(result.mfaPendingCredential, result.mfaInfo);
+          if (!next) return complete(null, 'access');
+          setStep(next);
         } else {
           // A password-only token may start enrollment. Never send it to Principle.
-          if (retry || returning) return complete(null, 'access');
+          if (!allowEnrollment) return complete(null, 'access');
           enrolling = true;
-          const token = required(result.idToken);
-          const { totpSessionInfo } = await google(api.current, 'v2/accounts/mfaEnrollment:start',
-            { idToken: token, tenantId: tenant, totpEnrollmentInfo: {} });
-          setStep({ token, session: required(totpSessionInfo.sessionInfo), secret: required(totpSessionInfo.sharedSecretKey) });
+          setStep(await enroll(api.current, tenant, required(result.idToken)));
         }
       } else if ('secret' in step) {
         await google(api.current, 'v2/accounts/mfaEnrollment:finalize', {
@@ -85,15 +100,34 @@ function Authenticator({ tenant, complete, returning }: { returning?: boolean; t
         complete(required(login.idToken));
       }
     } catch (error) {
-      complete(null, error instanceof Rejected ? (enrolling ? 'enrollment' : 'access') : 'provider');
+      const rejection = enrolling ? 'enrollment' : 'access';
+      complete(null, error instanceof Rejected ? rejection : 'provider');
     } finally {
       active.current = false;
       setBusy(false);
     }
   }
 
+  return { step, retry, busy, submit };
+}
+
+function titleFor(step?: Step) {
+  if (!step) return 'Sign in with your work email';
+  return 'secret' in step ? 'Set up your authenticator' : 'Enter your authenticator code';
+}
+
+function Authenticator(props: AuthenticatorProps) {
+  const { returning } = props;
+  const { step, retry, busy, submit } = useAuthenticator(props);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus();
+  }, [step]);
+
+  const setup = step && 'secret' in step;
+  const describedBy = returning ? 'signin-instruction rotation' : 'signin-instruction';
   return <main className={styles.entry}>
-    <h1 aria-describedby={!step ? (returning ? 'signin-instruction rotation' : 'signin-instruction') : undefined} tabIndex={-1} ref={heading}>{setup ? 'Set up your authenticator' : step ? 'Enter your authenticator code' : 'Sign in with your work email'}</h1>
+    <h1 aria-describedby={step ? undefined : describedBy} tabIndex={-1} ref={heading}>{titleFor(step)}</h1>
     {!step && <p id="signin-instruction">{retry ? 'Authenticator added. Sign in again and use a new code.' :
       'Use the verified account from your invitation. If you need help, contact your Principle onboarding contact.'}</p>}
     {setup && <p>Enter this setup key in your authenticator app. Never share it. <code>{step.secret}</code></p>}
