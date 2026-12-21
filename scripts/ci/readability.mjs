@@ -1,0 +1,103 @@
+import { execFileSync } from 'node:child_process';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
+import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
+
+const fileLimit = 300;
+const functionLimit = 60;
+const complexityLimit = 12;
+const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+const otherSource = new Set(['.py', '.sh', '.sql', '.css', '.tf', '.hcl', '.yml', '.yaml']);
+const countCode = { skipBlankLines: true, skipComments: true };
+
+// Run separately from mandatory lint so advice cannot lower the zero-warning gate.
+function reviewer() {
+  return new ESLint({
+    overrideConfigFile: true,
+    allowInlineConfig: false,
+    ignore: false,
+    overrideConfig: [
+      {
+        files: ['**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}'],
+        languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+        rules: {
+          'max-lines': ['warn', { ...countCode, max: fileLimit }],
+          'max-lines-per-function': ['warn', { ...countCode, max: functionLimit, IIFEs: true }],
+          complexity: ['warn', complexityLimit],
+        },
+      },
+      { files: ['**/*.{ts,tsx,cts,mts}'], languageOptions: { parser: tseslint.parser } },
+    ],
+  });
+}
+
+function git(...args) {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function changedFiles(base) {
+  const revision = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}').trim();
+  const start = git('merge-base', revision, 'HEAD').trim();
+  const tracked = git('diff', '--name-only', '-z', '--diff-filter=ACMRT', start, '--');
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
+  return [...new Set((tracked + untracked).split('\0'))]
+    .filter(name => javascript.test(name) || otherSource.has(extname(name)) || name.endsWith('Dockerfile'))
+    .sort();
+}
+
+async function inspect(engine, name) {
+  // Never follow a changed link out of a worktree.
+  if (!(await lstat(name)).isFile() || await realpath(name) !== resolve(name)) {
+    throw new Error('Expected a regular source file');
+  }
+  const code = await readFile(name, 'utf8');
+  if (javascript.test(name)) {
+    const [result] = await engine.lintText(code, { filePath: name });
+    if (!result || result.messages.some(message => !message.ruleId || message.fatal)) {
+      throw new Error('Source could not be measured');
+    }
+    // ESLint embeds identifiers in messages. Extract only the numeric measurement.
+    return result.messages.map(({ ruleId, line, message }) => ({
+      ruleId, line, measured: message.match(/(\d+)\)?\. Maximum allowed is \d+\.$/)?.[1],
+    }));
+  }
+  const lines = code.split(/\r?\n/).filter(line => line.trim()).length;
+  return lines > fileLimit ? [{ ruleId: 'max-lines', line: 1, measured: lines }] : [];
+}
+
+function report(name, { ruleId, line, measured }) {
+  const limits = {
+    'max-lines': fileLimit,
+    'max-lines-per-function': functionLimit,
+    complexity: complexityLimit,
+  };
+  // Do not print source excerpts or turn a filename into a workflow command.
+  const path = name.replace(/[^a-zA-Z0-9_./ -]/g, '_');
+  const value = measured ? ' (' + measured + ')' : '';
+  const message = ruleId + value + ' exceeds ' + limits[ruleId] + '. Review and record the decision.';
+  console.log(path + ':' + line + ' ' + message);
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    console.log('::warning file=' + path + ',line=' + line + '::' + message);
+  }
+}
+
+async function review(base) {
+  const engine = reviewer();
+  const files = changedFiles(base);
+  let count = 0;
+  for (const name of files) {
+    const findings = await inspect(engine, name);
+    for (const finding of findings) report(name, finding);
+    count += findings.length;
+  }
+  console.log('Readability review checked ' + files.length + ' files, ' + count + ' warnings.');
+}
+
+try {
+  if (process.argv.length > 3) throw new Error('Expected at most one base');
+  await review(process.argv[2] ?? 'origin/main');
+} catch {
+  console.error('Readability review incomplete. Check the Git base and changed source files.');
+  process.exitCode = 1;
+}

@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Check synthetic bootstrap fixture
         run: bash scripts/ci/verify-bootstrap.sh
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
@@ -24,6 +25,10 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Lint and type check
         run: npm run check
+      - name: Review changed source against the PR base
+        run: |
+          npm run check:readability -- HEAD^1
+          node --test tests/ops/readability.test.mjs
       - name: Verify coverage reporting and onboarding packet checks
         run: node --test tests/ops/coverage.test.mjs tests/ops/onboarding-evidence.test.mjs
       - name: Build web workspace

@@ -32,6 +32,35 @@ such as work that must outlive a request, safe retries, a security boundary,
 or measured load. Explain that need in the ticket and PR. Do not leave temporary
 diagnostic jobs deployed by default.
 
+## Human readability
+
+A maintainer reading the change for the first time should be able to explain
+the rule, follow a successful action and a failure, and find the evidence for
+each without reconstructing the implementation from unrelated files.
+
+- Use domain names and units. Prefer `remainingSeconds` to `value` and name
+  the policy behind a complex condition. Make distinct states explicit.
+- Give each module a coherent purpose. Keep the main path in execution order.
+  Separate policy, I/O and presentation where that helps a reader trace effects.
+  Extract a helper when its name explains a real step. Keep closely related
+  operations together if splitting them hides a dependency.
+- Make authority, writes, retries, error handling and cleanup visible. Explain
+  **why** a constraint matters, especially when ordering preserves an invariant.
+  Run independent work concurrently only when failure and cleanup stay clear.
+- Name tests for the outcome. Keep the action and expected result together.
+  Move reusable setup and teardown into test fixtures. A reader should be able
+  to find the actor, starting state and reason for failure from the case.
+
+For example, keep “suspended member cannot enter” separate from “another firm
+remains accessible”. A fixture can create the firms. The test should still
+show which member acts, which firm they select and what access they receive.
+Keep a lock, competing request and release in one ordered scenario with
+named observations when separating them would change the behavior.
+
+Use the [automated signals](testing.md#readability-checks) to guide inspection.
+Short code can still hide a decision. Apply [readability review](delivery.md#readability-review)
+to every change, including scripts, tests and fixtures.
+
 ## Database access
 
 Use the [database diagrams](database.md) to check keys and firm boundaries.
