@@ -3,6 +3,7 @@ import { invitationRoutes } from '../../../apps/api/src/invitations.ts';
 import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
+import { snapshotFixture } from '../fixtures/access/stale-restore.ts';
 import { checkLifecycle } from './membership-lifecycle.ts';
 import { checkMemberData } from './member-data.ts';
 import { checkMemberEntry } from './member-entry.ts';
@@ -259,7 +260,7 @@ async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Admi
 }
 
 // Only called after verifying the disposable Docker cluster's system identifier.
-async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: string) {
+async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: string, expectedSystemId: string) {
   await cluster.query('CREATE DATABASE invite_test');
   const url = new URL(connection);
   url.pathname = '/invite_test';
@@ -288,7 +289,8 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
       await t.test('managed staff invitation and entry', scenario =>
         checkMemberEntry(scenario, db, login, onboarding, roles));
     }
-    await checkLifecycle(t, db, roles.runner, login, roles.issuer, roles.observer, onboarding);
+    const snapshot = snapshotFixture(cluster, pools, expectedSystemId);
+    await checkLifecycle(t, db, roles.runner, login, roles.issuer, roles.observer, onboarding, snapshot);
     const home = await activate(db);
     const other = await activate(db);
     await checkPanel(t, db, onboarding);

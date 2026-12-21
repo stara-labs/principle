@@ -1,6 +1,9 @@
 import type { TestContext } from 'node:test';
 import type { Pool } from 'pg';
 import { lifecycleFixture, type Setup } from '../fixtures/access/lifecycle.ts';
+import type { Snapshot } from '../fixtures/access/stale-restore.ts';
+import { checkStaleRestore } from './stale-restore.ts';
+import { checkFirmContainment } from './firm-containment.ts';
 import type { Login } from './initial-invitation.ts';
 import { privileged, removeActive } from './lifecycle/administrator.ts';
 import { concurrency } from './lifecycle/concurrency.ts';
@@ -10,11 +13,12 @@ import { upgrade } from './lifecycle/migration.ts';
 import { permissions } from './lifecycle/permissions.ts';
 
 async function checkLifecycle(t: TestContext, db: Pool, runner: Pool, login: Login,
-  issuer: Pool, observer: Pool, setup: Setup) {
+  issuer: Pool, observer: Pool, setup: Setup, snapshot: Snapshot) {
   await upgrade(t, db, runner);
   const fixture = await lifecycleFixture(db, setup, login, issuer, observer);
   try {
     await permissions(t, fixture, issuer, observer);
+    await checkFirmContainment(t, fixture, setup);
     await ordinary(t, fixture);
     await privileged(t, fixture);
     await removeActive(t, fixture);
@@ -24,6 +28,7 @@ async function checkLifecycle(t: TestContext, db: Pool, runner: Pool, login: Log
       const { membershipPage } = await import('./membership-page.ts');
       await membershipPage(t, fixture, process.env.INVITE_BROWSER);
     }
+    await checkStaleRestore(t, fixture, setup, snapshot);
   } finally {
     await fixture.close();
   }

@@ -63,6 +63,29 @@ for check in 'operator startup rejects role membership' 'operator startup reject
     'delayed cutoff / evidence records only the actual cancellation' \
     'issuer race / suspend commits first / only unaccepted offer in cancellation evidence' \
     'issuer race / accept commits first / retained active sessions' \
+    'containment / cutoff committed before next request' \
+    'containment / stale suspension denied' \
+    'containment / member / second firm retains role capabilities' \
+    'containment / administrator / next entry denied' \
+    'containment / member / fresh sign-in denied' \
+    'containment / member / second firm scope intact' \
+    'restored standing / administrator / original cookie remains denied' \
+    'restored standing / member / original cookie remains denied' \
+    'restored standing / member / fresh MFA returns same membership' \
+    'stale restore / original A session denied' \
+    'stale restore / original A invitation denied' \
+    'stale restore / original B invitation denied' \
+    'stale restore / no pending staff offers' \
+    'stale restore / B session held on incomplete history' \
+    'stale restore / original A session retained as revoked' \
+    'stale restore / original B session retained as revoked' \
+    'stale restore / operator session retained as revoked' \
+    'stale restore / A cancellation respected' \
+    'stale restore / unconfirmed B offer retired' \
+    'stale restore / initial offer retained as cancelled' \
+    'stale restore / no active firms without complete history' \
+    'stale restore / surviving cutoff and notice unchanged' \
+    'surviving source / B fresh sign-in stays scoped' \
     'manual firm code / fresh challenge' 'manual firm code / correct organization' \
     'return / failed rotation preserves prior handle'; do
   grep -Eq "^[[:space:]]*ok [0-9]+ - $check$" "$log" ||
