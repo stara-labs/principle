@@ -2,57 +2,24 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import type { Dispatch, Sender } from '../../../apps/operator/server/operator-panel.ts';
-import { operatorFixture, observeInitial } from './operator-panel.ts';
+import { initialInvitations, operatorRoles, type InitialInvitations, type Login } from '../fixtures/operator/approvals.ts';
+import { observeInitial } from '../fixtures/operator/panel.ts';
+import { checkOperatorPrivileges } from './operator-panel.ts';
 
-type Login = (name: string) => Promise<pg.Pool>;
-
-// Only the disposable owner can supply the allowlist and evidence that a
-// named operator verified the exact recipient through the existing contact.
-async function onboarding(db: pg.Pool, login: Login) {
-  const operator = await login('initial_operator');
-  const observer = await login('initial_observer');
-  const actor = randomUUID();
-  await db.query(`
-    GRANT USAGE ON SCHEMA firm_access TO initial_operator, initial_observer;
-    GRANT EXECUTE ON FUNCTION firm_access.operator_binding(uuid,text), firm_access.operator_queue(bytea), firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator;
-    GRANT EXECUTE ON FUNCTION firm_access.observe_initial(uuid,text) TO initial_observer`);
-  await db.query(`INSERT INTO firm_access.operators VALUES
-    ('initial_operator'::regrole, 'initial_operator', $1, 'Synthetic Operator', 'operator@example.test')`, [actor]);
-
-  async function approve(email: string, partner: string = randomUUID(), replaces?: string) {
-    const approval = randomUUID();
-    if (replaces) await db.query('UPDATE firm_access.approvals SET retired = true WHERE partner_id = $1 AND NOT retired', [partner]);
-    await db.query(`INSERT INTO firm_access.approvals(id, partner_id, administrator_name, work_email, replaces)
-      VALUES ($1,$2,'Synthetic Administrator',$3,$4)`, [approval, partner, email, replaces]);
-    return { approval, partner };
-  }
-
-  async function verify(approval: string, name = 'Synthetic Firm') {
-    await db.query(`INSERT INTO firm_access.initial_checks VALUES
-      ($1,$2,gen_random_uuid(),clock_timestamp(),'existing_contact_confirmed',$3,clock_timestamp(),clock_timestamp()+interval '5 minutes')`, [approval, actor, name]);
-  }
-  return { operator, observer, actor, approve, verify };
-}
-
-async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login) {
-  const { operator, observer, actor, approve, verify } = await onboarding(db, login);
-  const mail: Dispatch[] = [];
-  const send: Sender = async dispatch => {
-    mail.push(dispatch);
-    return { attempt: dispatch.attempt, verdict: 'accepted' };
-  };
-  const panel = await operatorFixture(t, db, operator, observer, actor);
-  const issue = (id: string, sender: Sender = send) => panel.submit(id, sender);
+async function checkIssueDenials(t: TestContext, db: pg.Pool, setup: InitialInvitations, actor: string) {
+  const { operator, observer, approve, verify, issue, mail, panel } = setup;
   const { approval, partner } = await approve('Named+Admin@example.test');
-  assert.equal(await issue(approval), null);
-  assert.equal(await issue(randomUUID()), null);
+  assert.equal(await issue(approval), null, 'initial-invitation / unverified recipient');
+  assert.equal(await issue(randomUUID()), null, 'initial-invitation / unknown approval');
   await t.test('initial-invitation / no premature send', () => assert.equal(mail.length, 0));
   await verify(approval);
   await assert.rejects(db.query("UPDATE firm_access.approvals SET work_email='different@example.test' WHERE id=$1", [approval]));
   await db.query("UPDATE firm_access.initial_checks SET mfa_at=now()+interval '1 minute' WHERE approval_id=$1", [approval]);
-  assert.equal(await issue(approval), null);
-  await db.query('UPDATE firm_access.initial_checks SET mfa_at=now() WHERE approval_id=$1', [approval]);
+  try {
+    assert.equal(await issue(approval), null, 'initial-invitation / MFA from the future');
+  } finally {
+    await db.query('UPDATE firm_access.initial_checks SET mfa_at=now() WHERE approval_id=$1', [approval]);
+  }
   await assert.rejects(operator.query('SELECT * FROM firm_access.provision($1)', [approval]), { code: '42501' });
   await assert.rejects(operator.query('SELECT * FROM protected_audit.initial_delivery'), { code: '42501' });
   await assert.rejects(observer.query('SELECT * FROM firm_access.operator_queue($1)', [panel.digest]), { code: '42501' });
@@ -61,24 +28,45 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
     [panel.digest, approval])).rowCount, 0);
 
   await db.query('ALTER TABLE protected_audit.initial_delivery RENAME TO unavailable');
-  assert.equal(await issue(approval), null);
-  await db.query('ALTER TABLE protected_audit.unavailable RENAME TO initial_delivery');
+  try {
+    assert.equal(await issue(approval), null, 'initial-invitation / unavailable audit writer');
+  } finally {
+    await db.query('ALTER TABLE protected_audit.unavailable RENAME TO initial_delivery');
+  }
   assert.equal((await db.query(`SELECT FROM firm_access.events
     WHERE actor_id=$1 AND approval_id=$2 AND outcome='failed'`, [actor, approval])).rowCount, 1);
   assert.equal((await db.query('SELECT FROM firm_access.organizations WHERE partner_id=$1', [partner])).rowCount, 0);
   assert.equal(mail.length, 0, 'initial-invitation / denials send nothing');
+  return { approval, partner };
+}
+
+type Approval = Awaited<ReturnType<typeof checkIssueDenials>>;
+
+async function checkReplay(t: TestContext, db: pg.Pool, setup: InitialInvitations, approval: string) {
+  const { issue, mail } = setup;
   const results = await Promise.all([issue(approval), issue(approval)]);
   assert.equal(mail.length, 1, 'initial-invitation / one initial delivery');
   const original = mail[0];
   await t.test('initial-invitation / exact recipient', () => assert.equal((original.address) === 'Named+Admin@example.test', true));
-  assert.ok(results.every(result => result && result.firm === original.firm && result.reference === results[0]?.reference
-    && result.expiresAt.getTime() === original.expiresAt.getTime()));
+  for (const result of results) {
+    assert.ok(result, 'initial-invitation / concurrent receipt');
+    assert.equal(result.firm, original.firm, 'initial-invitation / concurrent firm');
+    assert.equal(result.reference, results[0]?.reference, 'initial-invitation / concurrent reference');
+    assert.equal(result.expiresAt.getTime(), original.expiresAt.getTime(), 'initial-invitation / concurrent expiry');
+  }
   const receipt = await issue(approval);
-  assert.ok(receipt && receipt.status === 'accepted' && receipt.firm === original.firm);
+  assert.ok(receipt, 'initial-invitation / replay receipt');
+  assert.equal(receipt.status, 'accepted', 'initial-invitation / replay status');
+  assert.equal(receipt.firm, original.firm, 'initial-invitation / replay firm');
   await t.test('initial-invitation / receipt fields', () => assert.deepEqual(Object.keys(receipt).sort(), ['expiresAt', 'firm', 'reference', 'status']));
   assert.equal(mail.length, 1, 'initial-invitation / replay sends nothing');
   assert.equal((await db.query('SELECT FROM firm_access.memberships WHERE organization_id=$1', [original.firm])).rowCount, 0);
+  return original;
+}
 
+async function checkCorrection(t: TestContext, db: pg.Pool, setup: InitialInvitations, actor: string,
+  { approval, partner }: Approval, original: InitialInvitations['mail'][number]) {
+  const { approve, verify, issue, mail, observer } = setup;
   const change = await approve('changed@example.test', partner, original.invitation);
   assert.equal(await issue(change.approval), null);
   await verify(change.approval);
@@ -100,6 +88,7 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
   assert.equal((await issue(change.approval))?.status, 'unknown');
   const snapshot = await db.query(`SELECT evidence_id, verified_at FROM protected_audit.initial_delivery
     WHERE reference=$1`, [unknown?.reference]);
+  assert.equal(snapshot.rowCount, 1, 'initial-invitation / delivery evidence before correction');
   await db.query(`UPDATE firm_access.initial_checks SET evidence_id=gen_random_uuid(), verified_at=now()
     WHERE approval_id=$1`, [change.approval]);
   for (let i = 0; i < 2; i++) {
@@ -112,6 +101,12 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
     WHERE d.reference=$1 ORDER BY d.outcome`, [unknown?.reference]);
   await t.test('initial-invitation / delivery evidence', () => assert.deepEqual(evidence.rows, ['accepted','unknown'].map(delivery =>
     ({ ...snapshot.rows[0], actor_id: actor, outcome: 'replaced', lifetime_minutes: 10, delivery }))));
+  return { change, replacement };
+}
+
+async function checkRenewal(t: TestContext, db: pg.Pool, setup: InitialInvitations, actor: string,
+  partner: string, { change, replacement }: Awaited<ReturnType<typeof checkCorrection>>) {
+  const { approve, verify, issue, mail } = setup;
   await db.query(`UPDATE firm_access.invitations SET issued_at=now()-interval '11 minutes',
     expires_at=now()-interval '1 minute' WHERE id=$1`, [replacement.invitation]);
   assert.equal(await issue(change.approval), null);
@@ -123,7 +118,17 @@ async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login)
   await t.test('initial-invitation / failure sends nothing', () => assert.equal(mail.length, 2));
   assert.ok((await db.query(`SELECT FROM firm_access.events WHERE actor_id=$1 AND outcome='failed'`, [actor])).rowCount);
   assert.ok((await db.query(`SELECT FROM firm_access.events WHERE actor_id=$1 AND outcome='denied'`, [actor])).rowCount);
-  return { operator, observer, approve, verify, send, mail, panel, issue };
+}
+
+async function checkInitialInvitation(t: TestContext, db: pg.Pool, login: Login) {
+  const roles = await operatorRoles(db, login);
+  await checkOperatorPrivileges(t, db, roles);
+  const setup = await initialInvitations(db, roles);
+  const approved = await checkIssueDenials(t, db, setup, roles.actor);
+  const original = await checkReplay(t, db, setup, approved.approval);
+  const corrected = await checkCorrection(t, db, setup, roles.actor, approved, original);
+  await checkRenewal(t, db, setup, roles.actor, approved.partner, corrected);
+  return setup;
 }
 
 export { checkInitialInvitation };

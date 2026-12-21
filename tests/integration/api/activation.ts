@@ -6,32 +6,53 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
 import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
-async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, service: pg.Pool,
-  readAccount: AccountReader, issuedAt: number,
-  a: { id: string; organization_id: string; work_email: string },
-  b: { invitation_id: string; organization_id: string }, valid: string, other: string, forwarded: string, passwordOnly: string) {
-  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation.sql', import.meta.url), 'utf8');
-  const firm = b.organization_id;
-  const invite = b.invitation_id;
-  const accept = (token = other, org = firm, id = invite) => activateFirstAdmin(service, org, id, token, readAccount);
-  const denied = async (...args: Parameters<typeof accept>) => assert.ok((await accept(...args)) === null);
+type ActivationInputs = {
+  db: pg.Pool;
+  operator: pg.Pool;
+  service: pg.Pool;
+  readAccount: AccountReader;
+  issuedAt: number;
+  first: { id: string; organization_id: string; work_email: string };
+  target: { invitation_id: string; organization_id: string };
+  firstProof: string;
+  targetProof: string;
+  forwarded: string;
+  passwordOnly: string;
+};
+
+function activationAttempts({ db, service, target, targetProof, readAccount }: ActivationInputs) {
+  const firm = target.organization_id;
+  const invite = target.invitation_id;
+  const accept = (token = targetProof, org = firm, id = invite) => activateFirstAdmin(service, org, id, token, readAccount);
+  async function denied(reason: string, ...args: Parameters<typeof accept>) {
+    assert.ok((await accept(...args)) === null, 'activation / denied / ' + reason);
+  }
   const rows = async (sql: string) => (await db.query(sql)).rows;
-  const empty = async () => {
+  const expectNoActivation = async () => {
     for (const table of ['identities', 'memberships', 'sessions']) {
-      assert.equal((await rows('SELECT FROM firm_access.' + table)).length, 0);
+      assert.equal((await rows('SELECT FROM firm_access.' + table)).length, 0, 'activation / no rows in ' + table);
     }
     assert.equal((await rows('SELECT FROM firm_access.invitations WHERE consumed_at IS NOT NULL')).length, 0);
     assert.equal((await rows("SELECT FROM protected_audit.events WHERE outcome = 'activated'")).length, 0);
   };
+  return { firm, invite, accept, denied, rows, expectNoActivation };
+}
+
+type Attempts = ReturnType<typeof activationAttempts>;
+
+async function checkWriterGrants({ db, service }: ActivationInputs, { denied, expectNoActivation }: Attempts) {
+  const [migration, audit] = await Promise.all([
+    readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql', import.meta.url), 'utf8'),
+  ]);
   await db.query(`SET ROLE access_owner; ${migration} RESET ROLE;`);
-  await denied();
+  await denied('missing execute grant');
   const command = 'firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea)';
   assert.equal((await service.query("SELECT has_function_privilege($1, 'EXECUTE') AS allowed",
     [command])).rows[0].allowed, false);
   await db.query('GRANT EXECUTE ON FUNCTION ' + command + ' TO identity_reader');
-  await denied(); // No protected writer yet.
-  await empty();
-  const audit = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql', import.meta.url), 'utf8');
+  await denied('missing protected writer');
+  await expectNoActivation();
   await db.query(`
     GRANT SELECT (organization_id, id, identity_id, invitation_id, active, role)
       ON firm_access.memberships TO audit_owner;
@@ -45,6 +66,11 @@ async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, s
   `);
   await assert.rejects(service.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   await assert.rejects(service.query('DELETE FROM protected_audit.events'), { code: '42501' });
+}
+
+async function checkStanding(input: ActivationInputs, attempts: Attempts) {
+  const { issuedAt, readAccount, service, first, targetProof, firstProof, passwordOnly, forwarded } = input;
+  const { rows, firm, invite, denied, expectNoActivation } = attempts;
   // An earlier successful observation must never authorize a later activation.
   const invitations = await rows('SELECT * FROM firm_access.invitations ORDER BY id');
   for (const change of [{ disabled: true }, { validAfterSeconds: issuedAt }]) {
@@ -53,79 +79,103 @@ async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, s
       const record = await readAccount(key, signal);
       return changed && record ? { ...record, ...change } : record;
     };
-    assert.ok(await verifyFirstAdmin(service, firm, invite, other, current));
+    assert.ok(await verifyFirstAdmin(service, firm, invite, targetProof, current));
     changed = true;
-    assert.ok(await activateFirstAdmin(service, firm, invite, other, current) === null);
-    await empty();
+    assert.ok(await activateFirstAdmin(service, firm, invite, targetProof, current) === null);
+    await expectNoActivation();
     assert.deepEqual(await rows('SELECT * FROM firm_access.invitations ORDER BY id'), invitations);
   }
-  assert.ok(await activateFirstAdmin(service, firm, invite, other, async () => null) === null);
-  await empty();
+  assert.ok(await activateFirstAdmin(service, firm, invite, targetProof, async () => null) === null);
+  await expectNoActivation();
   // A forwarded invitation with valid MFA in the correct tenant still requires the exact recipient.
-  await denied(forwarded, a.organization_id, a.id);
-  await denied(valid, a.organization_id, randomUUID());
-  await denied(valid);
-  await denied(passwordOnly, a.organization_id, a.id);
-  await denied(other, a.organization_id);
-  await denied('invalid');
-  await empty();
+  await denied('forwarded invitation', forwarded, first.organization_id, first.id);
+  await denied('unknown invitation', firstProof, first.organization_id, randomUUID());
+  await denied('wrong proof for target', firstProof);
+  await denied('incomplete MFA', passwordOnly, first.organization_id, first.id);
+  await denied('other firm', targetProof, first.organization_id);
+  await denied('unreadable proof', 'invalid');
+  await expectNoActivation();
+}
 
+async function contend(db: pg.Pool, { accept, rows, firm }: Attempts,
+  mutation: string, count = 1, params = [firm]) {
   // The verifier sees committed state while the writer holds a conflicting lock.
   // Commit the change only once all contenders have reached the activation SQL.
-  const contend = async (mutation: string, count = 1, params = [firm]) => {
-    const client = await db.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(mutation, params);
-      const attempts = Promise.all(Array.from({ length: count }, () => accept()));
-      for (let i = 0; ; i++) {
-        const waiting = await rows(`SELECT FROM pg_stat_activity WHERE usename = 'identity_reader'
-          AND wait_event_type = 'Lock' AND query LIKE '%firm_access.activate(%'`);
-        if (waiting.length === count) break;
-        assert.ok(i < 250, 'activation must wait for the current rows');
-        await delay(20);
-      }
-      await client.query('COMMIT');
-      return await attempts;
-    } finally {
-      client.release(true);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(mutation, params);
+    const attempts = Promise.all(Array.from({ length: count }, () => accept()));
+    // Consume rejection while observing locks. The awaited result still fails the case.
+    void attempts.catch(() => {});
+    for (let i = 0; ; i++) {
+      const waiting = await rows(`SELECT FROM pg_stat_activity WHERE usename = 'identity_reader'
+        AND wait_event_type = 'Lock' AND query LIKE '%firm_access.activate(%'`);
+      if (waiting.length === count) break;
+      assert.ok(i < 250, 'activation must wait for the current rows');
+      await delay(20);
     }
-  };
+    await client.query('COMMIT');
+    return await attempts;
+  } finally {
+    client.release(true);
+  }
+}
+
+async function checkLockedChanges({ db, first }: ActivationInputs, attempts: Attempts) {
+  const { firm, denied, expectNoActivation } = attempts;
   const changeEmail = `WITH changed AS (
       UPDATE firm_access.invitations SET work_email = $2 WHERE organization_id = $1 RETURNING approval_id
     ) UPDATE firm_access.approvals SET work_email = $2 WHERE id IN (SELECT approval_id FROM changed)`;
-  assert.ok((await contend(changeEmail, 1, [firm, 'changed@work.example'])).every(value => value === null));
-  await empty();
-  await db.query(changeEmail, [firm, a.work_email]);
-  for (const [mutation, reset] of [
-    ['UPDATE firm_access.organizations SET active = false WHERE id = $1',
+  try {
+    const changed = await contend(db, attempts, changeEmail, 1, [firm, 'changed@work.example']);
+    assert.ok(changed.every(value => value === null), 'activation / changed address while blocked');
+    await expectNoActivation();
+  } finally {
+    await db.query(changeEmail, [firm, first.work_email]);
+  }
+  for (const [reason, mutation, reset] of [
+    ['inactive firm', 'UPDATE firm_access.organizations SET active = false WHERE id = $1',
       'UPDATE firm_access.organizations SET active = true WHERE id = $1'],
-    ["UPDATE firm_access.identity_tenants SET tenant = 'changed' WHERE organization_id = $1",
+    ['changed tenant', "UPDATE firm_access.identity_tenants SET tenant = 'changed' WHERE organization_id = $1",
       "UPDATE firm_access.identity_tenants SET tenant = 'tenant-b' WHERE organization_id = $1"],
-    ['UPDATE firm_access.approvals SET retired = true WHERE partner_id = (SELECT partner_id FROM firm_access.organizations WHERE id = $1)',
+    ['retired approval', 'UPDATE firm_access.approvals SET retired = true WHERE partner_id = (SELECT partner_id FROM firm_access.organizations WHERE id = $1)',
       'UPDATE firm_access.approvals SET retired = false WHERE partner_id = (SELECT partner_id FROM firm_access.organizations WHERE id = $1)'],
-    ['UPDATE firm_access.invitations SET cancelled_at = now() WHERE organization_id = $1',
+    ['cancelled invitation', 'UPDATE firm_access.invitations SET cancelled_at = now() WHERE organization_id = $1',
       'UPDATE firm_access.invitations SET cancelled_at = NULL WHERE organization_id = $1'],
-    ["UPDATE firm_access.invitations SET issued_at = now() - interval '1 hour', expires_at = now() WHERE organization_id = $1",
+    ['expired invitation', "UPDATE firm_access.invitations SET issued_at = now() - interval '1 hour', expires_at = now() WHERE organization_id = $1",
       "UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes' WHERE organization_id = $1"],
   ]) {
-    assert.ok((await contend(mutation)).every(value => value === null));
-    await denied();
-    await empty();
-    await db.query(reset, [firm]);
+    try {
+      const changed = await contend(db, attempts, mutation);
+      assert.ok(changed.every(value => value === null), 'activation / blocked by ' + reason);
+      await denied(reason);
+      await expectNoActivation();
+    } finally {
+      await db.query(reset, [firm]);
+    }
   }
+}
+
+async function checkAtomicRollback({ db }: ActivationInputs, { denied, expectNoActivation }: Attempts) {
   for (const table of ['firm_access.sessions', 'protected_audit.events']) {
     await db.query('ALTER TABLE ' + table + ' ADD CONSTRAINT unavailable CHECK (false) NOT VALID');
-    await denied();
-    await empty();
-    await db.query('ALTER TABLE ' + table + ' DROP CONSTRAINT unavailable');
+    try {
+      await denied('unavailable ' + table);
+      await expectNoActivation();
+    } finally {
+      await db.query('ALTER TABLE ' + table + ' DROP CONSTRAINT unavailable');
+    }
   }
+}
 
-  const results = await contend('SELECT FROM firm_access.organizations WHERE id = $1 FOR UPDATE', 6);
+async function checkRace(t: TestContext, { db, first }: ActivationInputs, attempts: Attempts) {
+  const { firm, invite, rows, denied } = attempts;
+  const results = await contend(db, attempts, 'SELECT FROM firm_access.organizations WHERE id = $1 FOR UPDATE', 6);
   const winner = results.find(Boolean);
-  assert.ok(winner);
+  assert.ok(winner, 'activation / winning session required');
   await t.test('activation / one winner', () => assert.equal(results.filter(Boolean).length, 1));
-  await denied();
+  await denied('replay');
   await t.test('activation / only intended invitation consumed', async () => assert.deepEqual(await rows('SELECT id FROM firm_access.invitations WHERE consumed_at IS NOT NULL'), [{ id: invite }]));
   await t.test('activation / scoped identity', async () => assert.deepEqual(await rows(`SELECT organization_id, issuer, tenant, subject FROM firm_access.identities`),
     [{ organization_id: firm, issuer: 'https://securetoken.google.com/example-project', tenant: 'tenant-b', subject: 'same-subject' }]));
@@ -143,10 +193,14 @@ async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, s
   await t.test('activation / protected receipt schema', () => assert.deepEqual(event, {
     receipt_id: event.receipt_id, occurred_at: event.occurred_at, organization_id: firm,
     invitation_id: invite, cancelled_invitation_id: null, actor_id: winner.membershipId,
-    verified_email: a.work_email, actor_role: 'administrator', source: 'firm_access.activate',
+    verified_email: first.work_email, actor_role: 'administrator', source: 'firm_access.activate',
     action: 'invitation.accept_activate_and_start_session', reason: 'initial_administrator_onboarding',
     outcome: 'activated',
   }));
+  return winner;
+}
+
+async function checkReissue({ db, operator }: ActivationInputs, { invite }: Attempts) {
   const [{ approval_id }] = (await db.query('SELECT approval_id FROM firm_access.invitations WHERE id = $1', [invite])).rows;
   const issue = async (id: string) => (await operator.query('SELECT * FROM firm_access.provision($1)', [id])).rows[0];
   assert.equal((await issue(approval_id)).outcome, 'denied');
@@ -156,20 +210,35 @@ async function checkActivation(t: TestContext, db: pg.Pool, operator: pg.Pool, s
     SELECT $1, partner_id, administrator_name, work_email, $2 FROM firm_access.approvals WHERE id = $3`,
     [next, invite, approval_id]);
   assert.equal((await issue(next)).outcome, 'denied');
+}
 
+async function activateFirstTenant(t: TestContext, { db, first, firstProof }: ActivationInputs,
+  { denied, accept, rows }: Attempts, winner: Awaited<ReturnType<typeof checkRace>>) {
   // A second tenant has the same address and subject. Reuse only its own exact identity.
   const existing = randomUUID();
   await db.query(`INSERT INTO firm_access.identities (id, organization_id, issuer, tenant, subject, verified_email)
     VALUES ($1, $2, 'https://securetoken.google.com/example-project', 'tenant-a', 'same-subject', 'unmatched@work.example')`,
-    [existing, a.organization_id]);
-  await denied(valid, a.organization_id, a.id);
-  await db.query('UPDATE firm_access.identities SET verified_email = $1 WHERE id = $2', [a.work_email, existing]);
-  const second = await accept(valid, a.organization_id, a.id);
-  assert.ok(second);
+    [existing, first.organization_id]);
+  await denied('identity email mismatch', firstProof, first.organization_id, first.id);
+  await db.query('UPDATE firm_access.identities SET verified_email = $1 WHERE id = $2', [first.work_email, existing]);
+  const second = await accept(firstProof, first.organization_id, first.id);
+  assert.ok(second, 'activation / second tenant session required');
   await t.test('activation / distinct second membership', () => assert.notEqual(second.membershipId, winner.membershipId));
   await t.test('activation / distinct firm identity', async () => assert.deepEqual((await db.query('SELECT identity_id, organization_id FROM firm_access.memberships WHERE id = $1',
-    [second.membershipId])).rows, [{ identity_id: existing, organization_id: a.organization_id }]));
+    [second.membershipId])).rows, [{ identity_id: existing, organization_id: first.organization_id }]));
   await t.test('activation / two identities', async () => assert.equal((await rows('SELECT FROM firm_access.identities')).length, 2));
+  return second;
+}
+
+async function checkActivation(t: TestContext, input: ActivationInputs) {
+  const attempts = activationAttempts(input);
+  await checkWriterGrants(input, attempts);
+  await checkStanding(input, attempts);
+  await checkLockedChanges(input, attempts);
+  await checkAtomicRollback(input, attempts);
+  const winner = await checkRace(t, input, attempts);
+  await checkReissue(input, attempts);
+  const second = await activateFirstTenant(t, input, attempts, winner);
   return [winner, second] as const;
 }
 
