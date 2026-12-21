@@ -2,11 +2,13 @@ import type { IncomingMessage } from 'node:http';
 import type { Pool } from 'pg';
 import { identifier } from './database/identifier.ts';
 import { organizationAccess } from './database/organization.repository.ts';
-import type { ActivationHandler } from './initial-activation.ts';
+import type { Handler, RegisterRoutes } from './server.ts';
+import { entryCapabilities, type Features } from './features.ts';
 import { credential } from './invitations.ts';
 import { continueSession, sessionDigest, sessionTime } from './request-guard.ts';
 
-type Signal = (event: 'entry.denied' | 'entry.unavailable' | 'session.ended') => void;
+type OrganizationEvent = 'entry.denied' | 'entry.unavailable' | 'session.ended';
+type Signal = (event: OrganizationEvent) => void;
 
 function permittedRequest(request: IncomingMessage, site: URL) {
   return request.method === 'POST' && request.headers.origin === site.origin &&
@@ -31,7 +33,7 @@ async function clockResponse(pool: Pool, token: string | undefined, member: stri
 }
 
 // Only the disposable composition supplies this restricted database principal.
-function organization(origin: string, pool: Pool, signal: Signal): ActivationHandler {
+function organization(origin: string, pool: Pool, signal: Signal, features: Features): Handler {
   const access = organizationAccess(pool);
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && origin !== 'http://127.0.0.1:' + site.port)) {
@@ -44,7 +46,7 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
       if (response.destroyed || response.writableEnded) return;
       response.writeHead(status, { 'content-type': 'application/json' }).end(result && JSON.stringify(result));
     };
-    const report = (event: Parameters<Signal>[0]) => {
+    const report = (event: OrganizationEvent) => {
       try { signal(event); } catch { /* Diagnostics cannot change the result. */ }
     };
     const deny = () => { report('entry.denied'); reply(403); };
@@ -59,7 +61,7 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
       if (request.url === '/api/organization/entry') {
         const entry = await access.enter(digest);
         if (!entry) return deny();
-        return reply(200, entry);
+        return reply(200, { ...entry, capabilities: entryCapabilities(features, entry) });
       }
       const member = request.headers['x-principle-member'];
       if (member !== undefined && !identifier(member)) return deny();
@@ -79,4 +81,15 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
   };
 }
 
-export { organization };
+function organizationRoutes(handle: Handler): RegisterRoutes {
+  return routes => {
+    routes.page('/organization');
+    routes.api('/api/organization/entry', handle);
+    routes.api('/api/organization/logout', handle);
+    routes.api('/api/organization/time', handle);
+    routes.api('/api/organization/continue', handle);
+  };
+}
+
+export { organization, organizationRoutes };
+export type { OrganizationEvent };

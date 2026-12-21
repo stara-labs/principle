@@ -1,3 +1,6 @@
+import { resolveFeatures } from '../../../apps/api/src/features.ts';
+import { invitationRoutes } from '../../../apps/api/src/invitations.ts';
+import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import { checkPanel } from './operator-panel.ts';
@@ -89,6 +92,8 @@ type CheckStatus = (body: object, session: string) => Promise<Response>;
 
 async function checkForeignStatusDenials(t: TestContext, db: pg.Pool, api: CheckStatus,
   firm: string, other: Administrator, reference: string) {
+  // Compare only receipts created by these requests, including any misattributed denial.
+  const before = await db.query("SELECT receipt_id FROM protected_audit.staff_issuance WHERE operation='check'");
   for (const [index, target] of [reference, randomUUID()].entries()) {
     const check = { operation: 'check', firm, reference: target, requestId: randomUUID() };
     const denied = await api(check, other.token);
@@ -96,7 +101,8 @@ async function checkForeignStatusDenials(t: TestContext, db: pg.Pool, api: Check
     assert.deepEqual(await denied.json(), {});
   }
   const evidence = await db.query(`SELECT organization_id, actor_id IS NOT NULL AS attributed,
-    invitation_id, target_id FROM protected_audit.staff_issuance WHERE operation='check' AND outcome='denied'`);
+    invitation_id, target_id FROM protected_audit.staff_issuance WHERE operation='check' AND outcome='denied'
+    AND receipt_id <> ALL($1::uuid[])`, [before.rows.map(row => row.receipt_id)]);
   await t.test('admin-invites / scoped denial evidence', () => assert.deepEqual(evidence.rows, Array(2).fill({
     organization_id: other.firm, attributed: true, invitation_id: null, target_id: null,
   })));
@@ -105,14 +111,18 @@ async function checkForeignStatusDenials(t: TestContext, db: pg.Pool, api: Check
 async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Administrator,
   other: Administrator, { deps, mail }: ReturnType<typeof mailbox>) {
   const web = fileURLToPath(new URL('../../../apps/web/dist/', import.meta.url));
-  const server = createApiServer(undefined, web, deps);
+  const { port } = await reserveLoopback();
+  const origin = 'http://' + loopback + ':' + port;
+  const { staffInvitations } = resolveFeatures({ organization: true, staffInvitations: 'all' });
+  assert.ok(staffInvitations, 'standalone fixture / invitation rollout required');
+  const standalone = invitationRoutes({ ...deps, origin }, staffInvitations, 'standalone');
+  const server = createApiServer(undefined, web, [standalone]);
   try {
-    server.listen(0, loopback);
+    server.listen(port, loopback);
     await once(server, 'listening');
     const address = server.address();
     assert.ok(address && typeof address === 'object', 'admin-invites / loopback address');
-    const origin = 'http://' + loopback + ':' + address.port;
-    deps.origin = origin;
+    assert.equal(address.port, port, 'standalone fixture / reserved origin');
     const api = (body?: object, session = token, source = origin) => fetch(origin + '/api/admin/invitations', {
       method: body ? 'POST' : 'GET',
       body: JSON.stringify(body),

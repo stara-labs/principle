@@ -76,7 +76,14 @@ async function openActivationBrowser(host: ActivationHost, proof: string, driver
         await page.screenshot({ path: process.env.ONBOARDING_CAPTURES + '/' + name + '-' + width + '.jpg', quality: 88 });
       }
     };
-    return { page, context, provider, calls, button, password, code, capture, close: () => browser.close() };
+    async function captureHome(state: 'enabled' | 'excluded') {
+      if (!process.env.ONBOARDING_CAPTURES) return;
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme, forcedColors: 'none' });
+        await capture('invitations-' + state + '-' + colorScheme);
+      }
+    }
+    return { page, context, provider, calls, button, password, code, capture, captureHome, close: () => browser.close() };
   } catch (error) {
     await browser.close();
     throw error;

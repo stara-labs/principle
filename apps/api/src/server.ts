@@ -1,5 +1,3 @@
-import type { ActivationHandler } from './initial-activation.ts';
-import { invitations, type Invitations } from './invitations.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -119,46 +117,47 @@ async function serveRecord(response: ServerResponse, database: ReturnType<typeof
   }
 }
 
-function createApiServer(
-  database?: ReturnType<typeof createDatabase>,
-  webRoot?: string,
-  staff?: Invitations,
-  activation?: ActivationHandler,
-  organization?: ActivationHandler,
-) {
-  // The default listener supplies none of these handlers. Register only the
-  // paths owned by the protected composition, including its optional pages.
-  const routes = new Map<string, ActivationHandler>();
-  const pages = new Set<string>();
-  if (activation) {
-    routes.set('/api/initial/sign-in', activation);
-    routes.set('/api/initial/provider', activation);
-    routes.set('/api/initial/activation', activation);
-    routes.set('/api/initial/verification', activation);
-    pages.add('/activate');
-    pages.add('/sign-in');
-  }
-  if (staff) {
-    routes.set('/api/admin/invitations', (request, response) => invitations(request, response, staff));
-    if (organization) {
-      pages.add('/organization');
-    } else if (webRoot) {
-      routes.set('/admin/invitations', (request, response) =>
-        invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false)));
-    }
-  }
+type Handler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
+type PageGuard = (request: IncomingMessage, response: ServerResponse, render: () => Promise<boolean>) => Promise<void>;
+type Routes = {
+  api(path: `/api/${string}`, handler: Handler): void;
+  page(path: `/${string}`, guard?: PageGuard): void;
+};
+type RegisterRoutes = (routes: Routes) => void;
 
-  const server = createServer(async (request, response) => {
-    const url = request.url ?? '';
-    const handler = routes.get(url);
-    if (handler) return handler(request, response);
-    if (organization && staff && url.startsWith('/api/organization/')) return organization(request, response);
-    if (request.method === 'GET' && webRoot && pages.has(url)) {
+function pageHandler(webRoot?: string, guard?: PageGuard): Handler {
+  return async (request, response) => {
+    const render = async () => !!webRoot && serveWebFile(response, webRoot, '/', false);
+    if (guard) return guard(request, response, render);
+    if (request.method === 'GET') {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
-      if (await serveWebFile(response, webRoot, '/', false)) return;
+      if (await render()) return;
     }
+    sendJson(response, 404, { error: 'not found' });
+  };
+}
+
+function createApiServer(
+  database?: ReturnType<typeof createDatabase>,
+  webRoot?: string,
+  features: readonly RegisterRoutes[] = [],
+) {
+  // Build once before listen. A conflicting declaration must never replace a guard.
+  const reserved = new Set(['/', '/health', '/health/ready', '/api/records/sample-return', '/preview/cpa', '/preview/client']);
+  const routes = new Map<string, Handler>();
+  function add(path: string, handler: Handler) {
+    if (reserved.has(path) || routes.has(path)) throw new Error('Duplicate feature route');
+    routes.set(path, handler);
+  }
+  for (const register of features) {
+    register({ api: add, page: (path, guard) => add(path, pageHandler(webRoot, guard)) });
+  }
+
+  const server = createServer(async (request, response) => {
+    const handler = routes.get(request.url ?? '');
+    if (handler) return handler(request, response);
     return servePublicRequest(request, response, database, webRoot);
   });
   server.once('close', () => { void database?.close(); });
@@ -197,3 +196,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 }
 
 export { createApiServer, loopback };
+export type { Handler, RegisterRoutes };

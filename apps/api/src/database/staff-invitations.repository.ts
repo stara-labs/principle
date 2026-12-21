@@ -59,6 +59,17 @@ function dispatchFor(row: Row, action: SendAction): Dispatch | null {
   return { address: row.address, attempt: row.dispatch, correlation: row.correlation };
 }
 
+// Use the existing protected denial path without forwarding a claimed firm,
+// address or invitation. No operation can match a NULL organization.
+async function recordInvitationDenial(issuer: Pool, digest: Buffer, operation: Action['operation'] | 'check') {
+  if (operation === 'check') {
+    // A non-null target selects check rather than list. No UUID matches it.
+    await issuer.query("SELECT FROM firm_access.pending_staff($1, '', '')", [digest]);
+    return;
+  }
+  await issuer.query('SELECT FROM firm_access.staff_action($1,NULL,NULL,$2,NULL,NULL)', [digest, operation]);
+}
+
 function staffIssuer(issuer: Pool) {
   // Every operation goes through the same protected statement, including malformed
   // requests. Never expose a dispatch until the database confirms the commit.
@@ -142,5 +153,5 @@ function staffObserver(observer: Pool) {
   };
 }
 
-export { staffIssuer, staffObserver };
+export { recordInvitationDenial, staffIssuer, staffObserver };
 export type { Delivery, SendAction, Status };

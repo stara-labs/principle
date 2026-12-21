@@ -1,33 +1,52 @@
 import type { Pool } from 'pg';
-import type { Invitations } from './invitations.ts';
-import { initialActivation } from './initial-activation.ts';
+import { resolveFeatures, type FeatureSettings } from './features.ts';
+import { invitationRoutes, type Invitations } from './invitations.ts';
+import { activationRoutes, initialActivation, type ActivationEvent } from './initial-activation.ts';
 import { managedAccounts } from './managed-identity.ts';
-import { organization } from './organization.ts';
+import { organization, organizationRoutes, type OrganizationEvent } from './organization.ts';
 import { createApiServer } from './server.ts';
 
 type Candidate = {
+  features?: FeatureSettings;
+  origin: string;
   project: string;
   browserKey: string;
   accessToken: () => Promise<string>;
   verifier: Pool;
   home: Pool;
-  staff: Invitations;
+  staff?: Omit<Invitations, 'origin'>;
   webRoot: string;
-  signal: (event: Parameters<Parameters<typeof organization>[2]>[0] |
-    Parameters<Parameters<typeof initialActivation>[3]>[0]) => void;
+  signal: (event: ActivationEvent | OrganizationEvent) => void;
 };
 
-// Explicit composition for the protected candidate. Never install on the
-// default listener. The configured origin comes from the host, not a header.
+function requireSeparatePools(pools: Pool[]) {
+  if (pools.some(pool => typeof pool?.query !== 'function') || new Set(pools).size !== pools.length) {
+    throw new Error('Separate database pools required');
+  }
+}
+
+// Only a protected host can construct this application. Resolve one immutable
+// rollout before accepting a request, independently of ordinary API startup.
 function onboarding(candidate: Candidate) {
-  const { verifier, home, staff, signal, project, browserKey, accessToken } = candidate;
-  if (!browserKey || new Set([verifier, home, staff.issuer, staff.observer]).size !== 4) {
+  const features = resolveFeatures(candidate.features);
+  const { webRoot, origin, verifier, home, staff, signal, project, browserKey, accessToken } = candidate;
+  if (!features.organization) return createApiServer(undefined, webRoot);
+  if (![project, browserKey, webRoot].every(value => typeof value === 'string' && value.trim()) ||
+      typeof accessToken !== 'function' || typeof signal !== 'function') {
     throw new Error('Onboarding configuration unavailable');
   }
+  requireSeparatePools([verifier, home]);
   const account = managedAccounts(project, accessToken);
-  return createApiServer(undefined, candidate.webRoot, { ...staff },
-    initialActivation(staff.origin, verifier, account, signal, browserKey, project),
-    organization(staff.origin, home, signal));
+  const routes = [
+    activationRoutes(initialActivation(origin, verifier, account, signal, browserKey, project)),
+    organizationRoutes(organization(origin, home, signal, features)),
+  ];
+  if (features.staffInvitations) {
+    if (typeof staff?.send !== 'function') throw new Error('Invitation delivery unavailable');
+    requireSeparatePools([verifier, home, staff.issuer, staff.observer]);
+    routes.push(invitationRoutes({ ...staff, origin }, features.staffInvitations));
+  }
+  return createApiServer(undefined, webRoot, routes);
 }
 
 export { onboarding };

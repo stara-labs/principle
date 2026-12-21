@@ -1,11 +1,12 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Handler, RegisterRoutes } from './server.ts';
+import type { IncomingMessage } from 'node:http';
 import type { Pool } from 'pg';
 import { identifier } from './database/identifier.ts';
 import { activationAccess } from './database/activation.repository.ts';
 import { activateFirstAdmin, returnSession, verifyFirstAdmin, type AccountReader } from './identity.ts';
 
-type ActivationHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-type Signal = (event: 'activation.verified' | 'activation.unconfirmed' | 'activation.committed' | 'return.unconfirmed' | 'return.committed') => void;
+type ActivationEvent = 'activation.verified' | 'activation.unconfirmed' | 'activation.committed' | 'return.unconfirmed' | 'return.committed';
+type Signal = (event: ActivationEvent) => void;
 type Result = { label?: string; session?: { sessionToken: string } | null };
 
 function permittedRequest(request: IncomingMessage, site: URL) {
@@ -63,7 +64,7 @@ function recordOutcome(signal: Signal, returning: boolean, { label, session }: R
 
 // Only composed by an authenticated identity host. No route in the serving CLI.
 // The protected activation transaction owns the durable success receipt.
-function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal, browserKey?: string, project?: string): ActivationHandler {
+function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal, browserKey?: string, project?: string): Handler {
   const site = new URL(origin);
   if (site.origin !== origin || (site.protocol !== 'https:' && !(site.protocol === 'http:' && site.hostname === '127.0.0.1'))) {
     throw new Error('Invalid activation origin');
@@ -101,5 +102,16 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
   };
 }
 
-export { initialActivation };
-export type { ActivationHandler };
+function activationRoutes(activate: Handler): RegisterRoutes {
+  return routes => {
+    routes.api('/api/initial/sign-in', activate);
+    routes.api('/api/initial/provider', activate);
+    routes.api('/api/initial/activation', activate);
+    routes.api('/api/initial/verification', activate);
+    routes.page('/activate');
+    routes.page('/sign-in');
+  };
+}
+
+export { initialActivation, activationRoutes };
+export type { ActivationEvent };

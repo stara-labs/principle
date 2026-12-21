@@ -171,8 +171,13 @@ locked session guard. [Migration 006](../../deploy/database/migrations/006-organ
 uses the approved name tied to that membership’s original invitation.
 A failed protected entry receipt prevents disclosure. The new event uses
 the existing core retention, hold and restricted historical-email controls.
-The browser receives the role, label and scope IDs. No session handle enters
-JavaScript. The invitation panel reuses PRI-40 and rejects a different firm.
+The browser receives the role, label, scope IDs and `capabilities.inviteMembers`.
+No session handle enters JavaScript. The [protected host](../../apps/api/src/onboarding.ts)
+must explicitly enable organization entry. In the disposable rehearsal only South
+can invite. An excluded administrator can still use home and sign out. The panel
+reuses PRI-40 and the server independently enforces
+[availability and authorization](standards.md#feature-availability-and-authorization)
+on direct requests.
 The standalone staff page is disabled in this host. An unconfirmed resend
 keeps its request ID across panel toggles until resolved or dismissed.
 

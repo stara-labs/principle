@@ -22,6 +22,11 @@ for check in 'operator startup rejects role membership' 'operator startup reject
     'activation / Work email field height' 'activation / Password field height' \
     'activation / code field height' 'activation / compact submit height' \
     'activation / enrollment grants no session' 'organization / other firm hidden' \
+    'North / invitations unavailable to administrator' 'North / staff list denied' \
+    'North / own firm / invitation denied' 'North / claimed South firm / invitation denied' \
+    'North / claimed South firm / denial attributed to North' \
+    'North / no staff offer in either firm' 'North / no staff delivery' \
+    'South / invitation guidance visible' 'organization / one same-firm invitation' 'Harbor / invitation action absent after sign-in' \
     'organization / logout clears cookies' 'activation interruption / before commit / no session' \
     'activation interruption / before commit / offer unconsumed' \
     'activation interruption / after commit / one submission' \
