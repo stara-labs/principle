@@ -56,7 +56,7 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
   });
   await t.test('proxied readiness status', () => assert.equal(readiness.status, 200));
   await t.test('proxied readiness JSON', async () => assert.deepEqual(await readiness.json(), { status: 'ok' }));
-  t.diagnostic('GET /health/ready returned HTTP 200 and {"status":"ok"}');
+  t.diagnostic(`Readiness returned HTTP ${readiness.status}`);
 
   await assertSampleInChromium(origin, t);
   await assertShellsInChromium(t, origin);
@@ -191,9 +191,8 @@ async function assertSampleInChromium(origin, t) {
         await t.test('sample field ' + position, async () => assert.equal(await field.textContent(), expected));
       }
 
-      t.diagnostic(`Chromium ${browser.version()} loaded ${document.url()} with HTTP ${document.status()}`);
-      t.diagnostic(`GET ${response.url()} returned HTTP ${response.status()} and ${JSON.stringify(sample)}`);
-      t.diagnostic(`Visible text: Sample record, ${sample.key}, ${sample.label}`);
+      t.diagnostic(`Chromium ${browser.version()} received HTTP ${document.status()} for the document`);
+      t.diagnostic(`Sample request returned HTTP ${response.status()}`);
     };
     await Promise.race([
       browserCheck(),
