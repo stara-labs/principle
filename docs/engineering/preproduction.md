@@ -47,6 +47,9 @@ Record these results separately. A successful backup leaves recovery unverified.
   [Hold on missing history](../discovery/pri-31/README.md#evidence-and-deployment)
   even if isolation checks pass. Verify held items remain protected and
   expired data cannot resurface in ordinary use.
+  The [disposable hold rehearsal](firm-access-and-audit.md#stale-restore-hold-pri-68)
+  covers missing evidence. Leave controlled reopening unverified until
+  independent history and case authority are available.
 - [ ] **No access revival.** Invalidate previous sessions and any unverifiable
   pending offers. Keep access closed on uncertainty. In a controlled test
   after reconciliation, verify the old session and link remain denied, the

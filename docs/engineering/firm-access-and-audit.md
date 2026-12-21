@@ -270,6 +270,69 @@ from the browser.
   Do not automatically replay writes. Give missing and foreign resources the
   same response and prevent caching.
 
+### Firm containment evidence (PRI-53)
+
+Run the [PostgreSQL integration suite](testing.md#coverage-reports) after
+building the web app. The [two-firm check](../../tests/integration/api/firm-containment.ts)
+uses one running HTTP server with two synthetic tenants sharing the same
+Administrator and Firm Member addresses. Both firms stay in the rollout.
+The server rejects a suspension prepared before cutoff and preserves the
+other firm's directory access and role-specific capabilities.
+Only the [disposable fixture](../../tests/integration/fixtures/access/containment.ts)
+changes firm standing. The suite checks that panel and membership logins
+lack direct update rights. It verifies immediate revocation, denied return
+while inactive, the unaffected firm's original sessions, and fresh MFA entry
+on the same memberships after standing changes back. Prior cookies stay invalid.
+Authentication from before the cutoff is rejected. Entry and sign-in
+receipts cover successful access only.
+
+**Open control.** [PRI-30](../discovery/pri-30/README.md#audit-support-and-incident-response)
+requires fresh authentication after restoration. [Migration 009](../../deploy/database/migrations/009-members.sql)
+checks membership reactivation and prior session start and revocation times.
+It has no firm restoration timestamp. Keep restoration disabled until the
+server can enforce that boundary and independent review confirms that proof
+obtained while frozen is rejected when presented after restoration. The
+fixture has not verified that case.
+
+The [emergency procedure](../discovery/pri-30/README.md#audit-support-and-incident-response)
+still needs a trusted source for a case grant bound to one authorized operator,
+firm and action, with termination on use, cancellation or short expiry. Provisioning
+authority supplies none of this evidence. A freeze must persist independently
+of that grant. Restoration requires verified firm authorization for that action
+and approval by a different authorized operator. Keep emergency operations
+disabled pending that binding, protected case and notification records, and
+independent rehearsal. Fixture state changes cannot qualify those controls.
+
+### Stale restore hold (PRI-68)
+
+The same [integration suite](testing.md#coverage-reports) runs a
+[hold rehearsal](../../tests/integration/api/stale-restore.ts). The
+[fixture](../../tests/integration/fixtures/access/stale-restore.ts) takes a
+sealed PostgreSQL template copy before a synthetic Administrator suspension under
+[migration 010](../../deploy/database/migrations/010-membership-lifecycle.sql)
+cancels a pending invitation. It then changes Firm A's standing on the source.
+The source retains the protected suspension receipt, session count, canceled
+offer ID and synthetic notification outcome. These describe the membership
+action only. They cannot establish emergency authority.
+
+A separate restored database in the same disposable cluster lacks the later
+receipt. With no serving host, delivery or purge, the rehearsal closes new
+connections and checks the original live sessions for both firms and the
+operator, both pending staff offers and a separate pending initial invitation.
+The original restricted roles check each firm's entry and staff invitation
+before backup and after the hold, with the same explicit firm scope. The
+rehearsal verifies the same rows carry revocation or cancellation and drops
+both temporary copies. Both firms remain blocked on the restore. Fresh Firm B
+entry is checked only on the surviving source.
+
+Keep [PRI-68](https://linear.app/principle-tax/issue/PRI-68) open. Platform
+and Security should reconcile independent emergency, access, hold and expiry
+history and record the authorized recovery decision, verified notifications
+and follow-up owner in the [candidate checklist](preproduction.md#back-up-and-restore).
+Link the independent rehearsal to [PRI-47](https://linear.app/principle-tax/issue/PRI-47).
+Managed backup recovery, protected emergency case evidence and fresh Firm B
+entry on a reopened target remain unverified.
+
 ### Read capabilities (PRI-62)
 
 The trusted feature selects one fixed operation per handler. Never dispatch

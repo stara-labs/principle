@@ -211,7 +211,7 @@ test('PostgreSQL 17 migration, seed, and API lifecycle', { timeout: 180_000 }, a
       assert.match(expectedSystemId, /^\d+$/);
       const { rows: [identity] } = await pool.query('SELECT system_identifier::text AS id FROM pg_control_system()');
       assert.equal(identity.id, expectedSystemId, 'published port must reach the fixture cluster');
-      await checkAdminInvites(t, pool, connectionString);
+      await checkAdminInvites(t, pool, connectionString, expectedSystemId);
       await checkProvisioning(t, pool, connectionString);
       await checkFirmAccess(t, pool, connectionString);
       await checkRetention(t, pool);
