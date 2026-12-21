@@ -1,11 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
+import { identifier } from './database/identifier.ts';
 import { activationAccess } from './database/activation.repository.ts';
 import { activateFirstAdmin, returnSession, verifyFirstAdmin, type AccountReader } from './identity.ts';
 
 type ActivationHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 type Signal = (event: 'activation.verified' | 'activation.unconfirmed' | 'activation.committed' | 'return.unconfirmed' | 'return.committed') => void;
-const identifier = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+type Result = { label?: string; session?: { sessionToken: string } | null };
+
+function permittedRequest(request: IncomingMessage, site: URL) {
+  return request.method === 'POST' && request.headers.origin === site.origin && request.headers.host === site.host &&
+    request.headers['content-type'] === 'application/json' &&
+    !request.headers.cookie?.split(';').some(value => value.trim().startsWith('__Host-principle='));
+}
 
 async function proof(request: IncomingMessage, returning: boolean) {
   const chunks: Buffer[] = [];
@@ -15,14 +22,43 @@ async function proof(request: IncomingMessage, returning: boolean) {
     chunks.push(chunk);
   }
   const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+  if (typeof body?.token !== 'string' || !body.token) return null;
+  const token = String(body.token);
   if (returning) {
-    if (typeof body?.token !== 'string' || !body.token || Object.keys(body).length !== 1) return null;
-    return { token: String(body.token), firm: '', invitation: '' };
+    if (Object.keys(body).length !== 1) return null;
+    return { token, firm: '', invitation: '' };
   }
-  if (!body || Object.keys(body).length !== 3 || typeof body.token !== 'string' || !body.token ||
-      typeof body.firm !== 'string' || !identifier.test(body.firm) ||
-      typeof body.invitation !== 'string' || !identifier.test(body.invitation)) return null;
-  return { token: body.token, firm: body.firm, invitation: body.invitation };
+  if (Object.keys(body).length !== 3 || !identifier(body.firm) || !identifier(body.invitation)) return null;
+  return { token, firm: body.firm, invitation: body.invitation };
+}
+
+async function resolveProof(request: IncomingMessage, returning: boolean, verifier: Pool,
+  account: AccountReader, project?: string): Promise<Result> {
+  const input = await proof(request, returning);
+  if (!input) return {};
+  const { firm, invitation, token } = input;
+  if (returning) {
+    if (!project) return {};
+    return { session: await returnSession(verifier, project, token, account) };
+  }
+
+  const verified = await verifyFirstAdmin(verifier, firm, invitation, token, account);
+  if (!verified) return {};
+  const label = await activationAccess(verifier).label(verified.organizationId, verified.invitationId);
+  if (request.url === '/api/initial/verification') return { label };
+  if (request.url !== '/api/initial/activation' || !label) return {};
+  // Recheck account standing after label resolution, then take the database locks.
+  return { session: await activateFirstAdmin(verifier, firm, invitation, token, account) };
+}
+
+function recordOutcome(signal: Signal, returning: boolean, { label, session }: Result) {
+  try {
+    if (returning) signal(session ? 'return.committed' : 'return.unconfirmed');
+    else if (label) signal('activation.verified');
+    else signal(session ? 'activation.committed' : 'activation.unconfirmed');
+  } catch {
+    // Diagnostics must not change a committed result.
+  }
 }
 
 // Only composed by an authenticated identity host. No route in the serving CLI.
@@ -41,37 +77,17 @@ function initialActivation(origin: string, verifier: Pool, account: AccountReade
       return;
     }
     const returning = request.url === '/api/initial/sign-in';
-    let session = null;
-    let label: string | undefined;
+    let result: Result = {};
     try {
-      if (request.method === 'POST' && request.headers.origin === origin && request.headers.host === site.host
-          && request.headers['content-type'] === 'application/json'
-          && !request.headers.cookie?.split(';').some(value => value.trim().startsWith('__Host-principle='))) {
-        const input = await proof(request, returning);
-        if (input && returning && project) {
-          session = await returnSession(verifier, project, input.token, account);
-        } else if (input && !returning) {
-          const verified = await verifyFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
-          if (verified) {
-            const name = await activationAccess(verifier).label(verified.organizationId, verified.invitationId);
-            if (request.url === '/api/initial/verification') {
-              label = name;
-            } else if (request.url === '/api/initial/activation' && name) {
-              // Recheck account standing after label resolution, then take the database locks.
-              session = await activateFirstAdmin(verifier, input.firm, input.invitation, input.token, account);
-            }
-          }
-        }
+      if (permittedRequest(request, site)) {
+        result = await resolveProof(request, returning, verifier, account, project);
       }
     } catch {
       // Neither a transport failure nor an unreadable proof authorizes a retry.
     }
-    try {
-      signal(returning ? (session ? 'return.committed' : 'return.unconfirmed') : label ? 'activation.verified' : session ? 'activation.committed' : 'activation.unconfirmed');
-    } catch {
-      // Diagnostics must not change a committed result.
-    }
+    recordOutcome(signal, returning, result);
     if (response.destroyed || response.writableEnded) return;
+    const { label, session } = result;
     if (label) {
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: label }));
       return;

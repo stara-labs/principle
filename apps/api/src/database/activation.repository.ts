@@ -12,6 +12,10 @@ type VerifiedInvitation = {
   exp: number;
 };
 
+function nonempty(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
 // The verifier has function access only. No connection is held across provider calls.
 function activationAccess(verifier: Pool) {
   return {
@@ -22,8 +26,8 @@ function activationAccess(verifier: Pool) {
       if (rows.length !== 1) return null;
       const { organization_id, invitation_id, approval_id: approvalId, project, tenant, work_email: email } = rows[0];
       if (!identifier(organization_id) || organization_id !== firm || !identifier(invitation_id) ||
-          invitation_id !== invitation || !identifier(approvalId) || typeof project !== 'string' || !project ||
-          typeof tenant !== 'string' || !tenant || typeof email !== 'string' || !email) return null;
+          invitation_id !== invitation || !identifier(approvalId) ||
+          !nonempty(project) || !nonempty(tenant) || !nonempty(email)) return null;
       return { organizationId: firm, invitationId: invitation, approvalId, project, tenant, email };
     },
     async label(organizationId: string, invitationId: string) {

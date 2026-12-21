@@ -33,6 +33,32 @@ function commandId(value: unknown) {
   return identifier(normalized) ? normalized : null;
 }
 
+// The function returns one left-join row for an authorized empty list.
+function emptyListRow(row: Row) {
+  return row.reference === null && row.email === null && row.expires_at === null && row.delivery === null;
+}
+
+function pendingOffers(rows: Row[]) {
+  const firm = rows[0]?.firm;
+  if (!identifier(firm)) return null;
+  const offers: Offer[] = [];
+  if (rows.length === 1 && emptyListRow(rows[0])) return { firm, offers };
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const offer = status(row);
+    if (row.firm !== firm || !offer || seen.has(offer.reference) || !address(row.email)) return null;
+    seen.add(offer.reference);
+    offers.push({ ...offer, email: row.email });
+  }
+  return { firm, offers };
+}
+
+function dispatchFor(row: Row, action: SendAction): Dispatch | null {
+  if (!identifier(row.dispatch) || !identifier(row.correlation) || !address(row.address)) return null;
+  if (action.operation !== 'resend' && row.address !== action.email) return null;
+  return { address: row.address, attempt: row.dispatch, correlation: row.correlation };
+}
+
 function staffIssuer(issuer: Pool) {
   // Every operation goes through the same protected statement, including malformed
   // requests. Never expose a dispatch until the database confirms the commit.
@@ -57,20 +83,7 @@ function staffIssuer(issuer: Pool) {
     async list(digest: Buffer) {
       const { rows } = await issuer.query<Row>(
         'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1)', [digest]);
-      const firm = rows[0]?.firm;
-      if (!identifier(firm)) return null;
-      const offers: Offer[] = [];
-      // The function returns one left-join row for an authorized empty list.
-      if (rows.length === 1 && rows[0].reference === null && rows[0].email === null &&
-          rows[0].expires_at === null && rows[0].delivery === null) return { firm, offers };
-      const seen = new Set<string>();
-      for (const row of rows) {
-        const offer = status(row);
-        if (row.firm !== firm || !offer || seen.has(offer.reference) || !address(row.email)) return null;
-        seen.add(offer.reference);
-        offers.push({ ...offer, email: row.email });
-      }
-      return { firm, offers };
+      return pendingOffers(rows);
     },
 
     async check(digest: Buffer, firm: string, reference: string) {
@@ -96,14 +109,14 @@ function staffIssuer(issuer: Pool) {
       const receipt = await command(digest, firm, requestId, action);
       if (!receipt) return null;
       const { row, targetId, withheld } = receipt;
-      const { operation, email } = action;
+      const { operation } = action;
       const offer = status(row);
       if (!offer || (operation === 'resend' && offer.reference !== targetId) ||
           (operation === 'correct' && offer.reference === targetId)) return null;
       if (withheld) return { status: offer, dispatch: null };
-      if (offer.delivery !== 'unknown' || !identifier(row.dispatch) || !identifier(row.correlation) ||
-          !address(row.address) || (operation !== 'resend' && row.address !== email)) return null;
-      return { status: offer, dispatch: { address: row.address, attempt: row.dispatch, correlation: row.correlation } };
+      if (offer.delivery !== 'unknown') return null;
+      const dispatch = dispatchFor(row, action);
+      return dispatch ? { status: offer, dispatch } : null;
     },
   };
 }

@@ -27,12 +27,15 @@ export async function verifyCandidate(options) {
   return check(options, {});
 }
 
+function matchesTarget(origin, audience, target) {
+  if (typeof audience !== 'string' || !service.test(audience)) return false;
+  if (target === 'serving') return origin === audience;
+  if (target === 'candidate') return origin === audience.replace('https://', 'https://candidate---');
+  return false;
+}
+
 async function check({ origin, audience, request = fetch, target = 'candidate' }, progress) {
-  if (typeof audience !== 'string' || !service.test(audience) ||
-      !['candidate', 'serving'].includes(target) ||
-      origin !== (target === 'serving' ? audience : audience.replace('https://', 'https://candidate---'))) {
-    throw new Error('Invalid candidate origin or audience');
-  }
+  if (!matchesTarget(origin, audience, target)) throw new Error('Invalid candidate origin or audience');
   const tokenUrl = new URL(metadata);
   tokenUrl.searchParams.set('audience', audience);
   tokenUrl.searchParams.set('format', 'full');

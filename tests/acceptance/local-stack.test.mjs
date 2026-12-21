@@ -34,6 +34,35 @@ async function waitForHttp(url) {
 }
 
 test('the packaged image serves the web and synthetic API on one port', { skip: !appImage }, async (t) => {
+  const { appOrigin, compose } = await startUnseededApp(t);
+  await assertEmptyState(t, appOrigin);
+
+  // The seed must run against the same database, after proving the empty state.
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'seed');
+  await assertPackagedApi(t, appOrigin);
+  await assertWebAssets(t, appOrigin);
+  await assertMissingRoutes(t, appOrigin);
+  await assertSampleInChromium(appOrigin, t);
+  const license = await request(`${appOrigin}/Inter-OFL.txt`);
+  await t.test('the packaged font license is available', () => assert.equal(license.status, 200));
+  await t.test('license text', async () => assert.match(await license.text(), /SIL OPEN FONT LICENSE/i));
+  await assertShellsInChromium(t, appOrigin);
+});
+
+test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
+  const readiness = await fetch(`${origin}/health/ready`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(5_000),
+  });
+  await t.test('proxied readiness status', () => assert.equal(readiness.status, 200));
+  await t.test('proxied readiness JSON', async () => assert.deepEqual(await readiness.json(), { status: 'ok' }));
+  t.diagnostic(`Readiness returned HTTP ${readiness.status}`);
+
+  await assertSampleInChromium(origin, t);
+  await assertShellsInChromium(t, origin);
+});
+
+async function startUnseededApp(t) {
   const imageId = await docker('image', 'inspect', '--format', '{{.Id}}', '--', appImage);
   assert.match(imageId, /^sha256:[0-9a-f]{64}$/, 'locally built image ID');
 
@@ -64,7 +93,11 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   assert.match(address, /^127\.0\.0\.1:\d+$/, 'loopback HTTP binding');
   const appOrigin = `http://${address}`;
 
-  assert.equal((await waitForHttp(`${appOrigin}/health/ready`)).status, 200);
+  assert.equal((await waitForHttp(`${appOrigin}/health/ready`)).status, 200, 'packaged app ready before seeding');
+  return { appOrigin, compose };
+}
+
+async function assertEmptyState(t, appOrigin) {
   const browser = await chromium.launch({ timeout: 15_000 });
   try {
     const page = await browser.newPage();
@@ -84,8 +117,9 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   } finally {
     await browser.close();
   }
+}
 
-  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'seed');
+async function assertPackagedApi(t, appOrigin) {
   const sampleResponse = await request(`${appOrigin}/api/records/sample-return`);
   await t.test('packaged synthetic record status', () => assert.equal(sampleResponse.status, 200));
   await t.test('synthetic record content type', () => assert.match(sampleResponse.headers.get('content-type') ?? '', /^application\/json\b/i));
@@ -98,7 +132,9 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   const health = await request(`${appOrigin}/health`);
   await t.test('packaged API health status', () => assert.equal(health.status, 200));
   await t.test('packaged API health JSON', async () => assert.deepEqual(await health.json(), { status: 'ok' }));
+}
 
+async function assertWebAssets(t, appOrigin) {
   const document = await request(`${appOrigin}/`);
   await t.test('packaged web document status', () => assert.equal(document.status, 200));
   await t.test('web document content type', () => assert.match(document.headers.get('content-type') ?? '', /^text\/html\b/i));
@@ -112,7 +148,9 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   await t.test('built script status', () => assert.equal(asset.status, 200));
   await t.test('built script content type', () => assert.match(asset.headers.get('content-type') ?? '', /^(?:text|application)\/javascript\b/i));
   await t.test('built script has content', async () => assert.ok((await asset.arrayBuffer()).byteLength > 0));
+}
 
+async function assertMissingRoutes(t, appOrigin) {
   const missing = await request(`${appOrigin}/api/records/unknown`, { accept: 'text/html' });
   await t.test('unknown API route status', () => assert.equal(missing.status, 404));
   await t.test('unknown API route content type', () => assert.match(missing.headers.get('content-type') ?? '', /^application\/json\b/i));
@@ -120,25 +158,7 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
 
   // The standalone Nginx target returns 404 for an unmatched client path.
   await t.test('unmatched client navigation preserves the original web target status', async () => assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404));
-  await assertSampleInChromium(appOrigin, t);
-  const license = await request(`${appOrigin}/Inter-OFL.txt`);
-  await t.test('the packaged font license is available', () => assert.equal(license.status, 200));
-  await t.test('license text', async () => assert.match(await license.text(), /SIL OPEN FONT LICENSE/i));
-  await assertShellsInChromium(t, appOrigin);
-});
-
-test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
-  const readiness = await fetch(`${origin}/health/ready`, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(5_000),
-  });
-  await t.test('proxied readiness status', () => assert.equal(readiness.status, 200));
-  await t.test('proxied readiness JSON', async () => assert.deepEqual(await readiness.json(), { status: 'ok' }));
-  t.diagnostic('GET /health/ready returned HTTP 200 and {"status":"ok"}');
-
-  await assertSampleInChromium(origin, t);
-  await assertShellsInChromium(t, origin);
-});
+}
 
 async function assertSampleInChromium(origin, t) {
   const browser = await chromium.launch({ timeout: 15_000 });
@@ -154,7 +174,8 @@ async function assertSampleInChromium(origin, t) {
         )),
         page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }),
       ]);
-      await t.test('document status', () => assert.equal(document?.status(), 200));
+      assert.ok(document, 'sample navigation returned a document response');
+      await t.test('document status', () => assert.equal(document.status(), 200));
       await t.test('document URL', () => assert.equal(document.url(), `${origin}/`));
       await t.test('sample fixture status', () => assert.equal(response.status(), 200));
       await t.test('sample fixture JSON', async () => assert.deepEqual(await response.json(), sample));
@@ -167,12 +188,11 @@ async function assertSampleInChromium(origin, t) {
       for (const [position, expected] of [sample.key, sample.label].entries()) {
         const field = values.nth(position);
         await field.waitFor({ state: 'visible' });
-        await t.test('sample field'+ ' ' + position, async () => assert.equal(await field.textContent(), expected));
+        await t.test('sample field ' + position, async () => assert.equal(await field.textContent(), expected));
       }
 
-      t.diagnostic(`Chromium ${browser.version()} loaded ${document.url()} with HTTP ${document.status()}`);
-      t.diagnostic(`GET ${response.url()} returned HTTP ${response.status()} and ${JSON.stringify(sample)}`);
-      t.diagnostic(`Visible text: Sample record, ${sample.key}, ${sample.label}`);
+      t.diagnostic(`Chromium ${browser.version()} received HTTP ${document.status()} for the document`);
+      t.diagnostic(`Sample request returned HTTP ${response.status()}`);
     };
     await Promise.race([
       browserCheck(),
@@ -237,96 +257,17 @@ async function assertShellsInChromium(t, appOrigin) {
         await page.getByText(/^Synthetic preview/).waitFor();
         const darkSurface = await assertStyledShell(t, page, 'dark');
         const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
-        await t.test('current page', async () => assert.equal(await home.getAttribute('aria-current'), 'page'));
-        await t.test('home link', async () => assert.equal(await home.getAttribute('href'), path));
-        await t.test('landmark order', async () => assert.deepEqual(await page.locator('nav, main, aside').evaluateAll((elements) =>
-          elements.map((element) => element.tagName)), ['NAV', 'MAIN', 'ASIDE']));
-        const [nav, workspace, context] = await Promise.all(
-          ['nav', 'main', 'aside'].map((selector) => page.locator(selector).boundingBox()),
-        );
-        await t.test('column positions', () => assert.ok(nav && workspace && context && nav.x < workspace.x && workspace.x < context.x));
-        await page.keyboard.press('Tab');
-        await t.test('skip link', async () => assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace'));
-        await t.test('visible focus', async () => assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true));
-        await page.keyboard.press('Enter');
-        await t.test('skip destination', async () => assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'MAIN'));
         const appearance = page.getByRole('group', { name: 'Appearance and context' });
         const contextButton = appearance.getByRole('button', { name: /context/ });
-        const themeButton = appearance.getByRole('button', { name: /theme/ });
-        await themeButton.click();
-        await t.test('theme switch label', async () => assert.match(await themeButton.getAttribute('aria-label') ?? '', /Switch to dark theme/));
-        await page.reload();
-        await page.getByRole('button', { name: 'Switch to dark theme' }).waitFor();
-        const lightSurface = await assertStyledShell(t, page, 'light');
-        await t.test('theme switches the workspace surface', () => assert.notEqual(lightSurface, darkSurface));
-        const clusterBefore = await appearance.boundingBox();
-        await contextButton.click();
-        await t.test('collapsed state', async () => assert.equal(await contextButton.getAttribute('aria-expanded'), 'false'));
-        await t.test('hidden context', async () => assert.equal(await page.getByRole('complementary').count(), 0));
-        await t.test('collapse focus', async () => assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true));
-        await t.test('collapsed controls position', async () => assert.deepEqual(await appearance.boundingBox(), clusterBefore));
-        await contextButton.click();
-        await page.getByRole('complementary').waitFor();
-        await t.test('reopened controls position', async () => assert.deepEqual(await appearance.boundingBox(), clusterBefore));
         const navButton = page.getByRole('button', { name: 'Collapse navigation' });
-        await navButton.click();
-        await page.getByRole('button', { name: 'Expand navigation' }).click();
-        const resize = page.getByRole('separator', { name: 'Resize context' });
-        await resize.focus();
-        const sizeNow = async () => Number(await resize.getAttribute('aria-valuenow'));
-        const min = Number(await resize.getAttribute('aria-valuemin'));
-        const max = Number(await resize.getAttribute('aria-valuemax'));
-        await t.test('positive minimum width', () => assert.ok(min > 0));
-        await t.test('ordered limits', () => assert.ok(max > min));
-        await t.test('initial width exceeds minimum', async () => assert.ok(await sizeNow() > min));
-        await page.keyboard.press('Home');
-        await t.test('minimum', async () => assert.equal(await sizeNow(), min));
-        await page.keyboard.press('ArrowLeft');
-        await t.test('keyboard increment', async () => assert.equal(await sizeNow(), min + 8));
-        await page.keyboard.press('ArrowRight');
-        await t.test('keyboard decrement', async () => assert.equal(await sizeNow(), min));
-        await page.keyboard.press('End');
-        await t.test('maximum', async () => assert.equal(await sizeNow(), max));
-        const hit = await resize.boundingBox();
-        assert.ok(hit);
-        await page.mouse.move(hit.x + hit.width / 2, hit.y + 40);
-        await page.mouse.down();
-        await page.mouse.move(hit.x + hit.width / 2 + 24, hit.y + 40);
-        await page.mouse.up();
-        await t.test('dragged size', async () => assert.equal(await sizeNow(), max - 24));
-        await contextButton.click();
-        await contextButton.click();
-        await t.test('context width survives closing and reopening', async () => assert.equal(await sizeNow(), max - 24));
+
+        await assertDesktopNavigation(t, page, home, path);
+        await assertThemeAndContext(t, page, appearance, contextButton, darkSurface);
+        await assertContextResize(t, page, navButton, contextButton);
         if (path === '/preview/cpa') {
           await page.getByText('Sample return', { exact: true }).waitFor();
         }
-        await navButton.focus();
-        await t.test('navigation focus', async () => assert.equal(await navButton.evaluate((button) => button === document.activeElement), true));
-        await page.setViewportSize({ width: 640, height: 900 });
-        await page.waitForFunction(() => document.activeElement === document.querySelector('nav a[aria-current="page"]'));
-        await t.test('home focus', async () => assert.equal(await home.evaluate((link) => link === document.activeElement), true));
-        await t.test('navigation toggle hidden', async () => assert.equal(await navButton.count(), 0));
-        // Model enlarged root text separately from the narrow viewport.
-        await page.addStyleTag({ content: 'html { font-size: 200%; }' });
-        await t.test('narrow layout', async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true));
-        await page.getByRole('button', { name: 'Show context' }).waitFor();
-        await t.test('drawer initially hidden', async () => assert.equal(await page.getByRole('complementary').count(), 0));
-        await page.setViewportSize({ width: 320, height: 700 });
-        await contextButton.click();
-        await page.getByRole('complementary').waitFor();
-        await t.test('workspace hidden', async () => assert.equal(await page.getByRole('main').count(), 0));
-        await page.keyboard.press('Shift+Tab');
-        await page.keyboard.press('Shift+Tab');
-        await t.test('focus leaves navigation', async () => assert.equal(await page.evaluate(() => document.activeElement?.closest('nav') == null), true,
-          'reverse tabbing never focuses navigation behind the narrow context panel'));
-        await t.test('inert navigation', async () => assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), true));
-        await contextButton.focus();
-        await page.keyboard.press('Escape');
-        await t.test('drawer closed', async () => assert.equal(await page.getByRole('complementary').count(), 0));
-        await t.test('focus restored', async () => assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true));
-        await t.test('workspace restored', async () => assert.equal(await page.getByRole('main').count(), 1));
-        await t.test('navigation restored', async () => assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), false));
-        await t.test('restored width', async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true));
+        await assertNarrowLayout(t, page, navButton, home, contextButton);
       });
     }
   } finally {
@@ -338,4 +279,100 @@ async function assertPreviewTitle(t, page, heading, navigation) {
   const expected = `${heading} | Principle synthetic preview`;
   await page.waitForFunction((title) => document.title === title, expected);
   await t.test(`preview document title after ${navigation}`, async () => assert.equal(await page.title(), expected));
+}
+
+async function assertDesktopNavigation(t, page, home, path) {
+  await t.test('current page', async () => assert.equal(await home.getAttribute('aria-current'), 'page'));
+  await t.test('home link', async () => assert.equal(await home.getAttribute('href'), path));
+  await t.test('landmark order', async () => assert.deepEqual(await page.locator('nav, main, aside').evaluateAll((elements) =>
+    elements.map((element) => element.tagName)), ['NAV', 'MAIN', 'ASIDE']));
+  const [nav, workspace, context] = await Promise.all(
+    ['nav', 'main', 'aside'].map((selector) => page.locator(selector).boundingBox()),
+  );
+  await t.test('column positions', () => assert.ok(nav && workspace && context && nav.x < workspace.x && workspace.x < context.x));
+  await page.keyboard.press('Tab');
+  await t.test('skip link', async () => assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace'));
+  await t.test('visible focus', async () => assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true));
+  await page.keyboard.press('Enter');
+  await t.test('skip destination', async () => assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'MAIN'));
+}
+
+async function assertThemeAndContext(t, page, appearance, contextButton, darkSurface) {
+  const themeButton = appearance.getByRole('button', { name: /theme/ });
+  await themeButton.click();
+  await t.test('theme switch label', async () => assert.match(await themeButton.getAttribute('aria-label') ?? '', /Switch to dark theme/));
+  await page.reload();
+  await page.getByRole('button', { name: 'Switch to dark theme' }).waitFor();
+  const lightSurface = await assertStyledShell(t, page, 'light');
+  await t.test('theme switches the workspace surface', () => assert.notEqual(lightSurface, darkSurface));
+  const clusterBefore = await appearance.boundingBox();
+  await contextButton.click();
+  await t.test('collapsed state', async () => assert.equal(await contextButton.getAttribute('aria-expanded'), 'false'));
+  await t.test('hidden context', async () => assert.equal(await page.getByRole('complementary').count(), 0));
+  await t.test('collapse focus', async () => assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true));
+  await t.test('collapsed controls position', async () => assert.deepEqual(await appearance.boundingBox(), clusterBefore));
+  await contextButton.click();
+  await page.getByRole('complementary').waitFor();
+  await t.test('reopened controls position', async () => assert.deepEqual(await appearance.boundingBox(), clusterBefore));
+}
+
+async function assertContextResize(t, page, navButton, contextButton) {
+  await navButton.click();
+  await page.getByRole('button', { name: 'Expand navigation' }).click();
+  const resize = page.getByRole('separator', { name: 'Resize context' });
+  await resize.focus();
+  const sizeNow = async () => Number(await resize.getAttribute('aria-valuenow'));
+  const min = Number(await resize.getAttribute('aria-valuemin'));
+  const max = Number(await resize.getAttribute('aria-valuemax'));
+  await t.test('positive minimum width', () => assert.ok(min > 0));
+  await t.test('ordered limits', () => assert.ok(max > min));
+  await t.test('initial width exceeds minimum', async () => assert.ok(await sizeNow() > min));
+  await page.keyboard.press('Home');
+  await t.test('minimum', async () => assert.equal(await sizeNow(), min));
+  await page.keyboard.press('ArrowLeft');
+  await t.test('keyboard increment', async () => assert.equal(await sizeNow(), min + 8));
+  await page.keyboard.press('ArrowRight');
+  await t.test('keyboard decrement', async () => assert.equal(await sizeNow(), min));
+  await page.keyboard.press('End');
+  await t.test('maximum', async () => assert.equal(await sizeNow(), max));
+  const hit = await resize.boundingBox();
+  assert.ok(hit, 'resize handle has a visible drag target');
+  await page.mouse.move(hit.x + hit.width / 2, hit.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(hit.x + hit.width / 2 + 24, hit.y + 40);
+  await page.mouse.up();
+  await t.test('dragged size', async () => assert.equal(await sizeNow(), max - 24));
+  await contextButton.click();
+  await contextButton.click();
+  await t.test('context width survives closing and reopening', async () => assert.equal(await sizeNow(), max - 24));
+}
+
+async function assertNarrowLayout(t, page, navButton, home, contextButton) {
+  await navButton.focus();
+  await t.test('navigation focus', async () => assert.equal(await navButton.evaluate((button) => button === document.activeElement), true));
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.waitForFunction(() => document.activeElement === document.querySelector('nav a[aria-current="page"]'));
+  await t.test('home focus', async () => assert.equal(await home.evaluate((link) => link === document.activeElement), true));
+  await t.test('navigation toggle hidden', async () => assert.equal(await navButton.count(), 0));
+  // Model enlarged root text separately from the narrow viewport.
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await t.test('narrow layout', async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true));
+  await page.getByRole('button', { name: 'Show context' }).waitFor();
+  await t.test('drawer initially hidden', async () => assert.equal(await page.getByRole('complementary').count(), 0));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await contextButton.click();
+  await page.getByRole('complementary').waitFor();
+  await t.test('workspace hidden', async () => assert.equal(await page.getByRole('main').count(), 0));
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await t.test('focus leaves navigation', async () => assert.equal(await page.evaluate(() => document.activeElement?.closest('nav') == null), true,
+    'reverse tabbing never focuses navigation behind the narrow context panel'));
+  await t.test('inert navigation', async () => assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), true));
+  await contextButton.focus();
+  await page.keyboard.press('Escape');
+  await t.test('drawer closed', async () => assert.equal(await page.getByRole('complementary').count(), 0));
+  await t.test('focus restored', async () => assert.equal(await contextButton.evaluate((button) => button === document.activeElement), true));
+  await t.test('workspace restored', async () => assert.equal(await page.getByRole('main').count(), 1));
+  await t.test('navigation restored', async () => assert.equal(await page.locator('nav').evaluate((nav) => nav.inert), false));
+  await t.test('restored width', async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true));
 }

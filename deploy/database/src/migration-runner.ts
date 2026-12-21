@@ -162,7 +162,7 @@ async function checkHistory(client: PoolClient, expected?: number) {
 
 // Check effective privileges after installation and on every later migration.
 // The deployment login never creates identities or grants role membership.
-async function verifyInvitationAccess(client: PoolClient) {
+async function verifyInvitationSchema(client: PoolClient) {
   const { rows: [schema] } = await client.query(`
     WITH expected(ns, owner_name, names) AS (VALUES
       ('firm_access','principle_access_owner', ARRAY['identities','memberships','sessions','operators',
@@ -185,6 +185,9 @@ async function verifyInvitationAccess(client: PoolClient) {
           'CREATE UNIQUE INDEX one_unresolved_send ON firm_access.staff_actions USING btree (invitation_id) WHERE (delivery = ''unknown''::text)'
       )) AS valid`);
   requireState(schema.valid);
+}
+
+async function verifyInvitationRoles(client: PoolClient) {
   // PostgreSQL 17 gives a non-superuser creator ADMIN on each new login.
   // Match all three incoming edges to the catalog owner of this staging DB.
   // A staff principal must still have no memberships of its own.
@@ -231,17 +234,16 @@ async function verifyInvitationAccess(client: PoolClient) {
   requireState(roles.valid);
 }
 
-// Called only inside migrate() with the legacy transaction lock held.
-type Profile = boolean | 'onboarding';
+// Match the installed catalog to its ledger before applying any new SQL.
+// Reuse these selectors for the stricter ownership and grant checks after upgrade.
+const entryFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname,p.proname) IN (('firm_access','organization_entry'),('firm_access','end_session'),
+      ('protected_audit','record_entry'))`;
 
-async function applyMigrations(client: PoolClient, staff: Profile) {
-  const { runner } = await import('node-pg-migrate');
-  const migrations = await loadSql();
-  const state = await inspect(client);
-  if (state === 'empty') {
-    await client.query('CREATE TABLE public.schema_migrations (version integer PRIMARY KEY)');
-  }
-  const installed = state === 'tracked' ? await checkHistory(client) : 0;
+const returnFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE (n.nspname,p.proname) IN (('firm_access','sign_in'),('protected_audit','record_return'))`;
+
+async function verifyInstalledObjects(client: PoolClient, installed: number) {
   const schemas = await client.query(`SELECT FROM pg_namespace
     WHERE nspname IN ('firm_access','protected_audit')`);
   requireState(schemas.rowCount === (installed >= 3 ? 2 : 0));
@@ -252,16 +254,80 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label'`);
   requireState(label.rowCount === (installed >= 5 ? 1 : 0));
-  const entryFunctions = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-    WHERE (n.nspname,p.proname) IN (('firm_access','organization_entry'),('firm_access','end_session'),
-      ('protected_audit','record_entry'))`;
   requireState((await client.query(entryFunctions)).rowCount === (installed >= 6 ? 3 : 0));
-  const returns = `SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-    WHERE (n.nspname,p.proname) IN (('firm_access','sign_in'),('protected_audit','record_return'))`;
-  requireState((await client.query(returns)).rowCount === (installed >= 7 ? 2 : 0));
-  const versions = Math.max(staff === 'onboarding' ? manifest.length : staff ? 3 : 2, installed);
-  // Never record or validate 003 using a package missing the reviewed SQL.
-  requireState(versions <= migrations.length);
+  requireState((await client.query(returnFunctions)).rowCount === (installed >= 7 ? 2 : 0));
+}
+
+async function verifyOperatorPanel(client: PoolClient) {
+  // The legacy primitive stays owner-only. No deployed role can submit
+  // an approval outside the named, session-bound panel path.
+  const panel = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='firm_access' AND p.proname IN ('provision','operator_queue','panel_issue','operator_binding')
+        AND p.proowner=n.nspowner AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
+        AND (p.proname <> 'provision' OR NOT EXISTS (
+          SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee<>p.proowner))`);
+  requireState(panel.rowCount === 4);
+  const { rows: [check] } = await client.query(`
+      SELECT count(*) = 4 AND bool_and(c.relowner = n.nspowner AND c.relkind = 'r'
+        AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))
+          WHERE grantee <> c.relowner AND grantee <> 'principle_audit_owner'::regrole)) AS valid
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE (n.nspname, c.relname) IN (('firm_access','operator_sessions'), ('firm_access','initial_checks'), ('firm_access','initial_handoffs'),
+        ('protected_audit','initial_delivery'))`);
+  requireState(check.valid);
+}
+
+async function verifyMigratedObjects(client: PoolClient, version: number) {
+  if (version >= 3) {
+    await verifyInvitationSchema(client);
+    await verifyInvitationRoles(client);
+  }
+  if (version >= 7) {
+    const functions = await client.query(returnFunctions + ` AND p.proowner=n.nspowner
+      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(functions.rowCount === 2);
+  }
+  if (version >= 6) {
+    const entry = await client.query(entryFunctions + ` AND p.proowner=n.nspowner
+      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(entry.rowCount === 3);
+  }
+  if (version >= 5) {
+    const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label' AND p.proowner = n.nspowner
+        AND p.prosecdef AND NOT has_function_privilege(0::oid, p.oid, 'EXECUTE')`);
+    requireState(label.rowCount === 1);
+    const guard = await client.query(`SELECT FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+      JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
+      WHERE n.nspname='firm_access' AND c.relname='invitations' AND t.tgenabled='O'
+        AND t.tgname='guard_initial_delivery' AND p.proname=t.tgname AND p.pronamespace=n.oid
+        AND p.proowner=n.nspowner AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
+    requireState(guard.rowCount === 1);
+  }
+  if (version >= 4) await verifyOperatorPanel(client);
+}
+
+// Preserve the original boolean API for the baseline and staff profiles.
+type Profile = boolean | 'onboarding';
+
+function requestedVersion(profile: Profile) {
+  if (profile === 'onboarding') return manifest.length;
+  return profile ? 3 : 2;
+}
+
+// All catalog checks and writes share the transaction and advisory lock in migrate().
+async function applyMigrations(client: PoolClient, profile: Profile) {
+  const [{ runner }, migrations] = await Promise.all([import('node-pg-migrate'), loadSql()]);
+  const state = await inspect(client);
+  if (state === 'empty') {
+    await client.query('CREATE TABLE public.schema_migrations (version integer PRIMARY KEY)');
+  }
+  const installed = state === 'tracked' ? await checkHistory(client) : 0;
+  await verifyInstalledObjects(client, installed);
+
+  // An older request must still verify every installed migration from the package.
+  const target = Math.max(requestedVersion(profile), installed);
+  requireState(target <= migrations.length);
   if (state !== 'tracked') {
     await client.query(`
       CREATE TABLE public.migration_history (
@@ -279,58 +345,18 @@ async function applyMigrations(client: PoolClient, staff: Profile) {
   const options = {
     dbClient: client, dir: directory, direction: 'up' as const,
     migrationsSchema: 'public', migrationsTable: 'migration_history',
-    migrationLoaderStrategies: [{ extensions: ['.sql'], loader: async () => migrations.slice(0, versions) }],
+    migrationLoaderStrategies: [{ extensions: ['.sql'], loader: async () => migrations.slice(0, target) }],
     noLock: true, singleTransaction: false, checkOrder: true, log: () => {},
   };
   if (state === 'legacy') await runner({ ...options, fake: true, count: 1 });
   await runner(options);
   if (state === 'empty') await client.query('INSERT INTO public.schema_migrations VALUES (1)');
   requireState(await inspect(client) === 'tracked');
-  await checkHistory(client, versions);
-  if (versions >= 3) await verifyInvitationAccess(client);
-  if (versions >= 7) {
-    const functions = await client.query(returns + ` AND p.proowner=n.nspowner
-      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
-    requireState(functions.rowCount === 2);
-  }
-  if (versions >= 6) {
-    const entry = await client.query(entryFunctions + ` AND p.proowner=n.nspowner
-      AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
-    requireState(entry.rowCount === 3);
-  }
-  if (versions >= 5) {
-    const label = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'firm_access' AND p.proname = 'initial_label' AND p.proowner = n.nspowner
-        AND p.prosecdef AND NOT has_function_privilege(0::oid, p.oid, 'EXECUTE')`);
-    requireState(label.rowCount === 1);
-    const guard = await client.query(`SELECT FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
-      JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
-      WHERE n.nspname='firm_access' AND c.relname='invitations' AND t.tgenabled='O'
-        AND t.tgname='guard_initial_delivery' AND p.proname=t.tgname AND p.pronamespace=n.oid
-        AND p.proowner=n.nspowner AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')`);
-    requireState(guard.rowCount === 1);
-  }
-  if (versions >= 4) {
-    // The legacy primitive stays owner-only. No deployed role can submit
-    // an approval outside the named, session-bound panel path.
-    const panel = await client.query(`SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='firm_access' AND p.proname IN ('provision','operator_queue','panel_issue','operator_binding')
-        AND p.proowner=n.nspowner AND p.prosecdef AND NOT has_function_privilege(0::oid,p.oid,'EXECUTE')
-        AND (p.proname <> 'provision' OR NOT EXISTS (
-          SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee<>p.proowner))`);
-    requireState(panel.rowCount === 4);
-    const { rows: [check] } = await client.query(`
-      SELECT count(*) = 4 AND bool_and(c.relowner = n.nspowner AND c.relkind = 'r'
-        AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))
-          WHERE grantee <> c.relowner AND grantee <> 'principle_audit_owner'::regrole)) AS valid
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE (n.nspname, c.relname) IN (('firm_access','operator_sessions'), ('firm_access','initial_checks'), ('firm_access','initial_handoffs'),
-        ('protected_audit','initial_delivery'))`);
-    requireState(check.valid);
-  }
+  await checkHistory(client, target);
+  await verifyMigratedObjects(client, target);
 }
 
-async function migrate(pool: Pool, staff: Profile = false) {
+async function migrate(pool: Pool, profile: Profile = false) {
   const client = await pool.connect();
   let discard = true;
   let connectionError: Error | undefined;
@@ -344,7 +370,7 @@ async function migrate(pool: Pool, staff: Profile = false) {
       // Serialize migration runners, including before the version table exists.
       await client.query('SELECT pg_advisory_xact_lock(1409017, 1)');
       await client.query('SET LOCAL search_path = pg_catalog');
-      await applyMigrations(client, staff);
+      await applyMigrations(client, profile);
       await client.query('COMMIT');
       if (connectionError) throw connectionError;
       discard = false;

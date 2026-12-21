@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import type { Pool } from 'pg';
 import { identifier } from './database/identifier.ts';
 import { organizationAccess } from './database/organization.repository.ts';
@@ -6,6 +7,28 @@ import { credential } from './invitations.ts';
 import { continueSession, sessionDigest, sessionTime } from './request-guard.ts';
 
 type Signal = (event: 'entry.denied' | 'entry.unavailable' | 'session.ended') => void;
+
+function permittedRequest(request: IncomingMessage, site: URL) {
+  return request.method === 'POST' && request.headers.origin === site.origin &&
+    request.headers.host === site.host && request.headers['content-type'] === 'application/json';
+}
+
+// A missing cookie makes repeated logout harmless. A malformed cookie still needs denial.
+function alreadySignedOut(request: IncomingMessage) {
+  return request.url === '/api/organization/logout' &&
+    !request.headers.cookie?.split(';').some(pair => pair.split('=', 1)[0].trim() === '__Host-principle');
+}
+
+async function clockResponse(pool: Pool, token: string | undefined, member: string | undefined, url?: string) {
+  if (!member) return null;
+  let time;
+  if (url === '/api/organization/time') time = await sessionTime(pool, token, member);
+  else if (url === '/api/organization/continue') time = await continueSession(pool, token, member);
+  else return null;
+
+  // A null result may represent an outage. Do not infer confirmed expiry.
+  return time ? { status: 200, time } : { status: 503 };
+}
 
 // Only the disposable composition supplies this restricted database principal.
 function organization(origin: string, pool: Pool, signal: Signal): ActivationHandler {
@@ -27,11 +50,9 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
     const deny = () => { report('entry.denied'); reply(403); };
     const token = credential(request);
     const digest = sessionDigest(token);
-    if (request.method !== 'POST' || request.headers.origin !== origin ||
-        request.headers.host !== site.host || request.headers['content-type'] !== 'application/json') return deny();
+    if (!permittedRequest(request, site)) return deny();
     if (!digest) {
-      if (request.url === '/api/organization/logout' &&
-          !request.headers.cookie?.split(';').some(pair => pair.split('=', 1)[0].trim() === '__Host-principle')) return reply(204);
+      if (alreadySignedOut(request)) return reply(204);
       return deny();
     }
     try {
@@ -48,14 +69,9 @@ function organization(origin: string, pool: Pool, signal: Signal): ActivationHan
         response.setHeader('Set-Cookie', '__Host-principle=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict');
         return reply(204);
       }
-      if (!member) return deny();
-      if (request.url === '/api/organization/time' || request.url === '/api/organization/continue') {
-        const write = request.url === '/api/organization/continue';
-        const time = await (write ? continueSession : sessionTime)(pool, token, member);
-        // A null result may represent an outage. Do not infer confirmed expiry.
-        return time ? reply(200, time) : reply(503);
-      }
-      deny();
+      const clock = await clockResponse(pool, token, member, request.url);
+      if (!clock) return deny();
+      return reply(clock.status, clock.time);
     } catch {
       report('entry.unavailable');
       reply(503);

@@ -2,7 +2,7 @@ import type { ActivationHandler } from './initial-activation.ts';
 import { invitations, type Invitations } from './invitations.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDatabase, databaseDeadlineMs } from './db.ts';
@@ -25,35 +25,40 @@ function sendJson(response: ServerResponse, status: number, body: object) {
   response.end(JSON.stringify(body));
 }
 
+function webFilePath(webRoot: string, requestUrl: string) {
+  const rawPath = requestUrl.split('?', 1)[0];
+  let pathname;
+  try {
+    pathname = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+
+  // These two review URLs render fixtures, not authenticated product roles.
+  if (rawPath === '/' || rawPath === '/preview/cpa' || rawPath === '/preview/client') {
+    pathname = '/index.html';
+  }
+  if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
+    return null;
+  }
+
+  const segments = pathname.slice(1).split('/');
+  if (segments[0] === 'api' || segments[0] === 'health' ||
+      segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    return null;
+  }
+
+  return join(webRoot, ...segments);
+}
+
 async function serveWebFile(
   response: ServerResponse,
   webRoot: string,
   requestUrl: string,
   head: boolean,
 ) {
-  let pathname;
-  try {
-    pathname = decodeURIComponent(requestUrl.split('?', 1)[0]);
-  } catch {
-    return false;
-  }
-
-  // These two review URLs render fixtures, not authenticated product roles.
-  const rawPath = requestUrl.split('?', 1)[0];
-  if (rawPath === '/' || rawPath === '/preview/cpa' || rawPath === '/preview/client') {
-    pathname = '/index.html';
-  }
-  if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
-    return false;
-  }
-
-  const segments = pathname.slice(1).split('/');
-  if (segments[0] === 'api' || segments[0] === 'health' ||
-      segments.some((segment) => !segment || segment === '.' || segment === '..')) {
-    return false;
-  }
-
-  const file = join(webRoot, ...segments);
+  const file = webFilePath(webRoot, requestUrl);
+  if (!file) return false;
   const contentType = webContentTypes.get(extname(file)) ?? 'application/octet-stream';
   try {
     const bytes = await readFile(file);
@@ -68,6 +73,52 @@ async function serveWebFile(
   }
 }
 
+async function servePublicRequest(request: IncomingMessage, response: ServerResponse,
+  database?: ReturnType<typeof createDatabase>, webRoot?: string) {
+  const get = request.method === 'GET';
+  if (get) {
+    switch (request.url) {
+      case '/health':
+        return sendJson(response, 200, { status: 'ok' });
+      case '/health/ready':
+        return serveRecord(response, database, 'readiness');
+      case '/api/records/sample-return':
+        return serveRecord(response, database, 'sample');
+    }
+  }
+
+  const head = request.method === 'HEAD';
+  if (webRoot && request.url && (get || head) &&
+      await serveWebFile(response, webRoot, request.url, head)) {
+    return;
+  }
+  sendJson(response, 404, { error: 'not found' });
+}
+
+async function serveRecord(response: ServerResponse, database: ReturnType<typeof createDatabase> | undefined,
+  operation: 'readiness' | 'sample') {
+  if (!database) {
+    sendJson(response, 503, { error: 'service unavailable' });
+    return;
+  }
+
+  try {
+    if (operation === 'readiness') {
+      await database.checkReadiness();
+      sendJson(response, 200, { status: 'ok' });
+      return;
+    }
+    const record = await database.readSample();
+    if (record) {
+      sendJson(response, 200, record);
+    } else {
+      sendJson(response, 404, { error: 'not found' });
+    }
+  } catch {
+    sendJson(response, 503, { error: 'service unavailable' });
+  }
+}
+
 function createApiServer(
   database?: ReturnType<typeof createDatabase>,
   webRoot?: string,
@@ -75,58 +126,40 @@ function createApiServer(
   activation?: ActivationHandler,
   organization?: ActivationHandler,
 ) {
+  // The default listener supplies none of these handlers. Register only the
+  // paths owned by the protected composition, including its optional pages.
+  const routes = new Map<string, ActivationHandler>();
+  const pages = new Set<string>();
+  if (activation) {
+    routes.set('/api/initial/sign-in', activation);
+    routes.set('/api/initial/provider', activation);
+    routes.set('/api/initial/activation', activation);
+    routes.set('/api/initial/verification', activation);
+    pages.add('/activate');
+    pages.add('/sign-in');
+  }
+  if (staff) {
+    routes.set('/api/admin/invitations', (request, response) => invitations(request, response, staff));
+    if (organization) {
+      pages.add('/organization');
+    } else if (webRoot) {
+      routes.set('/admin/invitations', (request, response) =>
+        invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false)));
+    }
+  }
+
   const server = createServer(async (request, response) => {
-    const get = request.method === 'GET';
-    if (activation && (request.url === '/api/initial/sign-in' || request.url === '/api/initial/provider' || request.url === '/api/initial/activation' || request.url === '/api/initial/verification')) return activation(request, response);
-    if (organization && staff && request.url?.startsWith('/api/organization/')) return organization(request, response);
-    if (get && webRoot && ((activation && (request.url === '/activate' || request.url === '/sign-in')) ||
-        (organization && staff && request.url === '/organization'))) {
+    const url = request.url ?? '';
+    const handler = routes.get(url);
+    if (handler) return handler(request, response);
+    if (organization && staff && url.startsWith('/api/organization/')) return organization(request, response);
+    if (request.method === 'GET' && webRoot && pages.has(url)) {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
       if (await serveWebFile(response, webRoot, '/', false)) return;
     }
-    if (staff && request.url === '/api/admin/invitations') return invitations(request, response, staff);
-    if (staff && !organization && webRoot && request.url === '/admin/invitations') {
-      return invitations(request, response, staff, () => serveWebFile(response, webRoot, '/', false));
-    }
-    if (get && request.url === '/health') {
-      sendJson(response, 200, { status: 'ok' });
-      return;
-    }
-
-    const readiness = get && request.url === '/health/ready';
-    const sample = get && request.url === '/api/records/sample-return';
-    if (!readiness && !sample) {
-      const head = request.method === 'HEAD';
-      if (webRoot && request.url && (get || head) &&
-          await serveWebFile(response, webRoot, request.url, head)) {
-        return;
-      }
-      sendJson(response, 404, { error: 'not found' });
-      return;
-    }
-
-    if (!database) {
-      sendJson(response, 503, { error: 'service unavailable' });
-      return;
-    }
-
-    try {
-      if (readiness) {
-        await database.checkReadiness();
-        sendJson(response, 200, { status: 'ok' });
-        return;
-      }
-      const record = await database.readSample();
-      if (record) {
-        sendJson(response, 200, record);
-      } else {
-        sendJson(response, 404, { error: 'not found' });
-      }
-    } catch {
-      sendJson(response, 503, { error: 'service unavailable' });
-    }
+    return servePublicRequest(request, response, database, webRoot);
   });
   server.once('close', () => { void database?.close(); });
   return server;

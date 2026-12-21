@@ -13,7 +13,7 @@ const retryableNetworkCodes = new Set([
 
 type StartupStage = 'connector metadata' | 'PostgreSQL login';
 
-export class PrivateDatabaseStartupError extends Error {
+class PrivateDatabaseStartupError extends Error {
   constructor(stage: StartupStage, reason: 'deadline exceeded' | 'failed') {
     super(`${stage}: ${reason}`);
   }
@@ -52,7 +52,40 @@ async function verifyLogin(config: PoolConfig, signal: AbortSignal, retryMs: num
   }
 }
 
-export async function openDatabasePool(
+function privateCredentials(databaseUrl: string, instance: string, role: DatabaseRole) {
+  // In connector mode DATABASE_URL carries only the DB role and credentials.
+  // Reject any URL host or TLS parameters that could change the transport.
+  try {
+    const url = new URL(databaseUrl);
+    const username = decodeURIComponent(url.username);
+    const password = decodeURIComponent(url.password);
+    if (url.protocol !== 'postgresql:' || url.host !== 'localhost' ||
+        url.pathname !== '/principle_staging' || url.search || url.hash ||
+        username !== `principle_staging_${role}` || !password ||
+        !/^[a-z][a-z0-9-]*:[a-z0-9-]+:[a-z][a-z0-9-]*$/.test(instance)) {
+      throw new Error();
+    }
+    return { username, password };
+  } catch {
+    throw new Error('Invalid private staging database configuration');
+  }
+}
+
+function connectedPool(config: PoolConfig, connector: ConnectorClient) {
+  const pool = new pg.Pool(config);
+  return {
+    pool,
+    async close() {
+      try {
+        await pool.end();
+      } finally {
+        connector.close();
+      }
+    },
+  };
+}
+
+async function openDatabasePool(
   databaseUrl: string,
   instanceConnectionName: string | undefined,
   role: DatabaseRole,
@@ -65,24 +98,7 @@ export async function openDatabasePool(
     return { pool, close: () => pool.end() };
   }
 
-  // In connector mode DATABASE_URL carries only the DB role and credentials.
-  // Reject any URL host or TLS parameters that could change the transport.
-  let username: string;
-  let password: string;
-  try {
-    const url = new URL(databaseUrl);
-    username = decodeURIComponent(url.username);
-    password = decodeURIComponent(url.password);
-    if (url.protocol !== 'postgresql:' || url.host !== 'localhost' ||
-        url.pathname !== '/principle_staging' || url.search || url.hash ||
-        username !== `principle_staging_${role}` || !password ||
-        !/^[a-z][a-z0-9-]*:[a-z0-9-]+:[a-z][a-z0-9-]*$/.test(instanceConnectionName)) {
-      throw new Error();
-    }
-  } catch {
-    throw new Error('Invalid private staging database configuration');
-  }
-
+  const { username, password } = privateCredentials(databaseUrl, instanceConnectionName, role);
   const connector = createConnector();
   const abort = new AbortController();
   let stage: StartupStage = 'connector metadata';
@@ -95,47 +111,37 @@ export async function openDatabasePool(
       abort.abort(error);
     }, startup.budgetMs);
   });
-  try {
-    const config = await Promise.race([
-      deadline,
-      (async () => {
-        const secured = await connector.getOptions({
-          instanceConnectionName,
-          ipType: IpAddressTypes.PRIVATE,
-        });
-        // getOptions cannot be aborted. Close any late successful SDK result;
-        // don't call close on a pending/rejected SDK cache entry.
-        if (abort.signal.aborted) {
-          connector.close();
-          abort.signal.throwIfAborted();
-        }
-        metadataLoaded = true;
-        if (typeof secured.stream !== 'function') throw new Error();
-        const config: PoolConfig = {
-          ...secured,
-          user: username,
-          password,
-          database: 'principle_staging',
-          // The connector already supplies the authenticated TLS socket.
-          ssl: false,
-          ...settings,
-        };
-        stage = 'PostgreSQL login';
-        await verifyLogin(config, abort.signal, startup.retryMs);
-        return config;
-      })(),
-    ]);
-    const pool = new pg.Pool(config);
-    return {
-      pool,
-      async close() {
-        try {
-          await pool.end();
-        } finally {
-          connector.close();
-        }
-      },
+
+  async function login(instanceConnectionName: string) {
+    const secured = await connector.getOptions({
+      instanceConnectionName,
+      ipType: IpAddressTypes.PRIVATE,
+    });
+    // getOptions cannot be aborted. Close any late successful SDK result;
+    // don't call close on a pending/rejected SDK cache entry.
+    if (abort.signal.aborted) {
+      connector.close();
+      abort.signal.throwIfAborted();
+    }
+    metadataLoaded = true;
+    if (typeof secured.stream !== 'function') throw new Error();
+    const config: PoolConfig = {
+      ...secured,
+      user: username,
+      password,
+      database: 'principle_staging',
+      // The connector already supplies the authenticated TLS socket.
+      ssl: false,
+      ...settings,
     };
+    stage = 'PostgreSQL login';
+    await verifyLogin(config, abort.signal, startup.retryMs);
+    return config;
+  }
+
+  try {
+    const config = await Promise.race([deadline, login(instanceConnectionName)]);
+    return connectedPool(config, connector);
   } catch (error) {
     if (metadataLoaded) connector.close();
     throw error instanceof PrivateDatabaseStartupError
@@ -144,3 +150,5 @@ export async function openDatabasePool(
     clearTimeout(timer);
   }
 }
+
+export { openDatabasePool, PrivateDatabaseStartupError };

@@ -12,6 +12,7 @@ function checkout(t) {
   const options = { cwd, env, encoding: 'utf8' };
   const git = (...args) => execFileSync('git', args, options);
   const write = (name, content) => writeFileSync(join(cwd, name), content);
+  const remove = name => rmSync(join(cwd, name));
   const link = (target, name) => symlinkSync(target, join(cwd, name));
   const commit = () => {
     git('add', '--all');
@@ -26,7 +27,7 @@ function checkout(t) {
   }
 
   git('init', '--quiet');
-  return { git, write, link, commit, run };
+  return { git, write, remove, link, commit, run };
 }
 
 export { checkout };

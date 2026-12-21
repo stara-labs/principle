@@ -18,25 +18,33 @@ const keys = (value, fields) => value && typeof value === 'object' && !Array.isA
 const reference = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 const artifacts = ['customer', 'operator', 'tools'];
 
+function validCandidate(candidate) {
+  if (!keys(candidate, ['revision', 'target', 'builder', ...artifacts])) return false;
+  if (candidate.target !== 'protected-staging' || !reference(candidate.builder)) return false;
+  if (typeof candidate.revision !== 'string' || !/^[0-9a-f]{40}$/.test(candidate.revision)) return false;
+
+  const digests = artifacts.map(name => candidate[name]);
+  return digests.every(value => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value))
+    && new Set(digests).size === artifacts.length;
+}
+
+function passed(observation) {
+  return keys(observation, ['result', 'record']) && observation.result === 'pass' && reference(observation.record);
+}
+
 function complete(candidate, packet) {
-  if (!keys(candidate, ['revision', 'target', 'builder', ...artifacts]) ||
-      candidate.target !== 'protected-staging' || !reference(candidate.builder) ||
-      typeof candidate.revision !== 'string' || !/^[0-9a-f]{40}$/.test(candidate.revision) ||
-      !artifacts.every(key => typeof candidate[key] === 'string' && /^sha256:[0-9a-f]{64}$/.test(candidate[key])) ||
-      new Set(artifacts.map(key => candidate[key])).size !== artifacts.length ||
-      !keys(packet, ['candidate', 'reviews']) || !isDeepStrictEqual(candidate, packet.candidate) ||
-      !keys(packet.reviews, Object.keys(required))) return false;
-  const people = new Set([candidate.builder]);
+  if (!validCandidate(candidate) || !keys(packet, ['candidate', 'reviews'])) return false;
+  if (!isDeepStrictEqual(candidate, packet.candidate) || !keys(packet.reviews, Object.keys(required))) return false;
+
+  // The builder cannot review the build, and each role needs a different person.
+  const participants = new Set([candidate.builder]);
   for (const [role, checks] of Object.entries(required)) {
     const review = packet.reviews[role];
-    if (!keys(review, ['reviewer', 'observations']) || !reference(review.reviewer) ||
-        people.has(review.reviewer) || !keys(review.observations, checks)) return false;
-    people.add(review.reviewer);
-    for (const check of checks) {
-      const observation = review.observations[check];
-      if (!keys(observation, ['result', 'record']) || observation.result !== 'pass' ||
-          !reference(observation.record)) return false;
-    }
+    if (!keys(review, ['reviewer', 'observations'])) return false;
+    if (!reference(review.reviewer) || participants.has(review.reviewer)) return false;
+    participants.add(review.reviewer);
+    if (!keys(review.observations, checks)) return false;
+    if (!checks.every(check => passed(review.observations[check]))) return false;
   }
   return true;
 }

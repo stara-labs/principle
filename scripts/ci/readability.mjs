@@ -36,12 +36,22 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function changedFiles(base) {
+function changedPaths(base) {
   const revision = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}').trim();
   const start = git('merge-base', revision, 'HEAD').trim();
-  const tracked = git('diff', '--name-only', '-z', '--diff-filter=ACMRT', start, '--');
-  const untracked = git('ls-files', '--others', '--exclude-standard', '-z');
-  return [...new Set((tracked + untracked).split('\0'))]
+  return git('diff', '--name-only', '-z', '--diff-filter=ACMRT', start, '--').split('\0');
+}
+
+function trackedPaths() {
+  // The index still lists files deleted locally until their removal is staged.
+  const deleted = new Set(git('ls-files', '--deleted', '-z').split('\0'));
+  return git('ls-files', '--cached', '-z').split('\0').filter(path => !deleted.has(path));
+}
+
+function sourceFiles(target) {
+  const tracked = target === '--all' ? trackedPaths() : changedPaths(target);
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0');
+  return [...new Set([...tracked, ...untracked])]
     .filter(name => javascript.test(name) || otherSource.has(extname(name)) || name.endsWith('Dockerfile'))
     .sort();
 }
@@ -82,9 +92,9 @@ function report(name, { ruleId, line, measured }) {
   }
 }
 
-async function review(base) {
+async function review(target) {
   const engine = reviewer();
-  const files = changedFiles(base);
+  const files = sourceFiles(target);
   let count = 0;
   for (const name of files) {
     const findings = await inspect(engine, name);
@@ -95,7 +105,7 @@ async function review(base) {
 }
 
 try {
-  if (process.argv.length > 3) throw new Error('Expected at most one base');
+  if (process.argv.length > 3) throw new Error('Expected a base or --all');
   await review(process.argv[2] ?? 'origin/main');
 } catch {
   console.error('Readability review incomplete. Check the Git base and changed source files.');

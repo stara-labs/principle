@@ -1,5 +1,6 @@
-import React, { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import React, { type CSSProperties, type ReactNode, useId, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
+import { usePreviewLayout } from './usePreviewLayout';
 import styles from './ShellPreview.module.css';
 
 const views = {
@@ -19,7 +20,6 @@ const views = {
   },
 } as const;
 
-
 type FrameProps = {
   homeHref: string;
   workspace: { title: string; body: ReactNode };
@@ -36,112 +36,89 @@ function savedTheme(): Theme {
   return 'dark';
 }
 
-function useMedia(query: string) {
-  const [match, setMatch] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const media = window.matchMedia?.(query);
-    if (!media) return;
-    const update = () => setMatch(media.matches);
-    media.addEventListener('change', update);
-    update();
-    return () => media.removeEventListener('change', update);
-  }, [query]);
-  return match;
+type Layout = ReturnType<typeof usePreviewLayout>;
+
+function Navigation({ layout, homeHref }: { layout: Layout; homeHref: string }) {
+  const navId = useId();
+  const { navRef, workspaceHidden, singleRegion, navToggle, collapsed, mustRail, toggleRail, homeLink } = layout;
+  return <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation} inert={workspaceHidden}>
+    <header className={styles.bar}>
+      <span className={styles.brand}>Principle</span>
+      {!singleRegion && (
+        <button type="button" ref={navToggle} className={styles.navToggle}
+          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-controls={navId} aria-expanded={!collapsed}
+          title={mustRail ? 'More space is needed to expand navigation' : undefined}
+          aria-disabled={mustRail || undefined}
+          onClick={toggleRail}>
+          <PanelIcon />
+        </button>
+      )}
+    </header>
+    <div id={navId} className={styles.destinations}>
+      <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4zM9 20v-6h6v6" /></svg>
+        <span>Home</span>
+      </a>
+    </div>
+  </nav>;
+}
+
+function ContextHandle({ layout, contextId }: { layout: Layout; contextId: string }) {
+  const drag = useRef<{ startX: number; width: number } | undefined>(undefined);
+  const { minWidth, allowedWidth, actualWidth, resize } = layout;
+  return <div className={styles.resize} role="separator" tabIndex={0}
+    aria-label="Resize context" aria-orientation="vertical" aria-controls={contextId}
+    aria-valuemin={minWidth} aria-valuemax={allowedWidth} aria-valuenow={actualWidth}
+    aria-valuetext={`${Math.round(actualWidth)} pixels`}
+    onKeyDown={(event) => {
+      const next = new Map([['ArrowLeft', actualWidth + 8], ['ArrowRight', actualWidth - 8],
+        ['Home', minWidth], ['End', allowedWidth]]).get(event.key);
+      if (next !== undefined) { event.preventDefault(); resize(next); }
+    }}
+    onPointerDown={(event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = { startX: event.clientX, width: actualWidth };
+    }}
+    onPointerMove={(event) => {
+      if (drag.current) resize(drag.current.width + drag.current.startX - event.clientX);
+    }}
+    onLostPointerCapture={() => { drag.current = undefined; }} />;
+}
+
+type ControlsProps = {
+  layout: Layout;
+  theme: Theme;
+  toggleTheme(): void;
+  contextId: string;
+  hasContext: boolean;
+};
+
+function Controls({ layout, theme, toggleTheme, contextId, hasContext }: ControlsProps) {
+  const { detailsToggle, contextOpen, toggleDetails } = layout;
+  return <div className={styles.controls} role="group" aria-label="Appearance and context">
+    <button type="button" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      onClick={toggleTheme}>
+      {theme === 'dark' ? <LightIcon /> : <DarkIcon />}
+    </button>
+    {hasContext && <button type="button" ref={detailsToggle}
+      aria-label={contextOpen ? 'Hide context' : 'Show context'}
+      aria-controls={contextId} aria-expanded={contextOpen}
+      onClick={toggleDetails}>
+      <PanelIcon right />
+    </button>}
+  </div>;
 }
 
 function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
   const workspaceId = useId();
-  const navId = useId();
   const contextId = useId();
   const headingId = useId();
-  const shellRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLElement>(null);
-  const navToggle = useRef<HTMLButtonElement>(null);
-  const homeLink = useRef<HTMLAnchorElement>(null);
-  const detailsToggle = useRef<HTMLButtonElement>(null);
-  const focusedRegion = useRef<'context' | 'workspace' | 'navigation' | 'navigation-toggle' | undefined>(undefined);
   const [theme, setTheme] = useState(savedTheme);
-  const railDefault = useMedia('(max-width: 1100px)');
-  const overlay = useMedia('(max-width: 900px)');
-  const singleRegion = useMedia('(max-width: 700px)');
-  const [railChoice, setRailChoice] = useState<{ boundary: boolean; collapsed: boolean }>();
-  const [detailsChoice, setDetailsChoice] = useState<{ boundary: boolean; open: boolean }>();
-  const widthKey = 'principle.preview.context-width:' + homeHref;
-  const [contextWidth, setContextWidth] = useState<number | undefined>(() => {
-    try {
-      const raw = window.sessionStorage.getItem(widthKey);
-      if (raw !== null && Number.isFinite(Number(raw))) return Number(raw);
-    } catch { /* Optional session preference. */ }
-  });
-  const [frameWidth, setFrameWidth] = useState(() => window.innerWidth);
-  const [frameTokens, setFrameTokens] = useState<number[]>([]);
-  const [measuredNavWidth, setMeasuredNavWidth] = useState(0);
-  const drag = useRef<{ startX: number; width: number } | undefined>(undefined);
-  const contextOpen = Boolean(context) &&
-    (detailsChoice?.boundary === overlay ? detailsChoice.open : !overlay);
-  const requestedRail = railChoice?.boundary === railDefault ? railChoice.collapsed : railDefault;
-  const workspaceHidden = singleRegion && contextOpen;
-
-  useEffect(() => {
-    if (workspaceHidden && (focusedRegion.current === 'workspace' ||
-        focusedRegion.current === 'navigation' || focusedRegion.current === 'navigation-toggle')) {
-      detailsToggle.current?.focus();
-    } else if (singleRegion && focusedRegion.current === 'navigation-toggle' &&
-        document.activeElement === document.body) {
-      homeLink.current?.focus();
-    } else if ((!contextOpen || overlay) && focusedRegion.current === 'context' &&
-        (document.activeElement === document.body || !contextOpen)) {
-      detailsToggle.current?.focus();
-    }
-  }, [contextOpen, overlay, singleRegion, workspaceHidden]);
-
-  useEffect(() => {
-    if (!shellRef.current) return;
-    const shell = shellRef.current;
-    const update = () => {
-      const style = getComputedStyle(shell);
-      setFrameTokens(['context', 'nav-expanded', 'nav-collapsed', 'center-min', 'context-min', 'context-max']
-        .map((name) => parseFloat(style.getPropertyValue('--principle-frame-' + name))));
-      setFrameWidth(shell.clientWidth);
-      // A compact rail cannot tell us the space its expanded labels need.
-      if (shell.dataset.navigation === 'expanded' && !shell.dataset.singleRegion) {
-        setMeasuredNavWidth(navRef.current?.offsetWidth ?? 0);
-      }
-    };
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(update);
-    observer.observe(shell);
-    if (navRef.current) observer.observe(navRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const hasFrameTokens = frameTokens.length === 6 &&
-    frameTokens.every((value) => Number.isFinite(value) && value > 0);
-  // Before the first style measurement, size by viewport proportions.
-  const [initialWidth, navWidth, railWidth, centerWidth, minWidth, maxWidth] = hasFrameTokens
-    ? frameTokens
-    : [Math.round(frameWidth * .25), measuredNavWidth, measuredNavWidth,
-      Math.ceil(frameWidth * .5), Math.ceil(frameWidth * .15), Math.floor(frameWidth * .4)];
-  const preferredWidth = Math.max(minWidth, Math.min(maxWidth, contextWidth ?? initialWidth));
-  const mustRail = hasFrameTokens && contextOpen && !overlay
-    && frameWidth - preferredWidth - navWidth < centerWidth;
-  const collapsed = requestedRail || mustRail;
-  const allowedWidth = Math.min(maxWidth, frameWidth - railWidth - centerWidth);
-  const actualWidth = Math.min(preferredWidth, allowedWidth);
-  const canResize = contextOpen && !overlay && allowedWidth >= minWidth;
-
-  function resize(width: number) {
-    if (!canResize) return;
-    const boundedWidth = Math.min(allowedWidth, Math.max(minWidth, width));
-    setContextWidth(boundedWidth);
-    try { window.sessionStorage.setItem(widthKey, String(boundedWidth)); } catch { /* Optional session preference. */ }
-  }
-
-  function closeDetails() {
-    setDetailsChoice({ boundary: overlay, open: false });
-    detailsToggle.current?.focus();
-  }
+  const layout = usePreviewLayout(homeHref, !!context);
+  const { shellRef, collapsed, contextOpen, overlay, singleRegion, workspaceHidden,
+    canResize, actualWidth, closeDetails, rememberFocus } = layout;
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -156,12 +133,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       data-overlay={overlay || undefined}
       data-single-region={singleRegion || undefined}
       style={canResize ? { '--context-width': `${actualWidth}px` } as CSSProperties : undefined}
-      onFocusCapture={(event) => {
-        focusedRegion.current = navToggle.current?.isSameNode(event.target) ? 'navigation-toggle'
-          : event.target.closest('aside') ? 'context'
-          : event.target.closest('main') ? 'workspace'
-          : event.target.closest('nav') ? 'navigation' : undefined;
-      }}
+      onFocusCapture={rememberFocus}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && contextOpen && overlay) {
           event.stopPropagation();
@@ -169,27 +141,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
         }
       }}>
       {!workspaceHidden && <a className={styles.skip} href={`#${workspaceId}`}>Skip to workspace</a>}
-      <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation} inert={workspaceHidden}>
-        <header className={styles.bar}>
-          <span className={styles.brand}>Principle</span>
-          {!singleRegion && (
-            <button type="button" ref={navToggle} className={styles.navToggle}
-              aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-              aria-controls={navId} aria-expanded={!collapsed}
-              title={mustRail ? 'More space is needed to expand navigation' : undefined}
-              aria-disabled={mustRail || undefined}
-              onClick={() => !mustRail && setRailChoice({ boundary: railDefault, collapsed: !collapsed })}>
-              <PanelIcon />
-            </button>
-          )}
-        </header>
-        <div id={navId} className={styles.destinations}>
-          <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4zM9 20v-6h6v6" /></svg>
-            <span>Home</span>
-          </a>
-        </div>
-      </nav>
+      <Navigation layout={layout} homeHref={homeHref} />
       <main id={workspaceId} tabIndex={-1} className={styles.workspace} inert={workspaceHidden}>
         <header className={styles.bar}>
           <span className={styles.bandTitle}>Home</span>
@@ -200,37 +152,9 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
           <div className={styles.workspaceSection}>{workspace.body}</div>
         </div>
       </main>
-      <div className={styles.controls} role="group" aria-label="Appearance and context">
-        <button type="button" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          onClick={toggleTheme}>
-          {theme === 'dark' ? <LightIcon /> : <DarkIcon />}
-        </button>
-        {context && <button type="button" ref={detailsToggle}
-          aria-label={contextOpen ? 'Hide context' : 'Show context'}
-          aria-controls={contextId} aria-expanded={contextOpen}
-          onClick={() => contextOpen ? closeDetails() : setDetailsChoice({ boundary: overlay, open: true })}>
-          <PanelIcon right />
-        </button>}
-      </div>
+      <Controls layout={layout} theme={theme} toggleTheme={toggleTheme} contextId={contextId} hasContext={!!context} />
       {context && <aside id={contextId} aria-labelledby={headingId} className={styles.context} hidden={!contextOpen}>
-        {canResize && <div className={styles.resize} role="separator" tabIndex={0}
-          aria-label="Resize context" aria-orientation="vertical" aria-controls={contextId}
-          aria-valuemin={minWidth} aria-valuemax={allowedWidth} aria-valuenow={actualWidth}
-          aria-valuetext={`${Math.round(actualWidth)} pixels`}
-          onKeyDown={(event) => {
-            const next = new Map([['ArrowLeft', actualWidth + 8], ['ArrowRight', actualWidth - 8],
-              ['Home', minWidth], ['End', allowedWidth]]).get(event.key);
-            if (next !== undefined) { event.preventDefault(); resize(next); }
-          }}
-          onPointerDown={(event) => {
-            if (event.button !== 0 || !event.isPrimary) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { startX: event.clientX, width: actualWidth };
-          }}
-          onPointerMove={(event) => {
-            if (drag.current) resize(drag.current.width + drag.current.startX - event.clientX);
-          }}
-          onLostPointerCapture={() => { drag.current = undefined; }} />}
+        {canResize && <ContextHandle layout={layout} contextId={contextId} />}
         <header className={styles.bar}>
           <h2 className={styles.bandTitle} id={headingId}>{context.title}</h2>
         </header>
@@ -259,7 +183,7 @@ function DarkIcon() {
   </svg>;
 }
 
-export default function ShellPreview({ audience, children }: {
+function ShellPreview({ audience, children }: {
   audience: keyof typeof views;
   children?: ReactNode;
 }) {
@@ -285,3 +209,5 @@ export default function ShellPreview({ audience, children }: {
     />
   );
 }
+
+export { ShellPreview as default };

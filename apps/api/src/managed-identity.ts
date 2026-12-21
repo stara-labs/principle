@@ -1,4 +1,13 @@
-import type { AccountReader } from './identity.ts';
+import type { AccountKey, AccountReader } from './identity.ts';
+
+function verifiedAccount(users: unknown, key: AccountKey) {
+  if (!Array.isArray(users) || users.length !== 1) return null;
+  const [user] = users;
+  if (user?.localId !== key.subject || user.tenantId !== key.tenant) return null;
+  if (typeof user.email !== 'string' || user.emailVerified !== true || user.disabled !== false) return null;
+  if (typeof user.validSince !== 'string' || !/^[1-9][0-9]{0,12}$/.test(user.validSince)) return null;
+  return { ...key, email: user.email, emailVerified: true, disabled: false, validAfterSeconds: Number(user.validSince) };
+}
 
 // A dedicated read-only service identity supplies a short-lived OAuth token.
 // Never derive the provider origin, project or callback from request input.
@@ -17,13 +26,7 @@ function managedAccounts(project: string, accessToken: () => Promise<string>): A
     });
     if (!response.ok) return null;
     const data = await response.json();
-    const user = data?.users?.[0];
-    if (!Array.isArray(data?.users) || data.users.length !== 1 ||
-        user?.localId !== key.subject || user.tenantId !== key.tenant ||
-        typeof user.email !== 'string' || user.emailVerified !== true ||
-        user.disabled !== false || typeof user.validSince !== 'string' ||
-        !/^[1-9][0-9]{0,12}$/.test(user.validSince)) return null;
-    return { ...key, email: user.email, emailVerified: true, disabled: false, validAfterSeconds: Number(user.validSince) };
+    return verifiedAccount(data?.users, key);
   };
 }
 

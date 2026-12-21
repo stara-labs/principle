@@ -53,13 +53,20 @@ function SignIn({ hint }: { hint?: string }) {
   }} />;
 }
 
-function InitialActivation() {
-  const [offer] = useState(() => window.location.hash.slice(1).split('/'));
-  const [name, setName] = useState('');
-  const proof = useRef<string | null>(null);
-  const [state, setState] = useState<'ready' | 'retire' | 'return' | 'access' | 'signin' | 'confirm' | 'busy' | 'enrollment' | 'provider' | 'invitation' | 'uncertain'>('ready');
+type ActivationState = 'ready' | 'signin' | 'confirm' | 'busy' | 'uncertain' | 'retire' | 'return'
+  | 'access' | 'enrollment' | 'provider' | 'invitation';
+
+function readOffer() {
+  const fields = window.location.hash.slice(1).split('/');
+  const [firm, invitation, tenant] = fields;
+  const identifier = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (fields.length !== 3 || !/^[A-Za-z0-9_-]{1,128}$/.test(tenant)
+      || !identifier.test(firm) || !identifier.test(invitation)) return null;
+  return { firm, invitation, tenant };
+}
+
+function useOfferPage(state: ActivationState, proof: React.RefObject<string | null>) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const submitting = useRef(false);
   useLayoutEffect(() => {
     window.history.replaceState(null, '', '/activate');
     document.title = 'Administrator setup | Principle';
@@ -80,6 +87,21 @@ function InitialActivation() {
     };
   }, []);
 
+  return heading;
+}
+
+function verificationName(data: { name?: unknown } | null) {
+  return typeof data?.name === 'string' && data.name ? data.name : null;
+}
+
+function useActivation() {
+  const [offer] = useState(readOffer);
+  const [name, setName] = useState('');
+  const proof = useRef<string | null>(null);
+  const [state, setState] = useState<ActivationState>('ready');
+  const heading = useOfferPage(state, proof);
+  const submitting = useRef(false);
+
   async function recover() {
     if (submitting.current) return;
     submitting.current = true;
@@ -95,7 +117,7 @@ function InitialActivation() {
   }
 
   async function activate(resultToken?: string | null) {
-    if (submitting.current) return;
+    if (!offer || submitting.current) return;
     submitting.current = true;
     setState('busy');
     const confirming = state === 'confirm';
@@ -107,17 +129,17 @@ function InitialActivation() {
         method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(18000),
-        body: JSON.stringify({ firm: offer[0], invitation: offer[1], token }),
+        body: JSON.stringify({ firm: offer.firm, invitation: offer.invitation, token }),
       });
       if (confirming) {
         if (result.status === 204) return window.location.replace('/organization');
         return setState('uncertain');
       }
       if (result.status !== 200) return setState('invitation');
-      const data = await result.json();
-      if (typeof data?.name !== 'string' || !data.name) return setState('invitation');
+      const verifiedName = verificationName(await result.json());
+      if (!verifiedName) return setState('invitation');
       proof.current = token;
-      setName(data.name);
+      setName(verifiedName);
       setState('confirm');
     } catch {
       setState(confirming ? 'uncertain' : 'provider');
@@ -126,17 +148,26 @@ function InitialActivation() {
     }
   }
 
-  if (offer.length !== 3 || !/^[A-Za-z0-9_-]{1,128}$/.test(offer[2]) || !offer.slice(0, 2).every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))) {
+  return { offer, name, heading, state, setState, activate, recover };
+}
+
+function restartableFailure(state: ActivationState) {
+  return ['provider', 'access', 'enrollment', 'invitation'].includes(state);
+}
+
+function InitialActivation() {
+  const { offer, name, heading, state, setState, activate, recover } = useActivation();
+  if (!offer) {
     if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
     return <EntryFailure reason="invitation" startSignIn={() => {
       window.location.replace('/sign-in');
     }} />;
   }
-  if (state === 'provider' || state === 'access' || state === 'enrollment' || state === 'invitation') {
+  if (restartableFailure(state)) {
     return <EntryFailure reason={state} startSignIn={() => setState('ready')} />;
   }
-  if (state === 'return') return <SignIn hint={offer[2]} />;
-  if (state === 'signin') return <Authenticator tenant={offer[2]} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
+  if (state === 'return') return <SignIn hint={offer.tenant} />;
+  if (state === 'signin') return <Authenticator tenant={offer.tenant} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
   if (state === 'confirm') {
     return <main className={styles.entry}>
       <h1 ref={heading} tabIndex={-1}>Join {name} as Organization Administrator?</h1>
