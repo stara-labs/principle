@@ -67,13 +67,19 @@ Run from the repository root after installing dependencies and fetching the base
 ```sh
 npm run check:readability                    # origin/main
 npm run check:readability -- origin/parent   # substitute the stacked PR's target
+npm run check:readability -- --all           # repository audit
 node --test tests/ops/readability.test.mjs
 ```
 
-The command compares the working tree with the merge base, including untracked
+By default, the command compares the working tree with the merge base, including untracked
 source that Git would add. CI scans the merge checkout against its first parent
 (`HEAD^1`). Both measure **whole changed files**, including existing code in
 those files. Deleted files are omitted.
+
+Use `--all` for a [repository-wide audit](../decisions/pri-93-readability.md).
+It measures tracked sources in the working tree and new non-ignored sources
+without a base branch. Run it in a clean checkout for a revision-specific report.
+The PR job still compares only changed files.
 
 | Source | Initial prompts for review |
 | --- | --- |

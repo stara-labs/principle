@@ -51,6 +51,26 @@ test('the local command reads tracked edits and new source, including fixtures',
   await t.test('local output omits workflow commands', () => assert.doesNotMatch(stdout, /::warning/));
 });
 
+test('a repository audit measures current sources even without a base branch', async t => {
+  const { write, commit, remove, run } = checkout(t);
+  write('.gitignore', 'build.ts\n');
+  write('existing.ts', routine(61));
+  write('removed.sh', lines(301));
+  commit();
+  remove('removed.sh');
+  write('new.sql', lines(301));
+  write('build.ts', lines(301));
+
+  const { status, stdout } = run('--all');
+  assert.equal(status, 0, 'full audit must finish independently of origin/main');
+  await t.test('unchanged code is measured', () =>
+    assert.match(stdout, /existing.ts:1 max-lines-per-function/));
+  await t.test('new sources are visible before staging', () =>
+    assert.match(stdout, /new.sql:1 max-lines/));
+  await t.test('unstaged deletions and ignored builds are omitted', () =>
+    assert.match(stdout, /checked 2 files, 2 warnings/));
+});
+
 test('a missing comparison base fails the command', t => {
   const { run } = checkout(t);
   assert.equal(run('unknown-revision').status, 1);
