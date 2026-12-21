@@ -102,12 +102,13 @@ async function contend(db: pg.Pool, { accept, rows, firm }: Attempts,
   // The verifier sees committed state while the writer holds a conflicting lock.
   // Commit the change only once all contenders have reached the activation SQL.
   const client = await db.connect();
+  let settled: Promise<unknown> | undefined;
   try {
     await client.query('BEGIN');
     await client.query(mutation, params);
-    const attempts = Promise.all(Array.from({ length: count }, () => accept()));
-    // Consume rejection while observing locks. The awaited result still fails the case.
-    void attempts.catch(() => {});
+    const contenders = Array.from({ length: count }, () => accept());
+    // Observe early rejections while checking locks. The normal path still rejects.
+    settled = Promise.allSettled(contenders);
     for (let i = 0; ; i++) {
       const waiting = await rows(`SELECT FROM pg_stat_activity WHERE usename = 'identity_reader'
         AND wait_event_type = 'Lock' AND query LIKE '%firm_access.activate(%'`);
@@ -116,9 +117,12 @@ async function contend(db: pg.Pool, { accept, rows, firm }: Attempts,
       await delay(20);
     }
     await client.query('COMMIT');
-    return await attempts;
+    return await Promise.all(contenders);
   } finally {
+    // On a failed prerequisite, unblock the writers before waiting for them.
+    // The caller can only restore the fixture once every attempt has finished.
     client.release(true);
+    await settled;
   }
 }
 

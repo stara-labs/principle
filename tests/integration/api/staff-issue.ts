@@ -143,7 +143,7 @@ async function checkBlockedIssue(t: TestContext, fixture: StaffFixture, referenc
     await delayed.query('BEGIN');
     const recorded = await delayed.query(`SELECT firm_access.finish_staff_send(attempt_id, 'sent') AS outcome
       FROM firm_access.staff_actions WHERE invitation_id = $1`, [reference]);
-    await t.test('staff-issue / late receipt', () => assert.equal(recorded.rows[0].outcome, 'sent'));
+    assert.equal(recorded.rows[0]?.outcome, 'sent', 'staff-issue / late receipt before blocked issuance');
     const pending = issue(randomUUID(), email);
     waiting = Promise.allSettled([pending]);
     for (let i = 0; ; i++) {
@@ -158,6 +158,11 @@ async function checkBlockedIssue(t: TestContext, fixture: StaffFixture, referenc
     await delayed.query('COMMIT');
     assert.equal(await pending, null);
     assert.equal(await count(), 5);
+    await t.test('staff-issue / late receipt', async () => {
+      const committed = await db.query(`SELECT FROM protected_audit.staff_issuance
+        WHERE invitation_id = $1 AND outcome = 'sent'`, [reference]);
+      assert.equal(committed.rowCount, 1);
+    });
     await t.test('staff-issue / unchanged send count', () => assert.equal(sent.length, 5));
   } finally {
     delayed.release(true);
