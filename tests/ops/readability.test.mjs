@@ -88,14 +88,15 @@ test('malformed source cannot be counted as a successful review', async t => {
     assert.equal(stderr.trim(), 'Readability review incomplete. Check the Git base and changed source files.'));
 });
 
-test('workflow warnings contain only a bounded filename and measurement', t => {
+test('workflow warnings contain only a bounded filename and measurement', async t => {
   const { write, commit, run } = checkout(t);
   write('changed.ts', lines(1));
   commit();
   write('file%0A,::notice::demo.ts', lines(301));
   const { status, stdout } = run('HEAD', true);
   assert.equal(status, 0, 'filename check must complete');
-  assert.match(stdout, /^::warning file=file_0A___notice__demo.ts,line=301::max-lines /m);
+  await t.test('emit one sanitized location', () =>
+    assert.match(stdout, /^::warning file=file_0A___notice__demo\.ts,line=301::max-lines /m));
 });
 
 test('a source symlink fails the scan without reading its target', t => {
