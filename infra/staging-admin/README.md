@@ -17,10 +17,12 @@ tofu validate
 tofu test
 ```
 
-Run the offline release stubs with Bash 5 on Ubuntu, matching CI. Ensure
-`bash` on PATH also resolves to Bash 5 for child scripts. On macOS Bash 3.2,
-a failed conditional can continue past a missing version check under `set -e`.
-Keep the unpinned scenario as a hard failure on that shell.
+From the repository root, run `bash tests/ops/staging-admin-release.test.sh`
+with Git and jq on PATH. Use Bash 5 on Ubuntu to match CI and Bash 3.2 for
+the macOS regression check. Put the same Bash first on PATH for child scripts.
+The test replaces GitHub, Docker and Google Cloud commands with local stubs. Keep
+explicit exits for failed conditions because Bash 3.2 can continue after a
+failed `[[ ... ]]` under `set -e`.
 
 PR checks run these mock plans, [release stubs](../../tests/ops/staging-admin-release.test.sh)
 and [sink checks](../../tests/ops/operator-sink.sql) in disposable PostgreSQL.
@@ -39,8 +41,8 @@ Require separate owner approval for each live change. No apply in CI.
 2. Hold the database upgrade until the shared 002 job and rollback path are
    replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
    Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Install through 004 or the
-   later integrated onboarding version using migration-only authority, then
+   Install the approved onboarding profile through 008 using migration-only
+   authority, then
    have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
    on that staging instance. Separately approve and time-limit the owner's
    schema USAGE and SET on `principle_access_owner` for that script. Remove
@@ -84,6 +86,31 @@ Require separate owner approval for each live change. No apply in CI.
    exact approved numeric version. Missing or inconsistent metadata stops
    promotion. The workflow never reads the secret payload.
    Repeat the protected browser walkthrough for release qualification.
+
+## Verify the intended panel capabilities
+
+A ready revision and `/health/ready` confirm startup. They cannot prove that a
+named operator can use a protected page. Check the approved ledger and
+effective function privileges before the synthetic walkthrough in gate 4.
+
+- **First administrator invitations** at `/internal/onboarding` use the
+  `migrate-onboarding` profile through 008. [Bootstrap](bootstrap.sql) creates
+  disabled logins for named backends and the observer, with scoped onboarding
+  and synthetic delivery functions. It grants no feature controls. Verify
+  the actor binding, no role memberships or direct table access, and a
+  protected issue and reissue using fresh verified approvals. The external
+  MFA issuer and trusted approval intake in gate 2 remain prerequisites.
+- **Firm features** at `/internal/features` require a separately approved
+  [011 profile](../../docs/engineering/operator-service.md#firm-features)
+  and compatible pinned tools. `migrate-features` initially releases nothing
+  and assigns no operator. Verify only approved named principals can execute
+  `panel_features` and `panel_set_feature`, and check each `feature_operators`
+  assignment. The customer home reader needs `organization_features`. Match
+  each approved `feature_releases` entry to the managed customer routes.
+  Confirm a change affects only the assigned synthetic firm and that withdrawal
+  takes effect on the next protected request.
+
+Keep unqualified capabilities off. An 008 walkthrough cannot qualify 011.
 
 ## Credential cutover and rollback rehearsal
 
