@@ -6,6 +6,25 @@ the [adoption revision](https://github.com/stara-labs/principle/tree/f8eecf4667f
 and [retirement configuration](../../infra/staging-edge/) separate.
 Do not use retirement configuration to import or repair the app route.
 
+## Retirement record
+
+On December 22, 2026, the approved plan removed the detached staging marker
+service. Cloud Run returned `NOT_FOUND` and the regional service list confirmed
+absence. The bootstrap state had no resources or outputs. Its previous
+generation remained readable and the other five state generations were unchanged.
+
+The protected route still served the verified app revision. The edge plan
+showed no changes. Anonymous requests redirected to Google sign-in and the
+signed-in reviewer confirmed Sample return after deletion.
+
+The [former bootstrap root](https://github.com/stara-labs/principle/tree/b6e2b4f0771dfbc8e89e9c9f04d021afc6ec1870/infra/staging)
+and its dedicated offline validation retired together. Keep the empty state
+and its history. The [edge checks](../../infra/staging-edge/app.tf) still
+reject a marker target. Recover only to a verified customer app revision.
+
+Use the route checks below for ongoing verification. The adoption and
+retirement steps document the completed transition. Do not replay them.
+
 ## Verify the protected route
 
 1. Pin the staging project and approved operator. Check the reserved address,

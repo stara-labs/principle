@@ -45,12 +45,6 @@ jobs:
         with:
           tofu_version: 1.13.10
           tofu_wrapper: false
-      - name: Validate staging configuration without cloud credentials
-        working-directory: infra/staging
-        run: |
-          tofu fmt -check
-          tofu init -backend=false -input=false
-          tofu validate
       - name: Validate the staging DNS address without cloud credentials
         working-directory: infra/staging-edge-ip
         run: |
