@@ -9,13 +9,15 @@ function git(args: string[], input?: string) {
 
 function entries() {
   const tracked = new Map<string, string>();
-  const records = git(['ls-files', '--stage', '-z']).toString().split('\0');
+  // Materialize exactly what Git would commit. This creates tree objects
+  // without staging edits and omits intent-to-add placeholders (git add -N).
+  const tree = git(['write-tree']).toString().trim();
+  const records = git(['ls-tree', '-rz', tree]).toString().split('\0');
   for (const record of records) {
     if (!record) continue;
     const tab = record.indexOf('\t');
-    const [mode, oid, stage] = record.slice(0, tab).split(' ');
+    const [mode, , oid] = record.slice(0, tab).split(' ');
     const path = record.slice(tab + 1);
-    if (stage !== '0') throw new Error(`Resolve the merge conflict in ${path}.`);
     if (!mode.startsWith('100') && /^(apps|infra)\//.test(path)) {
       throw new Error(`Expected a regular tracked file at ${path}.`);
     }

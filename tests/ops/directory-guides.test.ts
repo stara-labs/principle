@@ -138,12 +138,41 @@ test('installation preserves a pre-existing hooks path', async t => {
   assert.equal(repo.git('config', '--get', 'core.hooksPath'), 'custom-hooks');
 });
 
+test('installation leaves existing default hooks active', async t => {
+  const repo = await clone(t, false);
+  await repo.write('.git/hooks/post-merge', '#!/bin/sh\nexit 0\n');
+  const result = run(repo.cwd, 'npm', 'run', 'hooks:install');
+  if (result.status !== 1) throw new Error('Expected installation to respect existing hooks.');
+  assert.equal(run(repo.cwd, 'git', 'config', '--get', 'core.hooksPath').status, 1);
+});
+
 test('a fresh clone rejects a staged new directory with an untracked README', async t => {
   const repo = await clone(t);
   await repo.write('apps/new folder/README.md', '[File](file.txt)');
   await repo.write('apps/new folder/file.txt', 'Data');
   repo.stage('apps/new folder/file.txt');
-  assert.match(commit(repo.cwd).stderr, /apps\/new folder\/README.md — add a guide/);
+  const rejected = commit(repo.cwd);
+  if (rejected.status !== 1) throw new Error('Expected an untracked guide to block commit.');
+  assert.match(rejected.stderr, /apps\/new folder\/README.md — add a guide/);
+});
+
+test('intent-to-add files are outside the proposed commit', async t => {
+  const repo = await clone(t);
+  await repo.write('apps/draft.ts', statement);
+  repo.git('add', '-N', '--', 'apps/draft.ts');
+  await repo.write(readme, guide + '\nReviewed.\n');
+  repo.stage(readme);
+  const result = commit(repo.cwd);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a genuinely staged empty file still needs a guide entry', async t => {
+  const repo = await clone(t);
+  await repo.write('apps/empty.txt', '');
+  repo.stage('apps/empty.txt');
+  const rejected = commit(repo.cwd);
+  if (rejected.status !== 1) throw new Error('Expected missing inventory entry to block commit.');
+  assert.match(rejected.stderr, /add a local link explaining apps\/empty.txt/);
 });
 
 test('a staged broken link remains broken until its repair is staged', async t => {
@@ -155,13 +184,24 @@ test('a staged broken link remains broken until its repair is staged', async t =
   if (rejected.status !== 1) throw new Error('Broken staged link was not rejected.');
   await t.test('diagnostic identifies the staged target', () => assert.match(rejected.stderr, /missing link target .*Unknown/));
   repo.stage(readme);
-  await t.test('staging the repair permits the commit', () => assert.equal(commit(repo.cwd).status, 0));
+  const recovered = commit(repo.cwd);
+  await t.test('staging the repair permits the commit', () => assert.equal(recovered.status, 0, recovered.stderr));
 });
 
 test('renaming a target breaks an inbound link from an unchanged guide', async t => {
   const repo = await clone(t);
   repo.git('mv', target, 'Other.md');
-  assert.match(commit(repo.cwd).stderr, /missing link target .*Shared%20guide/);
+  const rejected = commit(repo.cwd);
+  if (rejected.status !== 1) throw new Error('Expected a stale link to block commit.');
+  assert.match(rejected.stderr, /missing link target .*Shared%20guide/);
+});
+
+test('a target removed from the index cannot satisfy a link from the working tree', async t => {
+  const repo = await clone(t);
+  repo.git('rm', '--cached', '--', target);
+  const rejected = commit(repo.cwd);
+  if (rejected.status !== 1) throw new Error('Expected the indexed deletion to block the commit.');
+  assert.match(rejected.stderr, /missing link target .*Shared%20guide/);
 });
 
 test('new exports require regeneration and explicit staging in a linked worktree', async t => {
@@ -174,9 +214,11 @@ test('new exports require regeneration and explicit staging in a linked worktree
   const tree = requireSuccess(cwd, 'git', 'write-tree');
   const rejected = commit(cwd);
   if (rejected.status !== 1) throw new Error('Stale inventory was not rejected.');
+  const afterFailure = requireSuccess(cwd, 'git', 'write-tree');
   await t.test('failure gives the recovery command', () => assert.match(rejected.stderr, /npm run docs:generate/));
-  await t.test('the hook did not stage anything', () => assert.equal(requireSuccess(cwd, 'git', 'write-tree'), tree));
+  await t.test('the hook did not stage anything', () => assert.equal(afterFailure, tree));
   requireSuccess(cwd, 'npm', 'run', 'docs:generate');
   requireSuccess(cwd, 'git', 'add', 'docs/engineering/directory-inventory.md');
-  await t.test('the regenerated index commits', () => assert.equal(commit(cwd).status, 0));
+  const recovered = commit(cwd);
+  await t.test('the regenerated index commits', () => assert.equal(recovered.status, 0, recovered.stderr));
 });

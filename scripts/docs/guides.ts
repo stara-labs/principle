@@ -1,6 +1,8 @@
+import { realpathSync } from 'node:fs';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { posix as path } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { pathToFileURL } from 'node:url';
 import type { Catalog } from '../database/render.ts';
 import { checkRelationships, schema } from './relationships.ts';
 import { folders, generate, inventory, moduleFile } from './inventory.ts';
@@ -88,9 +90,12 @@ async function main(mode: string) {
   console.log(`Checked ${directories.size} directory guides and the source inventory.`);
 }
 
-if (import.meta.main) main(process.argv[2] ?? '--check').catch(error => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+// import.meta.main is unavailable on Node 24.0 and 24.1.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main(process.argv[2] ?? '--check').catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
 
 export { validate };
