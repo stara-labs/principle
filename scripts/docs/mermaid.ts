@@ -4,17 +4,24 @@ import {
 } from './mermaid-styles.ts';
 import type { Snapshot } from './snapshot.ts';
 
+function endpointIds(part: string) {
+  // Separate grouped endpoints without splitting ampersands in node labels.
+  const nodes = part.replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}/g, '');
+  return nodes.split('&').flatMap(node => node.trim().match(/^[\w-]+/)?.[0] ?? []);
+}
+
 function flowEntries(lines: string[]) {
   const sources = new Set<string>();
   const targets = new Set<string>();
   for (const line of lines) {
     const parts = line.split(/(?:-->|==>|-\.->)(?:\s*\|[^|]*\|)?/);
     if (parts.length < 2) continue;
-    const source = parts[0].match(/^[\w-]+/)?.[0];
-    if (source) sources.add(source);
-    for (const part of parts.slice(1)) {
-      const target = part.trim().match(/^[\w-]+/)?.[0];
-      if (target) targets.add(target);
+    // Each interior group in a chain is both a source and a target.
+    for (const [index, part] of parts.entries()) {
+      for (const id of endpointIds(part)) {
+        if (index > 0) targets.add(id);
+        if (index < parts.length - 1) sources.add(id);
+      }
     }
   }
   const starts = [...sources].filter(id => !targets.has(id));
@@ -54,7 +61,7 @@ function checkEntries(statements: string[], lines: string[]) {
 
 function checkErd(config: string, lines: string[]) {
   if (config === databaseConfig) return;
-  const tables = lines.some(line => /^[\w-]+\s*\{$/.test(line));
+  const tables = lines.some(line => /^(?:[\w-]+|"[^"]+")(?:\s*\[[^\]]*\])?\s*\{/.test(line));
   const relationships = lines.some(line => /--|\.\./.test(line));
   if (tables && !relationships && config === tableConfig) return;
   if (!tables && relationships && config === relationshipConfig) return;
@@ -72,7 +79,7 @@ function styleProblem(source: string) {
   if (lines.some(line => /^class(?:Def)?\s/.test(line))) return 'remove custom class overrides';
   if (kind === 'erDiagram') return checkErd(config, lines);
   if (kind === 'sequenceDiagram') {
-    if (lines.some(line => /^rect\s/i.test(line))) return 'remove custom sequence backgrounds';
+    if (lines.some(line => /^(?:rect\s|box\s+(?!transparent\b))/i.test(line))) return 'remove custom sequence backgrounds';
     if (config !== sequenceConfig) return 'copy the actor and lifeline styles from apps/operator/web/src/README.md';
     return;
   }

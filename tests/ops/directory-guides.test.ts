@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { validate } from '../../scripts/docs/guides.ts';
 import { folders, generate } from '../../scripts/docs/inventory.ts';
-import { databaseConfig, sequenceConfig } from '../../scripts/docs/mermaid-styles.ts';
+import { databaseConfig, relationshipConfig, sequenceConfig } from '../../scripts/docs/mermaid-styles.ts';
 import { checkRelationships } from '../../scripts/docs/relationships.ts';
 
 const readme = 'apps/README.md';
@@ -149,7 +149,13 @@ test('a styled flowchart in a blockquote passes', () => {
 });
 
 test('a cycle can designate an existing node as its entry', () =>
-  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A --> B --> A')), []));
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A --> B --> A').replace('class A entry', 'class B entry')), []));
+
+test('grouped targets do not become starts when they have outgoing edges', () =>
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A --> B & C\n C --> D')), []));
+
+test('an ampersand in a node label does not add a start', () =>
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A[Read & write] --> B')), []));
 
 test('a literal fence inside a Markdown example is not a diagram', () =>
   assert.deepEqual(styleIssues('````markdown\n' + canonical + '````'), []));
@@ -169,6 +175,7 @@ for (const [scenario, changed, diagnostic] of [
   ['a text edge without contrast', flow.replace('-->', '-- read -->'), /edge contrast/],
   ['a changed outline', flow.replace('#7874e6', '#ffffff'), /classDef/],
   ['the wrong entry node', flow.replace('class A entry', 'class B entry'), /class A entry/],
+  ['an unmarked grouped start', flow.replace('A --> B', 'A & C --> B'), /class A,C entry/],
   ['a second unmarked start', flow.replace('A --> B', 'A --> B\n C --> B'), /class A,C entry/],
   ['a commented entry style', flow.replace('classDef entry', '%% classDef entry'), /classDef/],
   ['an inline override', flow.replace('A --> B', 'A --> B; style B fill:red'), /overrides/],
@@ -179,6 +186,16 @@ for (const [scenario, changed, diagnostic] of [
 test('an ERD with a changed relationship background fails', () => {
   const drift = databaseConfig.replace('#292840', '#ffffff');
   assert.match(styleIssues(canonical.replace('erDiagram', drift + '\nerDiagram')).join('\n'), /adaptive relationship/);
+});
+
+test('inline ERD columns require table styling even when the diagram also has relationships', () => {
+  const mixed = canonical.replace('erDiagram', relationshipConfig + '\nerDiagram\n firms { uuid id PK }');
+  assert.match(styleIssues(mixed).join('\n'), /native SVG table/);
+});
+
+test('a custom sequence box cannot override the adaptive background', () => {
+  const source = sequenceConfig + '\nsequenceDiagram\n box rgb(0,0,0) dark\n participant A\n end';
+  assert.match(repository({ 'chart.mermaid': source }).issues().join('\n'), /custom sequence backgrounds/);
 });
 
 test('an altered sequence actor outline fails', () => {

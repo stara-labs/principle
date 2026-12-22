@@ -112,7 +112,7 @@ and diagram number. Edit the source and stage the repair.
   The generator uses the same template. Tables without relationships and
   relationships without columns can use their shorter existing templates.
 - **Sequence** — copy the [operator sequence](../../apps/operator/web/src/README.md)
-  with its actor and lifeline styles.
+  with its actor and lifeline styles. Use transparent boxes for grouping.
 
 Keep the local [style templates](../../scripts/docs/mermaid-styles.ts) as the
 source of truth. Add a reviewed template and validation tests before using a
