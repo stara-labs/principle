@@ -1,40 +1,71 @@
 # PRI-77: Close out the private staging cutover
 
-**Do not apply the checked-in marker-era edge configuration to live staging.**
-The first live cutover switched the protected hostname to the app outside the
-edge OpenTofu workflow. The [edge root](../../infra/staging-edge/main.tf) still
-declares the marker backend and its IAP invoker grant. The
-[edge workflow](../../.github/workflows/staging-edge.yml) rejects updates and
-replacements, but that CI guard does not protect a manual apply. Do not use
-the marker as a rollback target.
+**Review only. Do not apply, import or remove resources.** The cutover
+switched the live backend to the app outside OpenTofu. The [edge
+root](../../infra/staging-edge/) now looks up the existing app endpoint and
+its invoker policy. It leaves marker resources at their old state addresses.
+An offline test or a release smoke result cannot establish state ownership.
 
-This note does not reconcile state, authorize an apply, or close the tickets.
+## Verify the protected route
 
-## Review and adopt the existing route
+1. Pin the staging project and approved operator. Check the reserved address,
+   DNS, certificate, TLS policy, HTTPS listener and URL map through to the
+   existing backend. Verify the backend identity and Google-managed IAP,
+   both approved reviewers and no additional access. Keep identities private.
+2. Verify a single regional serverless endpoint for the app with no tag or
+   URL mask. Confirm load-balancer ingress, effective invocation by IAP and
+   the private smoke caller, and no public grant. Check the serving revision,
+   traffic and digest independently against the release receipt.
+3. Inspect current states in **both** staging buckets, including workspaces.
+   Record state generations privately. Check resources by remote ID, role
+   and principal, even under different names. Stop on missing evidence,
+   overlapping ownership or concurrent writes.
 
-1. From a fresh checkout, read the existing staging URL map, backend and its
-   serverless endpoint group, IAP configuration and membership, and the app's
-   ingress and invoker bindings. Independently read the serving revision and
-   image digest. Confirm this is staging and that the endpoint group targets
-   the app; a published registry digest or a latest-ready revision is not
-   evidence of what is serving. Stop if read access or evidence is unavailable.
-2. In an isolated checkout, prepare configuration matching the observed
-   live route. Determine which state owns the app endpoint group and IAP
-   invoker binding before preparing any imports. Do not put either resource
-   under two states. Preserve the current URL map, backend identity and
-   Google-managed IAP, approved principals, HTTPS frontend, DNS and
-   certificate. Do not remove the marker within the adoption plan.
-3. Review a speculative plan without applying it. Show the proposed state
-   adoption separately from remote actions. Require an explicit no-op for
-   the existing backend, URL map, HTTPS frontend, IAP access and serving app
-   resources. Reject any change to a live binding even if it appears unrelated
-   to traffic: a backend update during cutover required repair of managed IAP.
-   If the plan shows drift, unknown security-sensitive values, or a remote
-   mutation to a live binding, stop rather than widening the guard. State
-   adoption also requires its own approved plan and verification.
-4. Only after a reviewed adoption, rerun the plan and confirm the live
-   route and IAP are unchanged. Test the signed-in synthetic sample and the
-   signed-out redirect again. Keep any marker resource retirement separate.
+| Expected configuration | State prefix | What to verify |
+| --- | --- | --- |
+| Address and edge | `staging-edge-ip`, `staging-edge` | IP owner, frontend, backend, IAP reviewer, old endpoint and marker grant |
+| Bootstrap | `cloud-run/bootstrap` | Deletion-protected marker service |
+| Separate app bucket | `cloud-run/app` | Customer service, smoke binding and any ownership of the app endpoint or IAP invocation |
+
+A lookup gives no write ownership. If either app resource is unmanaged,
+record that explicitly before proposing adoption. Never move a marker
+address onto an app resource or import into two states.
+
+## Review the plan without applying
+
+Use a fresh checkout with the pinned tools and verified existing edge state.
+Supply the existing approved reviewer through the protected
+`TF_VAR_staging_iap_member` environment variable. Run privately in
+`infra/staging-edge`, outside CI. Keep logs and plan files restricted.
+
+```sh
+umask 077
+tofu init -input=false -lockfile=readonly
+tofu plan -input=false -lock=false -detailed-exitcode
+```
+
+Inspect the full plan and refresh differences. A read failure or exit code
+2 stops this review. Require explicit no changes for the existing route,
+frontend, IAP, grants and marker. Verify the serving app separately in its
+own scope. Reject unknown security-sensitive values and any proposed
+create, update, replacement or deletion. A past backend update required
+repair of managed IAP. Never hide differences with ignored fields or a
+targeted plan. A plan without locks is speculative and must never be applied.
+
+## Adoption and retirement are separate decisions
+
+1. Obtain approval for the exact state-only plan, including any refresh
+   of the old backend reference. Recheck state generations, recoverability
+   and ownership before a write. Stop on any resource mutation.
+2. Repeat the no-change plan and live route checks. Confirm signed-out
+   redirects and the signed-in synthetic sample. Recover routing only to a
+   verified app revision. Never route traffic back to the marker.
+3. After independent verification, review a **separate** retirement plan.
+   Confirm no remaining consumers, remove only the legacy invocation grant
+   and endpoint, then address deletion protection and the isolated marker
+   service in the bootstrap state. Preserve the state buckets, address,
+   frontend, app, approved access, shared identities and DNS. Recheck
+   serving traffic, access and state after each authorized change.
 
 ## Evidence still needed
 

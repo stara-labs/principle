@@ -5,7 +5,8 @@ its CI smoke check are [archived in Git](https://github.com/stara-labs/principle
 Do not apply this root, redeploy the marker or use it for rollback.
 
 Keep this OpenTofu root and its offline validation while the resource is
-managed. The checked-in edge still references the marker. Follow the
+managed. The edge keeps the legacy endpoint and invocation grant separate
+from the app route. Follow the
 [edge closeout](../../docs/decisions/pri-77-staging-edge-closeout.md)
 to reconcile ownership and verify the app route and IAP before a separately
 approved retirement plan. Keep the shared state bucket, address and DNS intact.
