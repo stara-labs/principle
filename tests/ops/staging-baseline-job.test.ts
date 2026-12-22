@@ -29,8 +29,8 @@ function approval(mode: cloud.Mode) {
   return { expiresAt, instance, target: scope };
 }
 
-function loginLines(mode: cloud.Mode) {
-  const { instance, target } = approval(mode);
+function loginLines(mode: cloud.Mode, instance = approval(mode).instance) {
+  const { target } = approval(mode);
   const users = [target.owner];
   if (mode === 'capture' || mode === 'compare') users.push('principle_staging_migrator', 'principle_staging_runtime');
   return users.map(user => [instance, target.port, 'principle_staging', user, 'synthetic-' + user].join(':')).join('\n');
@@ -86,18 +86,27 @@ for (const mode of ['source-ids', 'capture', 'restore-ids', 'compare'] as const)
   });
 }
 
+// Match the passfile to the requested host so only the routing policy can reject it.
+const wrongTargets: [cloud.Mode, string][] = [
+  ['source-ids', restore], ['capture', restore],
+  ['restore-ids', staging], ['compare', staging],
+  ['restore-ids', 'other'], ['compare', 'other'],
+];
+for (const [mode, instance] of wrongTargets) {
+  test(mode + ' refuses ' + instance + ' even with matching logins', async () => {
+    const { calls, io } = boundary(mode, { instance }, loginLines(mode, instance));
+    await runJob(environment(mode), io);
+    assert.deepEqual(calls, ['identity', 'approval', 'logins']);
+  });
+}
+
 const denied: [string, cloud.Mode, object, string?][] = [
   ['expired approval', 'capture', { expiresAt: 1 }],
   ['extra approval fields', 'capture', { unexpected: true }],
   ['missing owner password', 'capture', {}, ''],
   ['restore passwords on source', 'capture', {}, loginLines('compare')],
-  ['source capture routed to restore', 'capture', { instance: restore }],
-  ['source identifiers requested on restore', 'source-ids', { instance: restore }],
-  ['restore identifiers requested on source', 'restore-ids', { instance: staging }],
   ['catalog request supplied its own IDs', 'source-ids', { target: source }],
   ['catalog request received workload credentials', 'source-ids', {}, loginLines('capture')],
-  ['comparison on source', 'compare', { instance: staging }],
-  ['comparison against unrelated instance', 'compare', { instance: 'other' }],
   ['reuse of source approval reference', 'compare', { target: { ...copy, reference } }],
   ['mismatched role identity', 'compare', { target: { ...copy, ownerOid: 5 } }],
   ['missing source evidence', 'compare', { receipt: undefined }],
