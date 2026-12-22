@@ -19,7 +19,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`identity.ts`](../../apps/api/src/identity.ts) — `activateFirstAdmin`, `activateStaff`, `returnSession`, `type AccountKey`, `type AccountReader`, `verifiedAccount`, `verifyFirstAdmin`, `verifyStaff`
 - [`initial-activation.ts`](../../apps/api/src/initial-activation.ts) — `activationRoutes`, `initialActivation`, `memberRoutes`, `type ActivationEvent`
 - [`invitations.ts`](../../apps/api/src/invitations.ts) — `credential`, `invitationRoutes`, `type Invitations`
-- [`managed-identity.ts`](../../apps/api/src/managed-identity.ts) — `managedAccounts`
+- [`managed-identity.ts`](../../apps/api/src/managed-identity.ts) — `managedAccounts`, `type AccessTokenSource`
 - [`memberships.ts`](../../apps/api/src/memberships.ts) — `memberLifecycle`, `type EndIfCutOff`, `type Lifecycle`, `type LifecycleEvent`
 - [`onboarding.ts`](../../apps/api/src/onboarding.ts) — `onboarding`
 - [`organization.ts`](../../apps/api/src/organization.ts) — `organization`, `organizationRoutes`, `type OrganizationEvent`
