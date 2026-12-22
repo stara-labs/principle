@@ -134,8 +134,14 @@ async function checkOtherFirm(t: TestContext, fixture: ServerFixture, original: 
     assert.equal((await fixture.post('organization/profile', original)).status, 200));
 }
 
+const receiptTransitions = {
+  reactivate: { prior: 'suspended', resulting: 'active' },
+  remove: { prior: 'active', resulting: 'removed' },
+} as const;
+
 async function checkReceipt(t: TestContext, fixture: ServerFixture, state: Suspension,
-  requestId: string, operation: 'reactivate' | 'remove') {
+  requestId: string, operation: keyof typeof receiptTransitions) {
+  const expected = receiptTransitions[operation];
   // Follow the exact request into protected history after removal. Do not
   // filter by expected outcome or actor, which could mask extra receipts.
   const { rows } = await fixture.db.query(`
@@ -155,9 +161,9 @@ async function checkReceipt(t: TestContext, fixture: ServerFixture, state: Suspe
   await t.test('records the requested action', () => assert.equal(event.action, 'membership.' + operation));
   await t.test('records a committed change', () => assert.equal(event.outcome, 'changed'));
   await t.test('records the prior standing', () =>
-    assert.equal(event.prior_state, operation === 'reactivate' ? 'suspended' : 'active'));
+    assert.equal(event.prior_state, expected.prior));
   await t.test('records the resulting standing', () =>
-    assert.equal(event.resulting_state, operation === 'reactivate' ? 'active' : 'removed'));
+    assert.equal(event.resulting_state, expected.resulting));
 }
 
 // Keep one membership throughout so historical receipts, session cutoffs
