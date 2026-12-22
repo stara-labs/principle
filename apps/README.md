@@ -1,0 +1,41 @@
+# Principle applications
+
+Start with the browser that sends the request. The customer site and internal
+operator panel use separate servers. A page in the source tree is available
+only when its server registers the route and the caller has access.
+
+| Directory | Responsibility | Start tracing here |
+| --- | --- | --- |
+| [web](web/README.md) | Customer pages and previews | [App.tsx](web/src/App.tsx) selects a view from the browser path. |
+| [api](api/README.md) | Customer HTTP server and database access | [server.ts](api/src/server.ts) handles built-in requests and accepts additional route registrations. |
+| [operator](operator/README.md) | Internal onboarding and firm feature controls | [service.ts](operator/server/service.ts) assembles the operator server separately from the customer API. |
+
+## Follow a request
+
+```mermaid
+flowchart TB
+    Web["Customer browser"] -->|"GET /api/records/sample-return"| API["Customer API"]
+    API --> Records["Record repository"]
+    Records -->|"Read sample"| DB[("PostgreSQL")]
+    Panel["Operator browser"] -->|"Internal requests"| Server["Operator server"]
+    Server -->|"Verified operator"| Repo["Operator repository"]
+    Repo -->|"Scoped routines"| DB
+```
+
+The [customer build](../Dockerfile) can serve the web bundle from the API.
+The [operator build](operator/Dockerfile) has its own entry point. Sharing
+a database does not share a session or grant one service the other's rights.
+
+## Find the database contract
+
+- [Customer repositories](api/src/database/README.md) connect module calls to
+  stored data. Start here for a sample read, membership change or session check.
+- [Operator database checks](operator/server/database/README.md) explain the
+  two SQL files and the privileges they verify.
+- [Versioned migrations](../deploy/database/migrations/) define tables,
+  constraints and routines. Use the [generated ERDs](../docs/engineering/database.md)
+  to verify actual foreign keys and the [update instructions](../docs/engineering/database.md#updating-this-reference)
+  when the schema changes.
+
+For setup and verification, see [local testing](../docs/engineering/testing.md#local-stack)
+and the [contribution guide](../CONTRIBUTING.md).

@@ -1,0 +1,107 @@
+# Operator database access
+
+[HTTP service](../README.md) · [Schema sources](../../../../deploy/database/) · [Generated ERDs](../../../../docs/engineering/database.md)
+
+Both SQL files are read-only startup queries. They create no tables, functions
+or grants. Each must return exactly one row with `valid = true` on the login
+it checks.
+
+| File | Inputs and result |
+| --- | --- |
+| [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires execute on `operator_queue` and `panel_issue`. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
+| [observer.sql](observer.sql) | Checks execute on `operator_test.receive` and `firm_access.observe_initial`. It does not call either function or send a message. |
+| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` reads both files in parallel and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
+
+```mermaid
+flowchart LR
+    Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
+    Principal --> Binding["operator_binding reads operators and pg_roles"]
+    Principal --> Catalog["Role, relation and privilege checks"]
+    Load --> Observer["observer.sql"]
+    Observer --> Execute["Function privilege checks only"]
+```
+
+The principal query uses PostgreSQL catalogs to check privileges. This view lists
+the columns used to identify roles and tables. The query joins
+`pg_class.relnamespace` to `pg_namespace.oid` and checks the current login
+against `pg_auth_members` and the `pg_roles` view. These are catalog
+lookups, so the diagram adds no application foreign keys.
+
+```mermaid
+erDiagram
+    pg_auth_members {
+        oid member
+    }
+    pg_roles {
+        oid oid
+        name rolname
+        bool rolsuper
+        bool rolcreaterole
+        bool rolcreatedb
+        bool rolreplication
+        bool rolbypassrls
+    }
+    pg_class {
+        oid oid
+        oid relnamespace
+        char relkind
+    }
+    pg_namespace {
+        oid oid
+        name nspname
+    }
+```
+
+## Calls after startup
+
+```mermaid
+flowchart LR
+    Named["operatorAccess"] --> Issue["isBound, queue, issue"]
+    Named --> Feature["features, setFeature"]
+    Delivery["deliveryAccess"] --> Evidence["receive, observe"]
+```
+
+## Tables behind the calls
+
+These diagrams show selected foreign keys used by the routines. Names
+belong to `firm_access` except for `operator_test.receipts`. The synthetic
+sink matches an attempt in the function body. Its table has no foreign key.
+
+```mermaid
+erDiagram
+    approvals ||--o| initial_checks : "approval_id"
+    approvals ||..o| invitations : "approval_id"
+    organizations ||..o{ invitations : "organization_id"
+    invitations ||--o| initial_handoffs : "invitation_id"
+    receipts {
+        uuid attempt PK
+        timestamptz received_at
+    }
+```
+
+Feature settings require a separate assignment. A valid operator session
+alone does not authorize changes for any firm.
+
+```mermaid
+erDiagram
+    operators ||..o{ operator_sessions : "actor_id"
+    operators ||--o{ feature_operators : "actor_id"
+    organizations ||--o{ feature_operators : "organization_id"
+    organizations ||--o{ firm_features : "organization_id"
+    feature_releases ||--o{ firm_features : "feature"
+```
+
+- **Named operator.** [Provisioning](../../../../deploy/database/migrations/003-staff-invitations/firm-access.sql)
+  and the [panel functions](../../../../deploy/database/migrations/004-initial-delivery.sql)
+  resolve the login, session and verified approval. A `Confirmation` can
+  produce a committed receipt and a new `Dispatch`. Replays return the
+  receipt without another dispatch. See [first administrator](../../../../docs/engineering/database.md#first-administrator).
+- **Observer.** The [synthetic receiver](../../../../infra/staging-admin/bootstrap.sql)
+  checks the handoff, invitation, firm and approval before recording the attempt.
+  `observe_initial` applies a matching `Observation` to an unknown handoff.
+  A trigger records the outcome in protected audit. See [test sink](../../../../docs/engineering/database.md#baseline-and-test-sink)
+  and [audit](../../../../docs/engineering/database.md#protected-audit).
+- **Firm features.** [Feature routines](../../../../deploy/database/migrations/011-firm-features.sql)
+  use a separate assignment, the environment release and the firm decision.
+  A `FeatureChange` includes the expected version. A successful change
+  commits with its audit receipt. See [firm features](../../../../docs/engineering/database.md#firm-features).
