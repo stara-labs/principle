@@ -6,6 +6,91 @@ and staging network, database and private services access. It manages only
 No production credentials, data, audit records, IAM or delivery adapter belong here.
 The operator uses only the [web panel](../../docs/engineering/initial-onboarding.md).
 
+## Files and release inputs
+
+| File or directory | Responsibility |
+| --- | --- |
+| [main.tf](main.tf) | Staging registry, runtime and release identities, secret container, scoped grants and the optional service. |
+| [edge.tf](edge.tf) | Separate IP, TLS frontend, IAP backend, named access and the service attachment. |
+| [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
+| [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
+| [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
+
+A null `release` omits the service. A release requires a staging admin
+`image` digest and a numeric config `version`. `operators` supplies up to
+two named IAP reviewers. `enable_release_identity` permits federation only
+with a release. The outputs are `staging_a_record` for DNS and
+`audience_backend_id` for verifying the IAP audience.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Operator["Named operator"] --> IAP["Admin HTTPS and IAP"]
+    IAP --> Panel["Operator service"]
+    Config["Pinned config"] --> Panel
+    Panel --> Principal["Principal functions"]
+    Panel --> Observer["Observer functions"]
+```
+
+IAP admission alone grants no panel action. The service also checks the
+operator identity and session. See the
+[database access checks](../../apps/operator/server/database/README.md).
+
+## Synthetic receipt schema
+
+The SQL grants the two named backend roles access to `operator_binding`,
+`operator_queue` and `panel_issue`. Only the observer role among these three
+can call `observe_initial` and `operator_test.receive`. This bootstrap grants
+no firm feature management rights.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Handoff["initial_handoffs"] --> Match["Match pending invitation"]
+    Invite["invitations"] --> Match
+    Org["organizations"] --> Verify["Check firm and approval"]
+    Approval["approvals"] --> Verify
+    DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
+    Match --> Receive
+    Verify --> Receive
+    Receive -->|Record once| Receipt["operator_test.receipts"]
+```
+
+The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
+for the original unknown attempt, active firm, current approval and matching,
+unexpired invitation. Only a synthetic `example.test` address can pass.
+The receiver records a timestamp once per attempt. No email is sent.
+The function joins the source records at execution time. The
+[receipt table](../../docs/engineering/database.md#baseline-and-test-sink)
+has no foreign key.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
+erDiagram
+    receipts {
+        uuid attempt PK
+        timestamptz received_at
+    }
+```
+
 ## Check without a cloud account
 
 From this directory, using OpenTofu 1.13.10 and the committed provider lock:

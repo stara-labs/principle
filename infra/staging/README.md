@@ -11,6 +11,29 @@ from the app route. Follow the
 to reconcile ownership and verify the app route and IAP before a separately
 approved retirement plan. Keep the shared state bucket, address and DNS intact.
 
+## Remaining resource
+
+[main.tf](main.tf) accepts the historical digest-pinned `image` input.
+It declares one deletion-protected Cloud Run service in the bootstrap
+state and exports no outputs. No new image is required for offline validation.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart LR
+    Image["Archived image digest"] --> Marker["Legacy service"]
+    Marker --> Probe["Startup probe at /commit.txt"]
+```
+
+The probe describes the obsolete container contract. Consult the
+[ownership map](../README.md#state-and-resource-map) for the separate
+customer service, edge and address.
+
 ## Retire the marker release path
 
 The address-only workflow replaced marker deployment under PRI-80.

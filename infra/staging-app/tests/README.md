@@ -1,0 +1,28 @@
+# Customer infrastructure plans
+
+Run [the offline checks](../README.md#checks-for-this-pr) from the parent
+directory. OpenTofu discovers both files here and plans
+[the application root](../main.tf) against a mock Google provider.
+
+| File | Observable behavior |
+| --- | --- |
+| [staging_app.tftest.hcl](staging_app.tftest.hcl) | Bootstrap omits the service and migration job. Release plans keep private ingress, scoped database access and a separate tools digest. Mutable or misassigned images fail validation. |
+| [observed_release.tftest.hcl](observed_release.tftest.hcl) | Plans preserve the qualified revision and each workload's own client version. Invalid revision names and missing version values fail. |
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Inputs["Network and release inputs"] --> Plan["Mock app plan"]
+    Plan --> Bootstrap["Private database bootstrap"]
+    Plan --> Release["Service and job boundaries"]
+    Plan --> Existing["Observed release metadata"]
+```
+
+The tests neither execute jobs nor read current traffic. Use
+[release readback](../README.md#reconcile-an-existing-release) for that evidence.

@@ -11,6 +11,45 @@ dedicated database-tools digest to migrate and seed after cutover. The app and t
 and can access only their respective database URL secrets through these bindings.
 No SQL password or secret version payload belongs in this root or CI output.
 
+## Files and workload boundaries
+
+| File or directory | Responsibility |
+| --- | --- |
+| [main.tf](main.tf) | Private database, registry, three workload identities, service, jobs and scoped grants. |
+| [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [bootstrap-roles.sql](bootstrap-roles.sql) | Creates the two database roles with login disabled and limits public access. |
+| [private-db-bootstrap.md](private-db-bootstrap.md) | Approved owner path, verification and cleanup for the initial private database. |
+| [tests/](tests/) | Mock bootstrap, release and existing-workload plans. |
+
+The root takes `network_name` and `subnet_name` from the
+[private network](../staging-app-network/). A non-null `app_release` adds
+workloads using two image digests and two numeric secret versions. Supply
+[observed metadata](#reconcile-an-existing-release) for existing workloads.
+The root exports no outputs.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    App["App image"] --> Service["Customer service"]
+    App --> Smoke["Smoke job"]
+    Smoke -->|Invoke| Service
+    Tools["Database tools"] --> Migration["Migration job"]
+    Roles["bootstrap-roles.sql"] -->|Create roles| DB["Private PostgreSQL"]
+    Service --> Runtime["Runtime role"] --> DB
+    Migration --> Migrator["Migrator role"] --> DB
+```
+
+The smoke job has no database secret. The role script creates no tables.
+It sets default `SELECT` privileges for the runtime role on future tables
+the migrator creates in `public`. See [database migrations](../../deploy/database/)
+and the [generated ERDs](../../docs/engineering/database.md) for table ownership.
+
 ## Checks for this PR
 
 Run from this directory. Provider installation can require registry access;

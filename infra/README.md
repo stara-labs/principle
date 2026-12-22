@@ -7,6 +7,40 @@ six staging roots below still own their configuration. Only the
 [offline destination check](#check-destinations-offline) is new. No current
 root calls it. Production has no configured destination or deployment path.
 
+## How the staging roots connect
+
+The arrows show dependencies between configured resources. The customer
+app root owns the database. The protected route excludes the marker.
+The [modules directory](modules/) contains the standalone destination check.
+None of these roots imports it.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Config["staging-edge-ip/main.tf"] --> Address["Customer IPv4"]
+    Address --> Edge["Customer HTTPS and IAP"]
+    Edge --> App["Customer service"]
+    Admin["Operator edge and service"] --> SQL["Private PostgreSQL"]
+    App --> SQL
+    Network["Private network"] --> App
+    Network --> Admin
+```
+
+### Customer address files
+
+The [address root](staging-edge-ip/) has no input variables. Its
+[main.tf](staging-edge-ip/main.tf) reserves a single IPv4 address and exposes
+`staging_a_record`. The [provider lock](staging-edge-ip/.terraform.lock.hcl)
+pins the Google provider. The [DNS handoff](staging-edge-ip/README.md)
+explains the external A record. Keep file documentation here because changes
+inside that directory can trigger the address workflow on main.
+
 ## State and resource map
 
 Keep the existing staging GCS locations and default workspace. In project
@@ -17,7 +51,7 @@ The proposed directories are relative to `infra/environments/staging/`.
 
 | Current owner | Bucket and prefix | Proposed directory | Responsibility |
 | --- | --- | --- | --- |
-| [Network](staging-app-network/main.tf) | app · `network/bootstrap` | `network/` | API enablement, VPC, subnet, private service range and peering |
+| [Network](staging-app-network/) | app · `network/bootstrap` | `network/` | API enablement, VPC, subnet, private service range and peering |
 | [Customer app](staging-app/) | app · `cloud-run/app` | `application/` | Registry, private PostgreSQL, service, migration and smoke jobs, their identities and scoped grants |
 | [Customer address](staging-edge-ip/) | edge · `staging-edge-ip` | `address/` | Only `google_compute_global_address.staging`, at its existing root address |
 | [Customer HTTPS](staging-edge/) | edge · `staging-edge` | `edge/` | Forwarding, proxy, certificate, TLS policy, URL map, backend, IAP reviewer binding and verified app attachment |
