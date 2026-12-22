@@ -1,10 +1,9 @@
-# Isolated staging app infrastructure (review draft)
+# Isolated staging app infrastructure
 
-This root is the first code slice of PRI-77. It does not change the marker,
-the HTTPS edge, IAP access, or the staging hostname. The existing marker
-revision remains in place until the app cutover. The separate staging app
-workflow can publish an image and verify a no-traffic app candidate after
-explicit approval, but it never initializes remote state or applies this root.
+This root manages the app and jobs. The protected hostname has switched to
+the app. Follow the [PRI-77 edge closeout](../../docs/decisions/pri-77-staging-edge-closeout.md)
+before any marker resource retirement. The staging app workflow can publish
+an image and verify a no-traffic candidate without applying this root.
 
 The app uses the un-targeted root Dockerfile image, pinned by digest. Cloud Run
 runs the web and API together; a separate, single-task Cloud Run job uses the
@@ -48,13 +47,9 @@ tofu test
 - Use the dedicated private, versioned app state bucket rather than another
   prefix in the marker bucket. Confirm the app prefix has not been used in the
   old bucket before initializing, or plan an explicit state migration.
-  Marker release and infrastructure identities currently inherit project-wide
-  Cloud Run developer access. Before creating app workloads, retire that
-  and remove the legacy marker workflow's overlapping Cloud Run grants.
   Keep the address-only workflow and shared staging state bucket in place.
-  Verify effective Cloud Run write denial after legacy runs finish and
-  confirm that the existing marker still serves through IAP. See
-  [the retirement checklist](../staging/README.md#retire-the-marker-release-path).
+  Verify the retired marker identities still lack effective Cloud Run write
+  access to the app and jobs. See [marker retirement](../staging/README.md).
 - Verify the [manual staging environment](#manual-staging-environment)
   before dispatch. Use the single custom `main` branch rule with
   administrator bypass disabled.
@@ -81,8 +76,7 @@ tofu test
   seeded sample read on the app origin. A ready revision is not evidence of
   application responses. After an approved cutover, verify actual traffic
   and anonymous denial over the protected hostname. Human Google sign-in
-  remains PRI-21. Retire the marker after successful hostname verification;
-  do not route back to it.
+  remains PRI-21. Never route traffic back to the marker.
 
 
 ## One-time database roles
@@ -169,9 +163,8 @@ shared staging state. **publish-only** leaves the database and workloads alone.
    the tagged revision, resolved digest and unchanged regular traffic, and
    runs HTTP checks from the internal Job. This is not an IAP test, browser
    sign-in test, traffic promotion, or rollback authorization.
-5. Keep the marker on the staging hostname until the separately reviewed
-   traffic switch. Record the verified candidate, then plan actual routing
-   before PRI-21 starts. The marker is not a fallback after cutover.
+5. Record the verified candidate. Review any traffic switch separately
+   and verify the protected hostname serves the intended app revision.
 
 ## Independent migration image (PRI-84)
 
@@ -194,6 +187,15 @@ shared staging state. **publish-only** leaves the database and workloads alone.
    Set the repository variable to the same full digest under change control.
    Verify job metadata and execute a reviewed candidate at 002 before
    resuming releases. Either half of the cutover alone blocks candidates.
+
+   For this first transition only, the [reviewed offline check](https://github.com/stara-labs/principle/blob/47da03a7f8c35a4c877371fe827b0c34544751ce/infra/staging-app/README.md#review-the-first-migration-cutover)
+   assumes the original 14 resources and frozen 002 image. Keep plan data
+   private. Stop on drift and review the plan independently even if the check
+   passes. After the job and variable match and the 002 candidate passes,
+   the release owner can retire the frozen fallback and its
+   [positive test](../../tests/ops/staging-app-release.test.sh) together.
+   Require rejection of missing or mismatched pins before any job runs.
+
 4. Ordinary migrate verifies installed history and never opts into onboarding.
    Keep the [admin qualification gates](../staging-admin/README.md#ordered-qualification-gates)
    separate, including database prerequisites and explicit schema approval.

@@ -4,7 +4,30 @@ Keep Google Cloud Identity Platform first in evaluation. Provider acceptance rem
 
 ## Evidence
 
-On December 15, 2026 at 21:59 UTC the implementation operator ran the fixture at revision f3b34d5f238332e30f036f5c69998d07fefadcde with Node 20.19.4 on loopback. Reproduce from the repository root with `node tests/integration/fixtures/pri-27/proof.mjs`. The actor on each protected request is synthetic staff. The harness injects suspension directly into the membership store.
+### Archived loopback prototype
+
+On December 15, 2026 at 21:59 UTC the implementation operator ran revision
+`f3b34d5f238332e30f036f5c69998d07fefadcde` with Node 20.19.4.
+The [archived source](https://github.com/stara-labs/principle/blob/c980e9f5de0a62fc75244834e13a6e39d3ab6e97/tests/integration/fixtures/pri-27/proof.mjs)
+is byte-identical to that prototype. It served synthetic staff on loopback and
+injected suspension into its own in-memory store. It did not call the application
+or an identity provider.
+
+To replay the historical observation, use Bash and Node from a checkout
+containing the archived commit.
+
+```bash
+(
+  set -o pipefail
+  git show c980e9f5de0a62fc75244834e13a6e39d3ab6e97:tests/integration/fixtures/pri-27/proof.mjs | node --input-type=module
+)
+```
+
+For regression coverage, run `npm run test:integration` with the
+[disposable database](../../engineering/testing.md#synthetic-api-database).
+See [membership changes](../../../tests/integration/api/lifecycle/member.ts)
+and [firm containment](../../../tests/integration/api/firm-containment.ts)
+for session revocation, fresh sign-in and isolation between firms.
 
 | Criterion | Status | Expected and observed |
 | --- | --- | --- |

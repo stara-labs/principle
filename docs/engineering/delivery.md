@@ -73,7 +73,7 @@ Explain omissions. Count distinct reviewers separately from roles.
 | --- | --- |
 | Author | Self-review against [human readability](standards.md#human-readability), affected files, [scan](testing.md#readability-checks) results and disposition of each warning. |
 | Independent Engineering | Explain the rule in plain language. Trace names, module boundaries, side effects and errors to specific files. Challenge complexity, hidden coupling and unnecessary indirection. |
-| Independent QA | Trace each changed scenario from starting state to action and named expectation. Check fixture ownership, failure labels and cleanup. Compare cases, skips and affected coverage for refactors. |
+| Independent QA | Trace each changed scenario from starting state to action and named expectation. Check fixture ownership, failure labels and cleanup. Check [test lifetime](standards.md#test-lifetime), retirement conditions and any coverage lost on removal. Compare cases, skips and affected coverage for refactors. |
 | Applicable specialists | Identify where a reader can verify the affected guarantee, such as authorization, transaction order, keyboard behavior or rollback. |
 
 For example, an ordered database test can retain a long function if the record

@@ -133,8 +133,9 @@ the applications, deployment code, scripts and tests. The shared lockfile alread
 includes Node 26 declarations through production dependencies. Reusing those
 types preserves the production install. Verify runtime compatibility on Node 24
 because newer APIs can pass the type check. Infrastructure keeps its
-existing OpenTofu formatting checks. The [bootstrap fixture](../../tests/bootstrap/README.md)
-checks the merge gate only.
+existing OpenTofu formatting checks. Keep the required GitHub job name
+`bootstrap-required` when retiring individual steps. It runs the
+[PR checks](../../.github/workflows/pr-checks.yml).
 
 ### Coverage reports
 
@@ -167,8 +168,8 @@ each suite separately for merging. Node uses native V8 captures and
 `v8-to-istanbul`. V8 branch totals can vary with loaded code. Child processes with isolated environments
 may contribute no measurements. Tests, fixtures, generated output, declarations
 and dependencies are outside the application scope. SQL, styles, infrastructure
-and shell scripts need separate checks. The marker and browser acceptance runs
-are outside these suites. Raw reports are temporary. Only fixed labels and numeric
+and shell scripts need separate checks. Browser acceptance runs are
+outside these suites. Raw reports are temporary. Only fixed labels and numeric
 totals reach the summary.
 
 The API tests use ephemeral loopback ports. The startup test runs

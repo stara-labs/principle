@@ -57,6 +57,9 @@ and image together as the fallback until the rollback window closes.
   Only then may the library mark precisely 001 applied without executing it.
   This verifies the resulting schema. The old ledger cannot attest to the
   historical bytes. Preserve the original file and its pinned SHA-256.
+  Keep [001 adoption tests](../../tests/ops/migration-runner.test.sh)
+  while any supported upgrade or restore can start from a legacy database.
+  Clean installs, ledger checks and rollback still need coverage afterward.
 - Migration 002 fixes the compatibility ledger at version 1. The prior app
   can still probe readiness and read records. The marker prevents treating
   a missing new history table as a legacy installation. Migration history
