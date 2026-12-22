@@ -162,16 +162,21 @@ function teamFactory(db: Pool, setup: Setup, identity: ReturnType<typeof identit
   const { sign, accounts } = identity;
   const { post, enter, issue } = client;
 
-  async function staff(sender: Session, name: string) {
+  async function inviteStaff(sender: Session, name: string) {
     const email = name.toLowerCase() + '@example.test';
     const person = { subject: name.toLowerCase(), tenant: sender.tenant, email };
     accounts.set(person.tenant + ':' + person.subject, person);
     const invitation = await issue(sender, email);
+    return { person, invitation, firm: sender.firm, displayName: name };
+  }
+
+  async function staff(sender: Session, name: string) {
+    const { person, invitation } = await inviteStaff(sender, name);
     return enter(person, sender.firm, await post('staff/activation', undefined,
       { token: await sign(person), invitation, firm: sender.firm, displayName: name }));
   }
 
-  async function team(label = 'Cedar Example') {
+  async function inviteAdministrator(label: string) {
     const person = { tenant: randomUUID(), subject: 'admin', email: 'owner@example.test' };
     accounts.set(person.tenant + ':' + person.subject, person);
     const { approval } = await setup.approve(person.email);
@@ -182,6 +187,11 @@ function teamFactory(db: Pool, setup: Setup, identity: ReturnType<typeof identit
     assert.equal(setup.mail.length, before + 1, 'lifecycle / one initial dispatch');
     const { firm, invitation } = setup.mail[before];
     await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1,$2,$3)', [firm, project, person.tenant]);
+    return { person, firm, invitation, approval };
+  }
+
+  async function team(label = 'Cedar Example') {
+    const { person, firm, invitation } = await inviteAdministrator(label);
     const admin = await enter(person, firm, await post('initial/activation', undefined,
       { token: await sign(person), firm, invitation }));
     const backup = await staff(admin, 'Harper');
@@ -193,7 +203,7 @@ function teamFactory(db: Pool, setup: Setup, identity: ReturnType<typeof identit
       WHERE organization_id=$1`, [firm]);
     return { admin, backup, firm };
   }
-  return { staff, team };
+  return { inviteAdministrator, inviteStaff, staff, team };
 }
 
 type Logins = Awaited<ReturnType<typeof restrictedLogins>>;

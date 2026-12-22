@@ -11,6 +11,8 @@ type VerifiedInvitation = {
   subject: string;
   email: string;
   exp: number;
+  authenticatedAt: number;
+  timedActivation: boolean;
 };
 
 function nonempty(value: unknown): value is string {
@@ -35,12 +37,14 @@ function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
   return {
     async context(firm: string, invitation: string) {
       const { rows } = await verifier.query<Record<string, unknown>>(`
-        SELECT organization_id, invitation_id, approval_id, project, tenant, work_email
+        SELECT organization_id, invitation_id, approval_id, project, tenant, work_email,
+          to_regprocedure('firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea)') IS NOT NULL AS timed
         FROM firm_access.initial_context($1,$2)`, [firm, invitation]);
       if (rows.length !== 1 || !matchesInvitation(rows[0], firm, invitation)) return null;
       const { approval_id: approvalId, project, tenant, work_email: email } = rows[0];
       if (!identifier(approvalId) || !nonempty(project) || !nonempty(tenant) || !nonempty(email)) return null;
-      return { organizationId: firm, invitationId: invitation, approvalId, project, tenant, email };
+      if (typeof rows[0].timed !== 'boolean') return null;
+      return { organizationId: firm, invitationId: invitation, approvalId, project, tenant, email, timedActivation: rows[0].timed };
     },
     async staffContext(firm: string, invitation: string, subject: string) {
       if (!memberEntry || !validSubject(subject)) return null;
@@ -73,9 +77,13 @@ function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
     // One autocommit statement owns the locked transition and required receipt.
     async activate(verified: VerifiedInvitation, digest: Buffer) {
       const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
+      // The final context read selects the installed contract. Never retry
+      // the legacy call after a denial, missing grant or uncertain write.
+      const binding = [organizationId, invitationId, approvalId, issuer, tenant, subject, email];
       const { rows } = await verifier.query<{ membership: unknown }>(
-        'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
-        [organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp, digest]);
+        verified.timedActivation ? 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS membership'
+          : 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
+        verified.timedActivation ? [...binding, verified.authenticatedAt, exp, digest] : [...binding, exp, digest]);
       return rows.length === 1 && identifier(rows[0].membership) ? rows[0].membership : null;
     },
   };

@@ -9,7 +9,7 @@ const { memberEntry } = resolveFeatures({ organization: true, memberEntry: [firm
 const invitation = '22222222-2222-4222-8222-222222222222';
 const approval = '33333333-3333-4333-8333-333333333333';
 const row = { organization_id: firm, invitation_id: invitation, approval_id: approval,
-  project: 'example-project', tenant: 'north', work_email: 'admin@example.test' };
+  project: 'example-project', tenant: 'north', work_email: 'admin@example.test', timed: false };
 
 for (const [reason, rows] of [
   ['missing', []], ['ambiguous', [row, row]],
@@ -19,6 +19,7 @@ for (const [reason, rows] of [
   ['no project', [{ ...row, project: '' }]],
   ['no tenant', [{ ...row, tenant: null }]],
   ['no address', [{ ...row, work_email: null }]],
+  ['unknown activation contract', [{ ...row, timed: null }]],
 ] as const) {
   test('activation context denies ' + reason, async t =>
     assert.equal(await activationAccess(returnedRows(t, rows)).context(firm, invitation), null));
@@ -37,7 +38,7 @@ for (const [reason, rows] of [
   test('activation rejects ' + reason + ' membership', async t => {
     const access = activationAccess(returnedRows(t, rows));
     const accepted = await access.activate({ organizationId: firm, invitationId: invitation, approvalId: approval,
-      issuer: 'issuer', tenant: row.tenant, subject: 'member', email: row.work_email, exp: 1 }, Buffer.alloc(32));
+      issuer: 'issuer', tenant: row.tenant, subject: 'member', email: row.work_email, timedActivation: false, authenticatedAt: 1, exp: 2 }, Buffer.alloc(32));
     assert.equal(accepted, null);
   });
 }
