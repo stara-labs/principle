@@ -128,7 +128,7 @@ function memberClient(origin: string, local: typeof fetch) {
     assert.equal(entry.status, 200, 'lifecycle / protected organization entry');
     const result = await entry.json().catch(() => null);
     assert.ok(result?.firm === firm && result.member, 'lifecycle / exact session scope');
-    return { ...person, firm, member: result.member, digest, cookie };
+    return { ...person, firm: result.firm, member: result.member, digest, cookie };
   }
 
   async function issue(actor: Session, email: string) {

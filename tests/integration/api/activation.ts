@@ -111,7 +111,7 @@ async function contend(db: pg.Pool, { accept, rows, firm }: Attempts,
     settled = Promise.allSettled(contenders);
     for (let i = 0; ; i++) {
       const waiting = await rows(`SELECT FROM pg_stat_activity WHERE usename = 'identity_reader'
-        AND wait_event_type = 'Lock' AND query LIKE '%firm_access.activate(%'`);
+        AND wait_event_type = 'Lock' AND starts_with(ltrim(query), 'SELECT firm_access.activate(')`);
       if (waiting.length === count) break;
       assert.ok(i < 250, 'activation must wait for the current rows');
       await delay(20);
