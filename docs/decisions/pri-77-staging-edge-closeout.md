@@ -1,11 +1,10 @@
 # PRI-77: Close out the private staging cutover
 
-**Review only. Do not write state or remove resources.** The cutover
-switched the live backend to the app outside OpenTofu. The [edge
-root](../../infra/staging-edge/) now looks up the existing app endpoint and
-its invoker policy. The [import blocks](../../infra/staging-edge/imports.tf)
-propose two state entries and leave both marker addresses in place.
-An offline test or a release smoke result cannot establish state ownership.
+**No live change is authorized by this document.** The original cutover
+switched the backend from the marker to the app outside OpenTofu. Keep
+the [adoption revision](https://github.com/stara-labs/principle/tree/f8eecf4667f487959d525e7b3f90769d0ac8b72a/infra/staging-edge)
+and [retirement configuration](../../infra/staging-edge/) separate.
+Do not use retirement configuration to import or repair the app route.
 
 ## Verify the protected route
 
@@ -22,7 +21,7 @@ An offline test or a release smoke result cannot establish state ownership.
    and principal, even under different names. Stop on missing evidence,
    overlapping ownership or concurrent writes.
 
-| Expected configuration | State prefix | What to verify |
+| Before adoption | State prefix | What to verify |
 | --- | --- | --- |
 | Address and edge | `staging-edge-ip`, `staging-edge` | IP owner, frontend, backend, IAP reviewer, old endpoint and marker grant |
 | Bootstrap | `cloud-run/bootstrap` | Deletion-protected marker service |
@@ -34,9 +33,10 @@ Verify versioning, recovery and authorized readers of the edge state. A
 future state write will persist the service policy read by the data source,
 even though this root manages only the IAP agent's invocation grant.
 
-## Review the plan without applying
+## Review adoption before retirement
 
-Use a fresh checkout with the pinned tools and verified existing edge state.
+Use a fresh checkout of the adoption revision with the pinned tools and
+verified edge state.
 Supply the existing approved reviewer through the protected
 `TF_VAR_staging_iap_member` environment variable. Run privately in
 `infra/staging-edge`, outside CI. Keep logs and plan files restricted.
@@ -72,12 +72,49 @@ Inspect the full plan. An unlocked plan is speculative. Never apply it.
    redirects and the signed-in synthetic sample. Recover routing only to a
    verified app revision. Never route traffic back to the marker or revert
    wholesale to a commit that restores automatic edge applies.
-3. After independent verification, review a **separate** retirement plan.
-   Confirm no remaining consumers, remove only the legacy invocation grant
-   and endpoint, then address deletion protection and the isolated marker
-   service in the bootstrap state. Preserve the state buckets, address,
-   frontend, app, approved access, shared identities and DNS. Recheck
-   serving traffic, access and state after each authorized change.
+3. Verify no consumers remain, including other load balancers, direct callers
+   and old jobs. Confirm effective denial for retired CI identities. Record
+   the approved recovery path, current state generations and rollback owner.
+
+## Retire the marker in order
+
+Use a fresh full plan for **each** change. Require independent review and
+owner approval for that exact locked plan. Stop on unexpected differences,
+unknown values, stale evidence or changes in another root. Keep operator
+plans, identities and rollback evidence private. No targeted plans, state
+removals or whole-root destroy commands.
+
+1. **Detach the marker.** In `staging-edge` require precisely these two
+   deletes and nine unchanged managed resources, with no imports. Check
+   both remote IDs before deleting anything.
+
+   | Address | Required target |
+   | --- | --- |
+   | `google_cloud_run_v2_service_iam_member.iap_invoker` | IAP agent's individual invoker grant on `principle-staging-marker` only |
+   | `google_compute_region_network_endpoint_group.marker` | Legacy regional endpoint `principle-staging-edge` targeting the marker |
+
+   Preserve the same-named global frontend and backend, app endpoint and
+   invocation grant, reviewers, TLS, DNS, static address, shared identities
+   and both state buckets. Confirm a clean edge plan and that neither
+   legacy resource remains. The bootstrap service stays protected here.
+2. **Release deletion protection separately.** In `cloud-run/bootstrap`
+   require exactly one resource, `google_cloud_run_v2_service.marker`.
+   Verify the existing service, immutable image, template and traffic.
+   Only the deletion protection flag may change from true to false.
+   Reject a new revision, image, grant or traffic change. Verify the flag
+   is false in the saved state before considering deletion.
+3. **Remove the service.** With protection released, retain the original
+   backend and provider and omit the service declaration. Require a single
+   delete for the exact marker service. Check its attached policy before
+   deletion. Verify the service is absent and the bootstrap state is empty
+   before removing the root and its dedicated offline check from the repo.
+
+After each change, verify the protected route, serving revision, digest,
+signed-in sample, signed-out redirects and state ownership again. On a
+partial result, stop and reconcile actual resources against state. Do not
+replay a stale plan. If the service survives a failed or deferred deletion,
+review a protection-only restoration. Keep customer traffic on a verified
+app revision throughout.
 
 ## Evidence to retain
 

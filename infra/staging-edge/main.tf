@@ -40,16 +40,6 @@ data "google_compute_global_address" "edge" {
   name = local.name
 }
 
-# Keep the legacy addresses until the separate marker retirement plan.
-resource "google_compute_region_network_endpoint_group" "marker" {
-  name                  = local.name
-  region                = "us-central1"
-  network_endpoint_type = "SERVERLESS"
-  cloud_run {
-    service = "principle-staging-marker"
-  }
-}
-
 resource "google_compute_backend_service" "edge" {
   name                  = local.name
   load_balancing_scheme = "EXTERNAL_MANAGED"
@@ -62,14 +52,6 @@ resource "google_compute_backend_service" "edge" {
   iap {
     enabled = true
   }
-}
-
-resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
-  project  = local.project
-  location = "us-central1"
-  name     = "principle-staging-marker"
-  role     = "roles/run.invoker"
-  member   = local.iap_agent
 }
 
 resource "google_iap_web_backend_service_iam_member" "reviewer" {
