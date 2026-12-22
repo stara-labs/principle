@@ -7,6 +7,8 @@ from the [operator root](../main.tf). Use the
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -17,6 +19,10 @@ flowchart TD
     Plan --> Bootstrap["No service or runtime grants"]
     Plan --> Protected["IAP and pinned config"]
     Plan --> Rejected["Expected input error"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Inputs entry
 ```
 
 The bootstrap checks require no service, config access, reviewer binding

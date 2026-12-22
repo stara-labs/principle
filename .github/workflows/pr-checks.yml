@@ -54,7 +54,12 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
       - name: Validate staging HTTPS without cloud credentials
-        run: bash tests/ops/staging-edge.test.sh
+        working-directory: infra/staging-edge
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          tofu test
       - name: Test staging database role isolation on disposable PostgreSQL
         run: bash tests/ops/staging-db-roles.test.sh
       - name: Test staging release guards without cloud credentials

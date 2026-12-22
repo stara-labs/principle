@@ -8,6 +8,8 @@ Google provider. This root creates no database, workload or IAM grant.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -20,6 +22,10 @@ flowchart TD
     VPC --> Peer
     Subnet --> Workloads["Direct VPC egress"]
     Peer --> DB["Private Cloud SQL"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class VPC entry
 ```
 
 There are no input variables or exported outputs. The

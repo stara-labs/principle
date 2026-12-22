@@ -137,15 +137,15 @@ run "reject_conditional_invoker" {
   expect_failures = [data.google_cloud_run_v2_service_iam_policy.app]
 }
 
-run "adopt_the_app_service_binding" {
+run "bind_only_the_customer_service" {
   command = plan
   assert {
     condition     = google_cloud_run_v2_service_iam_member.app_iap_invoker.name == "principle-staging-app"
-    error_message = "The imported grant must stay on the customer service."
+    error_message = "The IAP invoker grant must stay on the customer service."
   }
 }
 
-run "adopt_only_invocation" {
+run "grant_only_invocation" {
   command = plan
   assert {
     condition     = google_cloud_run_v2_service_iam_member.app_iap_invoker.role == "roles/run.invoker"
@@ -153,10 +153,10 @@ run "adopt_only_invocation" {
   }
 }
 
-run "adopt_only_the_iap_agent" {
+run "grant_only_the_iap_agent" {
   command = plan
   assert {
     condition     = google_cloud_run_v2_service_iam_member.app_iap_invoker.member == "serviceAccount:service-819610010044@gcp-sa-iap.iam.gserviceaccount.com"
-    error_message = "Only adopt the existing IAP agent's membership."
+    error_message = "Preserve the existing IAP agent's membership."
   }
 }

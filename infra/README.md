@@ -9,7 +9,8 @@ root calls it. Production has no configured destination or deployment path.
 
 ## How the staging roots connect
 
-The arrows show dependencies between configured resources. The customer
+Thicker indigo borders mark starting points. Arrows show dependencies
+between configured resources. The customer
 app root owns the database. The protected route excludes the marker.
 The [modules directory](modules/) contains the standalone destination check.
 None of these roots imports it.
@@ -17,6 +18,8 @@ None of these roots imports it.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -30,6 +33,10 @@ flowchart TD
     App --> SQL
     Network["Private network"] --> App
     Network --> Admin
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Config,Network entry
 ```
 
 ### Customer address files
@@ -58,10 +65,12 @@ The proposed directories are relative to `infra/environments/staging/`.
 | [Operator](staging-admin/) | app · `cloud-run/operator` | `operator/` | Separate address, HTTPS and IAP, registry, secret container, identities and gated service, grants and federation |
 | [Legacy bootstrap](staging/) | edge · `cloud-run/bootstrap` | Retire under PRI-77 | Deletion-protected `google_cloud_run_v2_service.marker` |
 
-[PRI-77](../docs/decisions/pri-77-staging-edge-closeout.md) owns adoption of
+The [edge root](staging-edge/) declares
 `google_compute_region_network_endpoint_group.app` and
 `google_cloud_run_v2_service_iam_member.app_iap_invoker` in the edge state.
-It also owns retirement of that state's `google_compute_region_network_endpoint_group.marker`
+Use this configuration only after verifying adoption. The import blocks
+are historical. Follow [PRI-77](../docs/decisions/pri-77-staging-edge-closeout.md)
+for separate retirement of `google_compute_region_network_endpoint_group.marker`
 and `google_cloud_run_v2_service_iam_member.iap_invoker` and the bootstrap
 service. Never rename a marker into an app resource or copy it to production.
 
