@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+# Do not run a different version of the validator than the one being committed.
+if ! git diff --quiet -- .githooks/pre-commit scripts/docs; then
+  echo "Finish staging or restore unstaged hook and documentation tooling edits." >&2
+  exit 1
+fi
+exec node scripts/docs/guides.ts --staged

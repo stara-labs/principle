@@ -60,6 +60,41 @@ helper bodies but does not follow calls, expand data tables or parse shell, SQL
 or OpenTofu. Review those separately. Compare runner results, skips, timings and
 per-suite coverage before and after refactors. This is a review aid only.
 
+## Directory guides
+
+Run these commands from the repository root after [hook setup](../../CONTRIBUTING.md#directory-guides).
+
+```sh
+npm run docs:generate                       # Update only the generated inventory
+npm run docs:check                          # Check tracked working files
+node scripts/docs/guides.ts --staged        # Recheck exactly what the hook sees
+node --test tests/ops/directory-guides.test.ts
+```
+
+- Add each new file to Git before generating. Explain its purpose in its
+  directory README and link each direct file and subdirectory. Use ordinary
+  Markdown links and ATX headings. Document address files from the
+  [infrastructure guide](../../infra/README.md) because that root has a
+  dedicated deployment trigger.
+- Include a Mermaid flowchart or sequence diagram for application code and
+  OpenTofu roots. Name each SQL file in its diagram. Show the real referenced
+  tables for application queries and any tables defined by bootstrap SQL.
+  Link to the [database reference](database.md). Do not infer a foreign key
+  from a privilege check or a join.
+- The offline check compares the file list, explicit module exports, SQL name
+  references, links, heading anchors, diagram presence and relationship shapes.
+  It cannot verify prose, rendering or actual database privileges. Review the
+  rendered README and expanded diagrams in GitHub. For schema changes, run
+  [the migration-backed checks](database.md#updating-this-reference). The
+  required `db:erd:check` also verifies complete child-column lists on manual
+  relationship lines against the same disposable PostgreSQL catalog.
+- The hook reads tracked files from the Git index, including linked targets.
+  If a repair only exists on disk, stage it and repeat the staged check.
+  With partially staged source changes, generate from the intended source
+  and stage only matching inventory changes. Finish staging changes to the
+  checker itself before committing. CI independently runs the working-file
+  check and disposable hook tests.
+
 ## Readability checks
 
 Run from the repository root after installing dependencies and fetching the base.
