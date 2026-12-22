@@ -112,7 +112,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`infra/staging-admin`](../../infra/staging-admin/README.md)
 
 - [`.terraform.lock.hcl`](../../infra/staging-admin/.terraform.lock.hcl)
-- [`bootstrap.sql`](../../infra/staging-admin/bootstrap.sql) — `firm_access.approvals`, `firm_access.initial_handoffs`, `firm_access.invitations`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.organizations`, `firm_access.panel_issue`, `operator_test.receipts`, `operator_test.receive`
+- [`bootstrap.sql`](../../infra/staging-admin/bootstrap.sql) — `firm_access.approvals`, `firm_access.initial_handoffs`, `firm_access.invitations`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.organizations`, `firm_access.panel_issue`, `firm_access.pending_staff`, `operator_test.receipts`, `operator_test.receive`
 - [`edge.tf`](../../infra/staging-admin/edge.tf)
 - [`federation.tf`](../../infra/staging-admin/federation.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
@@ -126,7 +126,10 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`.terraform.lock.hcl`](../../infra/staging-app/.terraform.lock.hcl)
 - [`bootstrap-roles.sql`](../../infra/staging-app/bootstrap-roles.sql)
 - [`main.tf`](../../infra/staging-app/main.tf)
+- [`prepare-onboarding.sql`](../../infra/staging-app/prepare-onboarding.sql)
 - [`private-db-bootstrap.md`](../../infra/staging-app/private-db-bootstrap.md)
+- [`retire-onboarding-grants.sql`](../../infra/staging-app/retire-onboarding-grants.sql)
+- [`verify-onboarding-owner.sql`](../../infra/staging-app/verify-onboarding-owner.sql)
 
 ## [`infra/staging-app-network`](../../infra/staging-app-network/README.md)
 

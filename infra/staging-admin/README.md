@@ -142,15 +142,14 @@ Require separate owner approval for each live change. No apply in CI.
 2. Hold the database upgrade until the shared 002 job and rollback path are
    replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
    Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Install the approved onboarding profile through 008 using migration-only
-   authority, then
-   have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
-   on that staging instance. Separately approve and time-limit the owner's
-   schema USAGE and SET on `principle_access_owner` for that script. Remove
-   those temporary rights, the migrator's SET grants and both schema owners'
-   database CREATE after setup. Verify removal on failure too and recheck
-   ordinary migration before resuming releases. Require isolated database permissions, no inherited
-   privileges and private connectivity. Register approved actor UUIDs against
+   Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade)
+   to install the approved onboarding profile through 008 as migrator. Retire
+   migration rights even on failure. Separately approve [bootstrap.sql](bootstrap.sql).
+   It validates the same owner and database, uses temporary role switching and
+   database CREATE only inside its transaction and leaves all operator logins
+   disabled. Recheck ordinary migration before resuming releases. Require
+   isolated database permissions, no inherited privileges and private
+   connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
    identity service can register a revocable MFA session. The trusted approval
    process must supply verified firm and recipient evidence. Neither exists in

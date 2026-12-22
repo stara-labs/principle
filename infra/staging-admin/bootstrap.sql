@@ -1,12 +1,35 @@
--- One-time staging database owner action after migration 004. No passwords.
+-- One-time staging owner transaction after 008. No passwords or operator login.
+\set ON_ERROR_STOP on
 BEGIN;
+SET LOCAL search_path = pg_catalog, pg_temp;
+\ir ../staging-app/verify-onboarding-owner.sql
+
 DO $$
 BEGIN
-  IF current_database() <> 'principle_staging' OR
-     to_regprocedure('firm_access.operator_binding(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION 'staging onboarding schema required';
+  IF EXISTS (
+    SELECT FROM pg_roles r WHERE rolname IN ('principle_access_owner', 'principle_audit_owner')
+      AND (pg_has_role('principle_staging_migrator', r.oid, 'MEMBER')
+        OR pg_has_role(current_user, r.oid, 'SET, USAGE')
+        OR has_database_privilege(r.oid, current_database(), 'CREATE'))
+  ) THEN
+    RAISE EXCEPTION 'Retire migration privileges before operator setup';
   END IF;
 END $$;
+
+-- Resolve protected routines as their owner. The database owner never
+-- receives direct USAGE on firm_access. Temporary rights end before commit.
+GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+GRANT CREATE ON DATABASE principle_staging TO principle_access_owner;
+SET LOCAL ROLE principle_access_owner;
+DO $$
+BEGIN
+  IF to_regprocedure('firm_access.operator_binding(uuid,text)') IS NULL
+     OR to_regprocedure('firm_access.pending_staff(bytea,text,text,uuid[])') IS NULL THEN
+    RAISE EXCEPTION 'Staging onboarding schema through 008 required';
+  END IF;
+END $$;
+RESET ROLE;
+SET LOCAL createrole_self_grant = '';
 CREATE ROLE principle_staging_operator_primary NOLOGIN;
 CREATE ROLE principle_staging_operator_backup NOLOGIN;
 CREATE ROLE principle_staging_operator_observer NOLOGIN;
@@ -49,4 +72,15 @@ END $$;
 REVOKE ALL ON FUNCTION operator_test.receive(uuid,uuid,uuid,text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA operator_test TO principle_staging_operator_observer;
 GRANT EXECUTE ON FUNCTION operator_test.receive(uuid,uuid,uuid,text) TO principle_staging_operator_observer;
+RESET ROLE;
+REVOKE SET OPTION FOR principle_access_owner FROM CURRENT_USER;
+REVOKE CREATE ON DATABASE principle_staging FROM principle_access_owner;
+DO $$
+BEGIN
+  IF pg_has_role(current_user, 'principle_access_owner', 'SET, USAGE')
+     OR has_database_privilege('principle_access_owner', current_database(), 'CREATE')
+     OR has_schema_privilege(current_user, 'firm_access', 'USAGE') THEN
+    RAISE EXCEPTION 'Temporary bootstrap rights remain';
+  END IF;
+END $$;
 COMMIT;

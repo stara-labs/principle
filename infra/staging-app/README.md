@@ -18,6 +18,9 @@ No SQL password or secret version payload belongs in this root or CI output.
 | [main.tf](main.tf) | Private database, registry, three workload identities, service, jobs and scoped grants. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [bootstrap-roles.sql](bootstrap-roles.sql) | Creates the two database roles with login disabled and limits public access. |
+| [verify-onboarding-owner.sql](verify-onboarding-owner.sql) | Checks the signed-off database and owner OIDs inside each owner transaction. |
+| [prepare-onboarding.sql](prepare-onboarding.sql) | Creates isolated roles and temporary migration grants after 002. |
+| [retire-onboarding-grants.sql](retire-onboarding-grants.sql) | Revokes migration authority and checks effective rights on completion or abort. |
 | [private-db-bootstrap.md](private-db-bootstrap.md) | Approved owner path, verification and cleanup for the initial private database. |
 | [tests/](tests/) | Mock bootstrap, release and existing-workload plans. |
 
@@ -44,16 +47,19 @@ flowchart TD
     Smoke -->|Invoke| Service
     Tools["Database tools"] --> Migration["Migration job"]
     Roles["bootstrap-roles.sql"] -->|Create roles| DB["Private PostgreSQL"]
+    Prepare["prepare-onboarding.sql"] -->|Before upgrade| Check["verify-onboarding-owner.sql"]
+    Retire["retire-onboarding-grants.sql"] -->|After attempt| Check
+    Check -->|Verify owner and database| DB
     Service --> Runtime["Runtime role"] --> DB
     Migration --> Migrator["Migrator role"] --> DB
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class App,Tools,Roles entry
+    class App,Tools,Roles,Prepare,Retire entry
 ```
 
-The smoke job has no database secret. The role script creates no tables.
-It sets default `SELECT` privileges for the runtime role on future tables
+The smoke job has no database secret. The owner scripts create no tables.
+The initial bootstrap sets default `SELECT` privileges for the runtime role on future tables
 the migrator creates in `public`. See [database migrations](../../deploy/database/)
 and the [generated ERDs](../../docs/engineering/database.md) for table ownership.
 

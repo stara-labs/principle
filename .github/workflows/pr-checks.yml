@@ -103,6 +103,7 @@ jobs:
         run: |
           docker build --target database-tools -t "$PRI20_APP_IMAGE-tools" .
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/migration-runner.test.sh
+          DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/staging-onboarding.test.sh
       - name: Check database diagrams against migrated PostgreSQL 17
         timeout-minutes: 5
         run: |

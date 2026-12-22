@@ -368,23 +368,14 @@ SQL
   release_job
   verify_customer
   [[ $(ledger) == "$features" ]]
-  # Rehearse explicit operator setup and retire its temporary authority.
-  owner_sql <<'SQL'
-REVOKE principle_access_owner, principle_audit_owner FROM principle_staging_migrator;
-REVOKE CREATE ON DATABASE principle_staging FROM principle_audit_owner;
-GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
-SET ROLE principle_access_owner;
-GRANT USAGE ON SCHEMA firm_access TO bootstrap_owner;
-RESET ROLE;
-SQL
-  owner_sql < infra/staging-admin/bootstrap.sql
-  owner_sql <<'SQL'
-SET ROLE principle_access_owner;
-REVOKE USAGE ON SCHEMA firm_access FROM bootstrap_owner;
-RESET ROLE;
-REVOKE SET OPTION FOR principle_access_owner FROM CURRENT_USER;
-REVOKE CREATE ON DATABASE principle_staging FROM principle_access_owner;
-SQL
+  # Exercise the same owner cleanup and bootstrap on the 011 profile.
+  source tests/ops/onboarding-scripts.sh
+  copy_onboarding_scripts "$cid"
+  owner_oid=$(sql -c "SELECT 'bootstrap_owner'::regrole::oid")
+  database_oid=$(sql -c "SELECT oid FROM pg_database WHERE datname=current_database()")
+  owner_inputs=(-v expected_owner_oid="$owner_oid" -v expected_database_oid="$database_oid")
+  owner_sql "${owner_inputs[@]}" -f /tmp/staging-app/retire-onboarding-grants.sql
+  owner_sql "${owner_inputs[@]}" -f /tmp/staging-admin/bootstrap.sql
   echo 'Temporary operator bootstrap role switching is retired'
   [[ $(owner_sql -c "SELECT pg_has_role(current_user,'principle_access_owner','SET')") == f ]]
   echo 'Temporary operator bootstrap schema usage is retired'
