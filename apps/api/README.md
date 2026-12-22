@@ -15,6 +15,13 @@ features. The [operator service](../operator/README.md) has its own entry point.
 ## What starts the server
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
     Start["npm start in apps/api"] --> Main["server.ts"]
     Main -->|"optional database"| DB["openDatabasePool → createDatabase"]

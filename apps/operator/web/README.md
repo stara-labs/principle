@@ -6,6 +6,13 @@ The protected server serves the same HTML for both pages. The browser chooses
 a view from the path after the server has checked access.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
     Onboard["GET /internal/onboarding"] --> Server["Protected server read"]
     Features["GET /internal/features"] --> Server

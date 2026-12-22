@@ -13,6 +13,13 @@ only when its server registers the route and the caller has access.
 ## Follow a request
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TB
     Web["Customer browser"] -->|"GET /api/records/sample-return"| API["Customer API"]
     API --> Records["Record repository"]

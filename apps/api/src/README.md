@@ -17,6 +17,13 @@ outcomes.
 | [database/](database/README.md) | Repositories compile record reads, call protected database functions and validate returned rows. |
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart LR
     Get["GET request"] --> Router["createApiServer"]
     Router -->|"GET /health"| Live["200, no database read"]
@@ -41,6 +48,13 @@ entry off, the factory registers no feature routes. With it on, missing
 required adapters or reused pools stop startup.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
     Host["onboarding(candidate)"] --> Settings["resolveFeatures"]
     Settings -->|"organization enabled"| Register["Register feature handlers"]

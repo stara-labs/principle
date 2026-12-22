@@ -9,6 +9,13 @@ A React branch alone cannot make a path available on the server.
 ## Sample and previews
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
   App["App reads pathname"] -->|Home| Record["SampleRecordView"]
   App -->|CPA preview| CPA["ShellPreview with sample child"]
@@ -39,6 +46,13 @@ does not register them. The server checks each request even when a button
 is visible.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
   Invite["/activate or /join"] --> Setup["InitialActivation"]
   Return["/sign-in"] --> SignIn["SignIn"]

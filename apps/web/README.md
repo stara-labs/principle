@@ -8,6 +8,13 @@ has its own build and server.
 ## What serves a request?
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
   Input["index.html, React source and public assets"] --> Vite["Vite build"]
   Vite --> Files["dist"]
