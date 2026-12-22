@@ -1,7 +1,7 @@
 import { resolveFeatures } from '../../../../apps/api/src/features.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activationAccess } from '../../../../apps/api/src/database/activation.repository.ts';
+import { activationAccess, signIn } from '../../../../apps/api/src/database/activation.repository.ts';
 import { returnedRows } from '../../fixtures/repository.ts';
 
 const firm = '11111111-1111-4111-8111-111111111111';
@@ -32,16 +32,35 @@ for (const [reason, rows] of [
     assert.equal(await activationAccess(returnedRows(t, rows)).label(firm, invitation), undefined));
 }
 
+const proof = {
+  organizationId: firm, invitationId: invitation, approvalId: approval,
+  issuer: 'issuer', tenant: row.tenant, subject: 'member', email: row.work_email,
+  authenticatedAt: 1, exp: 2,
+} as const;
+
 for (const [reason, rows] of [
   ['missing', []], ['ambiguous', [{ membership: firm }, { membership: invitation }]], ['invalid', [{ membership: true }]],
 ] as const) {
   test('activation rejects ' + reason + ' membership', async t => {
     const access = activationAccess(returnedRows(t, rows));
-    const accepted = await access.activate({ organizationId: firm, invitationId: invitation, approvalId: approval,
-      issuer: 'issuer', tenant: row.tenant, subject: 'member', email: row.work_email, timedActivation: false, authenticatedAt: 1, exp: 2 }, Buffer.alloc(32));
+    const accepted = await access.activate({ ...proof, timedActivation: false }, Buffer.alloc(32));
     assert.equal(accepted, null);
   });
 }
+
+test('a denied timed activation never retries the legacy signature', async t => {
+  const verifier = returnedRows(t, [{ membership: null }]);
+  const query = t.mock.method(verifier, 'query');
+  await activationAccess(verifier).activate({ ...proof, timedActivation: true }, Buffer.alloc(32));
+  assert.equal(query.mock.callCount(), 1);
+});
+
+test('a denied member sign-in never retries the administrator-only signature', async t => {
+  const verifier = returnedRows(t, [{ member: null }]);
+  const query = t.mock.method(verifier, 'query');
+  await signIn(verifier, proof, Buffer.alloc(32), memberEntry);
+  assert.equal(query.mock.callCount(), 1);
+});
 
 const staff = { organization_id: firm, invitation_id: invitation, project: row.project,
   tenant: row.tenant, work_email: 'staff@example.test', label: 'North Example' };

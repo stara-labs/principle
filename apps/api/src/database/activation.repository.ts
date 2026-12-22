@@ -32,6 +32,23 @@ function validSubject(subject: string) {
   return !!subject.trim() && subject.isWellFormed() && !subject.includes('\0') && subject.length <= 128;
 }
 
+// The final context read selects the installed signature. Never retry the
+// legacy call after a denial, missing grant or uncertain write.
+function activationCommand(verified: VerifiedInvitation, digest: Buffer) {
+  const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
+  const binding = [organizationId, invitationId, approvalId, issuer, tenant, subject, email];
+  if (verified.timedActivation) {
+    return {
+      sql: 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS membership',
+      parameters: [...binding, verified.authenticatedAt, exp, digest],
+    };
+  }
+  return {
+    sql: 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
+    parameters: [...binding, exp, digest],
+  };
+}
+
 // The verifier has function access only. No connection is held across provider calls.
 function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
   return {
@@ -76,14 +93,8 @@ function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
     },
     // One autocommit statement owns the locked transition and required receipt.
     async activate(verified: VerifiedInvitation, digest: Buffer) {
-      const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
-      // The final context read selects the installed contract. Never retry
-      // the legacy call after a denial, missing grant or uncertain write.
-      const binding = [organizationId, invitationId, approvalId, issuer, tenant, subject, email];
-      const { rows } = await verifier.query<{ membership: unknown }>(
-        verified.timedActivation ? 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS membership'
-          : 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
-        verified.timedActivation ? [...binding, verified.authenticatedAt, exp, digest] : [...binding, exp, digest]);
+      const { sql, parameters } = activationCommand(verified, digest);
+      const { rows } = await verifier.query<{ membership: unknown }>(sql, parameters);
       return rows.length === 1 && identifier(rows[0].membership) ? rows[0].membership : null;
     },
   };
@@ -93,15 +104,26 @@ type ReturnProof = Pick<VerifiedInvitation, 'issuer' | 'tenant' | 'subject' | 'e
   authenticatedAt: number;
 };
 
+function signInCommand(proof: ReturnProof, digest: Buffer, memberEntry?: FirmEntitlement) {
+  const { issuer, tenant, subject, email, authenticatedAt, exp } = proof;
+  const parameters = [issuer, tenant, subject, email, authenticatedAt, exp, digest];
+  if (memberEntry) {
+    return {
+      sql: 'SELECT firm_access.sign_in_with_members($1,$2,$3,$4,$5,$6,$7,$8) AS member',
+      parameters: [...parameters, rolloutFirms(memberEntry)],
+    };
+  }
+  return {
+    sql: 'SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
+    parameters,
+  };
+}
+
 // A return never calls activation. The protected function atomically rotates
 // this identity's prior handles and records its own receipt.
 async function signIn(verifier: Pool, proof: ReturnProof, digest: Buffer, memberEntry?: FirmEntitlement) {
-  const { issuer, tenant, subject, email, authenticatedAt, exp } = proof;
-  const parameters = [issuer, tenant, subject, email, authenticatedAt, exp, digest];
-  const { rows } = await verifier.query<{ member: unknown }>(
-    memberEntry ? 'SELECT firm_access.sign_in_with_members($1,$2,$3,$4,$5,$6,$7,$8) AS member'
-      : 'SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
-    memberEntry ? [...parameters, rolloutFirms(memberEntry)] : parameters);
+  const { sql, parameters } = signInCommand(proof, digest, memberEntry);
+  const { rows } = await verifier.query<{ member: unknown }>(sql, parameters);
   return rows.length === 1 && identifier(rows[0].member);
 }
 
