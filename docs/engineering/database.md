@@ -39,6 +39,18 @@ suspension requires authentication after `reactivated_at`.
 
 <!-- erd:tables firm_access organizations identity_tenants invitations identities memberships sessions -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     organizations {
         uuid id PK
@@ -124,6 +136,18 @@ receipts live in [a separate schema](#protected-audit).
 
 <!-- erd:tables firm_access operators operator_sessions events -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     operators {
         oid login_oid PK
@@ -164,6 +188,18 @@ uncancelled initial invitation per organization.
 
 <!-- erd:tables firm_access approvals initial_checks initial_handoffs -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     approvals {
         uuid id PK
@@ -207,6 +243,18 @@ references the parent's `(organization_id, id)`.
 
 <!-- erd:tables firm_access staff_invitations staff_actions membership_actions -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     staff_invitations {
         uuid id PK
@@ -336,6 +384,18 @@ for the checks required on each request.
 
 <!-- erd:tables firm_access feature_releases feature_operators firm_features -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     feature_releases {
         text feature PK
@@ -367,6 +427,18 @@ independently.
 
 <!-- erd:tables protected_audit events initial_delivery diagnostics membership_effects membership_notices -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     events {
         uuid receipt_id PK
@@ -438,6 +510,18 @@ index limits expiry receipts to one per invitation.
 
 <!-- erd:tables protected_audit staff_issuance staff_failures -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     staff_issuance {
         uuid receipt_id PK
@@ -475,6 +559,18 @@ of an assignment. Core holds and the two-year retention period apply.
 
 <!-- erd:tables protected_audit feature_events -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     feature_events {
         uuid receipt_id PK
@@ -507,6 +603,18 @@ cannot hold or purge them. A claimed firm must never determine custody.
 
 <!-- erd:tables protected_audit custodians case_targets purges -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     custodians {
         uuid organization_id PK, FK
@@ -550,6 +658,18 @@ holds synthetic records. These tables have no foreign keys.
 
 <!-- erd:tables public schema_migrations migration_history synthetic_records -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     schema_migrations {
         integer version PK
@@ -572,6 +692,18 @@ against the pending invitation. The table has no foreign key.
 
 <!-- erd:tables operator_test receipts -->
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     receipts {
         uuid attempt PK
