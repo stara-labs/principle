@@ -84,6 +84,13 @@ jobs:
           tofu -chdir=infra/staging-admin validate
           tofu -chdir=infra/staging-admin test
           bash tests/ops/staging-admin-release.test.sh
+      - name: Check staging baseline job definitions without credentials
+        working-directory: infra/staging-baseline
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          tofu test
       - name: Verify packaged app on an unseeded database
         timeout-minutes: 10
         env:
@@ -98,7 +105,16 @@ jobs:
           docker build --target database-tools -t "$PRI20_APP_IMAGE-tools" .
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/migration-runner.test.sh
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/staging-onboarding.test.sh
-          DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/staging-baseline.test.sh
+      - name: Compare a private 002 baseline with a disposable PostgreSQL 17 restore
+        timeout-minutes: 10
+        env:
+          PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          node --test tests/ops/staging-baseline-job.test.ts
+          export DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" BASELINE_IMAGE="$PRI20_APP_IMAGE-baseline"
+          docker build --target staging-baseline -t "$BASELINE_IMAGE" .
+          bash tests/ops/staging-baseline-image.test.sh
+          bash tests/ops/staging-baseline.test.sh
       - name: Check database diagrams against migrated PostgreSQL 17
         timeout-minutes: 5
         run: |

@@ -37,9 +37,17 @@ async function scopedLogins(owner: string, port: number) {
   if (!path || !isAbsolute(path) || !host || (host !== '127.0.0.1' && !isAbsolute(host)) ||
       /[:\\*\r\n]/.test(host)) throw new Error('Approved local connection required');
 
+  return parseLogins(await privateFile(path), host, port, owner);
+}
+
+function parseOwner(contents: string, host: string, port: number, owner: string) {
+  return login([contents.replace(/\r?\n$/, '')], host, port, owner);
+}
+
+function parseLogins(contents: string, host: string, port: number, owner: string) {
   // Resolve every login before connecting. No wildcards, duplicates, unused rows
   // or implicit pgpass lookup (which can print sensitive paths on stderr).
-  const lines = (await privateFile(path)).replace(/\r?\n$/, '').split(/\r?\n/);
+  const lines = contents.replace(/\r?\n$/, '').split(/\r?\n/);
   if (lines.length !== 3) throw new Error('Expected three logins');
   const logins = {
     owner: login(lines, host, port, owner),
@@ -52,5 +60,5 @@ async function scopedLogins(owner: string, port: number) {
   return logins;
 }
 
-export { migrator, runtime, scopedLogins };
+export { migrator, runtime, scopedLogins, parseLogins, parseOwner };
 export type { Login };

@@ -137,6 +137,16 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`observed_release.tftest.hcl`](../../infra/staging-app/tests/observed_release.tftest.hcl)
 - [`staging_app.tftest.hcl`](../../infra/staging-app/tests/staging_app.tftest.hcl)
 
+## [`infra/staging-baseline`](../../infra/staging-baseline/README.md)
+
+- [`.terraform.lock.hcl`](../../infra/staging-baseline/.terraform.lock.hcl)
+- [`main.tf`](../../infra/staging-baseline/main.tf)
+
+## [`infra/staging-baseline/tests`](../../infra/staging-baseline/tests/README.md)
+
+- [`contract.tftest.hcl`](../../infra/staging-baseline/tests/contract.tftest.hcl)
+- [`selection.tftest.hcl`](../../infra/staging-baseline/tests/selection.tftest.hcl)
+
 ## [`infra/staging-edge`](../../infra/staging-edge/README.md)
 
 - [`.terraform.lock.hcl`](../../infra/staging-edge/.terraform.lock.hcl)

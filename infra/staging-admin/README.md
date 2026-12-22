@@ -147,7 +147,8 @@ Require separate owner approval for each live change. No apply in CI.
    Google-managed IAP client and service agent. Reject inherited or broad access.
 2. Hold the database upgrade until the shared 002 job and rollback path are
    replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
-   Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
+   Use the [private 002 checks](../staging-app/private-db-bootstrap.md#run-the-private-baseline-job)
+   for the restore rehearsal. Rehearse [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
    Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade)
    to install the approved onboarding profile through 008 as migrator. Retire
    migration rights even on failure. Separately approve [bootstrap.sql](bootstrap.sql).

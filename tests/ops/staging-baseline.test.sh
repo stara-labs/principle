@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${DATABASE_TOOLS_IMAGE:?set the local packaged database tools image}"
+: "${BASELINE_IMAGE:?set the local packaged staging baseline job image}"
 umask 077
 work=$(mktemp -d)
 pass_host=127.0.0.1
@@ -48,11 +49,20 @@ restore_cluster() {
 baseline() {
   local passfile=$1
   shift
-  # Mount review-only scripts into a disposable Node process, never ship them.
+  # Mount the local CLI into the disposable database tools container only.
   docker run --rm -i --pull never --user "$(id -u):$(id -g)" --network "container:$cid" \
     -v "$PWD/scripts/database/staging:/app/scripts/database/staging:ro" -v "$work:/evidence:ro" \
     -e PGHOST="$pass_host" -e PGPASSFILE="/evidence/$passfile" \
     "$DATABASE_TOOLS_IMAGE" node /app/scripts/database/staging/baseline.ts "$@"
+}
+
+packaged_job() {
+  # Keep the job's own modules and SQL. Only the test driver and disposable
+  # evidence are mounted, inside the two clusters' network-free namespace.
+  local fixture=tests/integration/fixtures/staging-baseline-job.mjs
+  docker run --rm --pull never --user "$(id -u):$(id -g)" --network "container:$cid" \
+    -v "$PWD/$fixture:/app/$fixture:ro" -v "$work:/evidence:ro" \
+    --entrypoint node "$BASELINE_IMAGE" --test "/app/$fixture"
 }
 
 # The physical copy initially shares the source verifiers. Rotate only the
@@ -143,6 +153,7 @@ restore_cluster
 fixture_passwords 5544 restore.pass
 sed 's/5432/5544/;s/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/' "$work/source" > "$work/restore"
 match 'A fresh physical copy preserves 002 and role bindings'
+packaged_job
 
 identity='separate target and approved identities'
 hold 'Source reuse is refused' "$identity" compare < "$work/source"

@@ -90,3 +90,18 @@ apps/api/src/memberships.ts
 apps/api/src/database/memberships.repository.ts
 apps/operator/
 !apps/web/src/Authenticator.tsx
+
+# Only the private baseline job needs these files. Keep local tools out.
+!scripts/
+scripts/*
+!scripts/database/
+scripts/database/*
+!scripts/database/staging/
+scripts/database/staging/*
+!scripts/database/staging/package.json
+!scripts/database/staging/job.ts
+!scripts/database/staging/cloud.ts
+!scripts/database/staging/checker.ts
+!scripts/database/staging/passfile.ts
+!scripts/database/staging/access.sql
+!scripts/database/staging/roles.sql

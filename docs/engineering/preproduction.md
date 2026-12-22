@@ -27,7 +27,7 @@ Record these results separately. A successful backup leaves recovery unverified.
   ledger, role bindings, backup settings, existing recovery points and any holds.
   If the staging schedule is already enabled, stop and reconcile with the
   owner before changing anything. Agree on a cleanup owner, time limit and cost.
-  At 002, capture the [source baseline](../../infra/staging-app/private-db-bootstrap.md#compare-the-002-restore-before-migration) before backup.
+  At 002, capture the [source baseline](../../infra/staging-app/private-db-bootstrap.md#run-the-private-baseline-job) before backup.
 - [ ] **Temporary backup.** Leave scheduled backups off on ephemeral staging.
   Use an approved [on-demand backup](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/backups)
   and record the exact ID, region, recovery point, duration and successful
@@ -41,7 +41,7 @@ Record these results separately. A successful backup leaves recovery unverified.
   counts with the source. Record which controls exist at that schema version.
   At 002, require a separately approved custodian to rotate the inherited
   passwords on the isolated copy
-  before using the restored logins. Run the [read-only comparison](../../infra/staging-app/private-db-bootstrap.md#compare-the-002-restore-before-migration)
+  before using the restored logins. Run the [read-only comparison](../../infra/staging-app/private-db-bootstrap.md#run-the-private-baseline-job)
   before any migration, seed or grant change. A 002 rehearsal cannot prove
   recovery of onboarding data.
 - [ ] **Stale restore.** Follow [PRI-68](https://linear.app/principle-tax/issue/PRI-68)
