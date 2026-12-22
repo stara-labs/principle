@@ -138,24 +138,32 @@ async function observe(target: Target) {
   });
 }
 
-async function main() {
-  const [mode, sourcePath, receiptPath] = process.argv.slice(2);
-  const compare = mode === 'compare';
-  requireCheck((compare && process.argv.length === 5) || (mode === 'capture' && process.argv.length === 3));
-  const target = approvedTarget(await text(process.stdin));
-  const source = compare ? approvedTarget(await readFile(sourcePath, 'utf8')) : target;
-  const expected = compare ? await readFile(receiptPath, 'utf8') : null;
-  if (expected !== null) {
-    requireCheck(/^staging-002:[0-9a-f]{64}\n$/.test(expected));
-    phase = 'separate target and approved identities';
-    requireCheck(target.reference !== source.reference && target.port !== source.port && sameIdentities(source, target));
-  }
-
+async function observeReceipt(source: Target, target: Target) {
   const observed = await observe(target);
   // Bind the receipt to the independently approved source, including all OIDs.
   const digest = createHash('sha256').update(JSON.stringify([source, observed])).digest('hex');
-  const receipt = 'staging-002:' + digest + '\n';
-  if (expected === null) return process.stdout.write(receipt);
+  return 'staging-002:' + digest + '\n';
+}
+
+async function main() {
+  const [mode, ...paths] = process.argv.slice(2);
+  if (mode === 'capture') {
+    requireCheck(paths.length === 0);
+    const source = approvedTarget(await text(process.stdin));
+    const receipt = await observeReceipt(source, source);
+    return process.stdout.write(receipt);
+  }
+
+  requireCheck(mode === 'compare' && paths.length === 2);
+  const [sourcePath, receiptPath] = paths;
+  const target = approvedTarget(await text(process.stdin));
+  const source = approvedTarget(await readFile(sourcePath, 'utf8'));
+  const expected = await readFile(receiptPath, 'utf8');
+  requireCheck(/^staging-002:[0-9a-f]{64}\n$/.test(expected));
+  phase = 'separate target and approved identities';
+  requireCheck(target.reference !== source.reference && target.port !== source.port && sameIdentities(source, target));
+
+  const receipt = await observeReceipt(source, target);
   phase = 'source and restore comparison';
   requireCheck(expected === receipt);
   console.log('Staging 002 baseline matches. Independent restore review required.');
