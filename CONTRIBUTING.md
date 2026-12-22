@@ -17,6 +17,9 @@ and how to prove it before changing files. Use this guide for both human and age
 
 ## Tests
 
+[Keep regression tests tied to supported behavior](docs/engineering/standards.md#test-lifetime).
+Record when temporary checks can be removed. Archive completed prototypes with their discovery evidence.
+
 Write [one named assertion per behavior](docs/engineering/testing.md#one-behavior-per-test).
 Use fresh fixtures and register cleanup before anything can fail. Explain ordered
 safety checks that must stay together.

@@ -21,6 +21,24 @@ runtime images. Authorized demos and seeds have separate entry points and enviro
 See [test isolation](../decisions/pri-56-test-isolation.md) and the
 [synthetic dependency inventory](../decisions/pri-81-synthetic-dependency-inventory.md).
 
+## Test lifetime
+
+For each permanent test, name the supported behavior that could regress and
+the failure the test would catch. This includes denied access, upgrades from
+supported versions, recovery and rollback.
+
+| Kind of evidence | Where it belongs | When to revisit it |
+| --- | --- | --- |
+| Regression | The suite that exercises the real entry point | When the behavior or supported versions change |
+| Temporary compatibility | A test beside the affected suite, with an owner and a verifiable retirement condition in the runbook or issue | When the last supported caller or restore path leaves the old mode |
+| One-time cutover | The release runbook and a reviewed, pinned check run on demand | After verifying the transition, retain the receipt and any recurring safety checks |
+| Discovery prototype | The discovery record with a commit link, replay instructions and limitations | When application tests take over, archive the original source in Git history |
+
+When retiring a check, verify its callers and document the remaining coverage
+or why the behavior ended. For example, after switching migration images,
+reject a missing image pin and keep testing that an app rollback preserves
+the migration job. See [the cutover sequence](../../infra/staging-app/README.md#independent-migration-image-pri-84).
+
 ## Implementation review
 
 Use the simplest design that meets the agreed behavior and security needs.
