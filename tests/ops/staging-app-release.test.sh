@@ -261,6 +261,7 @@ rm "$tmp/deployed"
 check_candidate 0 candidate-smoke candidate-smoke confirmed
 expect_rejection 'automatic release must preserve the migration job' grep -q '^jobs update principle-staging-app-migration' "$tmp/calls"
 grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
+export GITHUB_OUTPUT="$tmp/promotion-output"
 FIXTURE_HEAD=wrong expect_rejection 'promotion stale head' bash scripts/ci/promote-staging-app.sh
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fxq 'Staging promotion: Traffic update not attempted.'
 FIXTURE_IAP_ENABLED=false expect_rejection 'disabled IAP' bash scripts/ci/promote-staging-app.sh
@@ -280,7 +281,13 @@ FIXTURE_SERVING_SMOKE=fail expect_rejection 'failed serving smoke' bash scripts/
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'Exact revision and digest observed at 100%; postchecks did not complete.'
 [[ -e "$tmp/promoted" && -e "$tmp/serving-smoked" ]]
 rm "$tmp/promoted" "$tmp/serving-smoked"
+[[ ! -s "$GITHUB_OUTPUT" ]] || { echo 'Failed promotion emitted a verified revision' >&2; exit 1; }
 bash scripts/ci/promote-staging-app.sh
+[[ "$(cat "$GITHUB_OUTPUT")" == 'verified_revision=principle-staging-app-42-1' ]] || {
+  echo 'Verified revision did not match the serving attempt' >&2
+  exit 1
+}
 [[ -e "$tmp/serving-smoked" ]]
 tail -n1 "$GITHUB_STEP_SUMMARY" | grep -Fq 'private serving smoke and anonymous IAP redirects passed.'
 echo 'Promotion guards passed: immutable revision, fixed IAP route, stale head, 100% traffic and private serving smoke.'
+python3 tests/ops/staging-receipt.test.py
