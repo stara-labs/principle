@@ -6,6 +6,107 @@ and staging network, database and private services access. It manages only
 No production credentials, data, audit records, IAM or delivery adapter belong here.
 The operator uses only the [web panel](../../docs/engineering/initial-onboarding.md).
 
+## Files and release inputs
+
+| File or directory | Responsibility |
+| --- | --- |
+| [main.tf](main.tf) | Staging registry, runtime and release identities, secret container, scoped grants and the optional service. |
+| [edge.tf](edge.tf) | Separate IP, TLS frontend, IAP backend, named access and the service attachment. |
+| [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
+| [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
+| [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
+
+A null `release` omits the service. A release requires a staging admin
+`image` digest and a numeric config `version`. `operators` supplies up to
+two named IAP reviewers. `enable_release_identity` permits federation only
+with a release. The outputs are `staging_a_record` for DNS and
+`audience_backend_id` for verifying the IAP audience.
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Operator["Named operator"] --> IAP["Admin HTTPS and IAP"]
+    IAP --> Panel["Operator service"]
+    Config["Pinned config"] --> Panel
+    Panel --> Principal["Principal functions"]
+    Panel --> Observer["Observer functions"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Operator,Config entry
+```
+
+IAP admission alone grants no panel action. The service also checks the
+operator identity and session. See the
+[database access checks](../../apps/operator/server/database/README.md).
+
+## Synthetic receipt schema
+
+The SQL grants the two named backend roles access to `operator_binding`,
+`operator_queue` and `panel_issue`. Only the observer role among these three
+can call `observe_initial` and `operator_test.receive`. This bootstrap grants
+no firm feature management rights.
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
+flowchart TD
+    Handoff["initial_handoffs"] --> Match["Match pending invitation"]
+    Invite["invitations"] --> Match
+    Org["organizations"] --> Verify["Check firm and approval"]
+    Approval["approvals"] --> Verify
+    DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
+    Match --> Receive
+    Verify --> Receive
+    Receive -->|Record once| Receipt["operator_test.receipts"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Handoff,Invite,Org,Approval,DDL entry
+```
+
+The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
+for the original unknown attempt, active firm, current approval and matching,
+unexpired invitation. Only a synthetic `example.test` address can pass.
+The receiver records a timestamp once per attempt. No email is sent.
+The function joins the source records at execution time. The
+[receipt table](../../docs/engineering/database.md#baseline-and-test-sink)
+has no foreign key.
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
+erDiagram
+    receipts {
+        uuid attempt PK
+        timestamptz received_at
+    }
+```
+
 ## Check without a cloud account
 
 From this directory, using OpenTofu 1.13.10 and the committed provider lock:
@@ -17,10 +118,12 @@ tofu validate
 tofu test
 ```
 
-Run the offline release stubs with Bash 5 on Ubuntu, matching CI. Ensure
-`bash` on PATH also resolves to Bash 5 for child scripts. On macOS Bash 3.2,
-a failed conditional can continue past a missing version check under `set -e`.
-Keep the unpinned scenario as a hard failure on that shell.
+From the repository root, run `bash tests/ops/staging-admin-release.test.sh`
+with Git and jq on PATH. Use Bash 5 on Ubuntu to match CI and Bash 3.2 for
+the macOS regression check. Put the same Bash first on PATH for child scripts.
+The test replaces GitHub, Docker and Google Cloud commands with local stubs. Keep
+explicit exits for failed conditions because Bash 3.2 can continue after a
+failed `[[ ... ]]` under `set -e`.
 
 PR checks run these mock plans, [release stubs](../../tests/ops/staging-admin-release.test.sh)
 and [sink checks](../../tests/ops/operator-sink.sql) in disposable PostgreSQL.
@@ -39,8 +142,8 @@ Require separate owner approval for each live change. No apply in CI.
 2. Hold the database upgrade until the shared 002 job and rollback path are
    replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
    Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Install through 004 or the
-   later integrated onboarding version using migration-only authority, then
+   Install the approved onboarding profile through 008 using migration-only
+   authority, then
    have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
    on that staging instance. Separately approve and time-limit the owner's
    schema USAGE and SET on `principle_access_owner` for that script. Remove
@@ -84,6 +187,31 @@ Require separate owner approval for each live change. No apply in CI.
    exact approved numeric version. Missing or inconsistent metadata stops
    promotion. The workflow never reads the secret payload.
    Repeat the protected browser walkthrough for release qualification.
+
+## Verify the intended panel capabilities
+
+A ready revision and `/health/ready` confirm startup. They cannot prove that a
+named operator can use a protected page. Check the approved ledger and
+effective function privileges before the synthetic walkthrough in gate 4.
+
+- **First administrator invitations** at `/internal/onboarding` use the
+  `migrate-onboarding` profile through 008. [Bootstrap](bootstrap.sql) creates
+  disabled logins for named backends and the observer, with scoped onboarding
+  and synthetic delivery functions. It grants no feature controls. Verify
+  the actor binding, no role memberships or direct table access, and a
+  protected issue and reissue using fresh verified approvals. The external
+  MFA issuer and trusted approval intake in gate 2 remain prerequisites.
+- **Firm features** at `/internal/features` require a separately approved
+  [011 profile](../../docs/engineering/operator-service.md#firm-features)
+  and compatible pinned tools. `migrate-features` initially releases nothing
+  and assigns no operator. Verify only approved named principals can execute
+  `panel_features` and `panel_set_feature`, and check each `feature_operators`
+  assignment. The customer home reader needs `organization_features`. Match
+  each approved `feature_releases` entry to the managed customer routes.
+  Confirm a change affects only the assigned synthetic firm and that withdrawal
+  takes effect on the next protected request.
+
+Keep unqualified capabilities off. An 008 walkthrough cannot qualify 011.
 
 ## Credential cutover and rollback rehearsal
 
