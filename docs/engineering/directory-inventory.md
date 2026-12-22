@@ -105,10 +105,6 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`main.tf`](../../infra/modules/environment/main.tf)
 
-## [`infra/staging`](../../infra/staging/README.md)
-
-- [`main.tf`](../../infra/staging/main.tf)
-
 ## [`infra/staging-admin`](../../infra/staging-admin/README.md)
 
 - [`.terraform.lock.hcl`](../../infra/staging-admin/.terraform.lock.hcl)

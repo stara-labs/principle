@@ -1,9 +1,8 @@
 # Isolated staging app infrastructure
 
-This root manages the app and jobs. The protected hostname has switched to
-the app. Follow the [PRI-77 edge closeout](../../docs/decisions/pri-77-staging-edge-closeout.md)
-before any marker resource retirement. The staging app workflow can publish
-an image and verify a no-traffic candidate without applying this root.
+This root manages the customer app and jobs. The [protected edge](../staging-edge/)
+routes the staging hostname to the app. The staging app workflow can publish an
+image and verify a no-traffic candidate without applying this root.
 
 The app uses the un-targeted root Dockerfile image, pinned by digest. Cloud Run
 runs the web and API together; a separate, single-task Cloud Run job uses the
@@ -99,11 +98,12 @@ tofu test
   Verify the real API and migration clients on the private candidate before
   cutover, including cold startup and rejection of a mismatched identity.
 - Use the dedicated private, versioned app state bucket rather than another
-  prefix in the marker bucket. Confirm the app prefix has not been used in the
-  old bucket before initializing, or plan an explicit state migration.
+  prefix in the shared edge bucket. Before initializing, check the edge bucket
+  for the app prefix. If it exists, plan an explicit state migration.
   Keep the address-only workflow and shared staging state bucket in place.
   Verify the retired marker identities still lack effective Cloud Run write
-  access to the app and jobs. See [marker retirement](../staging/README.md).
+  access to the app and jobs. See the
+  [retirement record](../../docs/decisions/pri-77-staging-edge-closeout.md#retirement-record).
 - Verify the [manual staging environment](#manual-staging-environment)
   before dispatch. Use the single custom `main` branch rule with
   administrator bypass disabled.

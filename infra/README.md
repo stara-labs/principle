@@ -3,7 +3,7 @@
 [PRI-96](https://linear.app/principle-tax/issue/PRI-96) proposes sharing
 resource definitions while keeping a separate state and deployment identity
 for each environment and responsibility. **This is a migration plan.** The
-six staging roots below still own their configuration. Only the
+five staging roots below still own their configuration. Only the
 [offline destination check](#check-destinations-offline) is new. No current
 root calls it. Production has no configured destination or deployment path.
 
@@ -47,6 +47,9 @@ The [address root](staging-edge-ip/) has no input variables. Its
 pins the Google provider. The [DNS handoff](staging-edge-ip/README.md)
 explains the external A record. Keep file documentation here because changes
 inside that directory can trigger the address workflow on main.
+The DNS handoff refers to a former marker check. The current
+[PR workflow](../.github/workflows/pr-checks.yml) validates the address
+and HTTPS roots separately. The marker check retired with its root.
 
 ## State and resource map
 
@@ -63,16 +66,16 @@ The proposed directories are relative to `infra/environments/staging/`.
 | [Customer address](staging-edge-ip/) | edge · `staging-edge-ip` | `address/` | Only `google_compute_global_address.staging`, at its existing root address |
 | [Customer HTTPS](staging-edge/) | edge · `staging-edge` | `edge/` | Forwarding, proxy, certificate, TLS policy, URL map, backend, IAP reviewer binding and verified app attachment |
 | [Operator](staging-admin/) | app · `cloud-run/operator` | `operator/` | Separate address, HTTPS and IAP, registry, secret container, identities and gated service, grants and federation |
-| [Legacy bootstrap](staging/) | edge · `cloud-run/bootstrap` | Retire under PRI-77 | Deletion-protected `google_cloud_run_v2_service.marker` |
 
 The [edge root](staging-edge/) declares
 `google_compute_region_network_endpoint_group.app` and
 `google_cloud_run_v2_service_iam_member.app_iap_invoker` in the edge state.
-Use this configuration only after verifying adoption. The import blocks
-are historical. Follow [PRI-77](../docs/decisions/pri-77-staging-edge-closeout.md)
-for separate retirement of `google_compute_region_network_endpoint_group.marker`
-and `google_cloud_run_v2_service_iam_member.iap_invoker` and the bootstrap
-service. Never rename a marker into an app resource or copy it to production.
+The app attachment is already managed. Stop if a plan proposes creating it.
+
+[PRI-77](../docs/decisions/pri-77-staging-edge-closeout.md#retirement-record)
+retired the marker endpoint, its IAP invocation grant and the service.
+The edge bucket retains the empty `cloud-run/bootstrap` state and its history.
+Keep that prefix out of new configurations and migrations.
 
 Keep the customer IP in separate state. A frontend replacement must leave its
 reservation and external DNS A record intact. The edge reads the address by
@@ -142,9 +145,8 @@ existing staging configuration. At baseline `f8eecf46`, the five retained
 roots’ provider projects and GCS destinations matched the offline map. The
 earlier comparison cannot qualify a future move or establish current live state.
 
-1. Finish PRI-77 adoption, verification and retirement first. For each move,
-   obtain separate authorization, freeze writers, drain releases and check
-   all workspaces for duplicate owners. Verify versioning and recovery.
+1. For each move, obtain separate authorization, freeze writers, drain releases
+   and check all workspaces for duplicate owners. Verify versioning and recovery.
    Retain restricted backups of affected states, recording object generation,
    lineage, serial, resource IDs and IAM members. Keep raw state and plans private.
 2. Run full, untargeted comparisons against the current configuration and
