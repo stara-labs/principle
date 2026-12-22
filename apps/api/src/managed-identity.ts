@@ -1,5 +1,7 @@
 import type { AccountKey, AccountReader } from './identity.ts';
 
+type AccessTokenSource = (signal: AbortSignal) => Promise<string>;
+
 function verifiedAccount(users: unknown, key: AccountKey) {
   if (!Array.isArray(users) || users.length !== 1) return null;
   const [user] = users;
@@ -11,11 +13,12 @@ function verifiedAccount(users: unknown, key: AccountKey) {
 
 // A dedicated read-only service identity supplies a short-lived OAuth token.
 // Never derive the provider origin, project or callback from request input.
-function managedAccounts(project: string, accessToken: () => Promise<string>): AccountReader {
+function managedAccounts(project: string, accessToken: AccessTokenSource): AccountReader {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) throw new Error('Invalid identity project');
   return async (key, signal) => {
     if (key.project !== project || !/^[A-Za-z0-9_-]{1,128}$/.test(key.tenant)) return null;
-    const credential = await accessToken();
+    if (signal.aborted) return null;
+    const credential = await accessToken(signal);
     if (!credential || signal.aborted) return null;
     const endpoint = 'https://identitytoolkit.googleapis.com/v1/projects/' + project +
       '/tenants/' + key.tenant + '/accounts:lookup';
@@ -31,3 +34,4 @@ function managedAccounts(project: string, accessToken: () => Promise<string>): A
 }
 
 export { managedAccounts };
+export type { AccessTokenSource };

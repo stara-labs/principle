@@ -7,8 +7,8 @@ A fresh ordinary install through **002** has three tables in `public`.
 The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Schema through 011** includes 32 tables and 30 foreign keys, including the baseline.
-<!-- erd:rules 41dcb33dea398751f31a211a6d6610e7d1acc553fc545f70a8ce26f9b3537414 -->
+**Schema through 012** includes 32 tables and 30 foreign keys, including the baseline.
+<!-- erd:rules 3c0f2f0185b25b239569f73a1aa32320af13faac84673b7810d8890eb80ec1e4 -->
 
 Use the migration ledger to identify an environment's installed version.
 
@@ -37,6 +37,14 @@ can activate one member. Neither origin can change. A suspended membership
 is inactive. Removal also sets `removed_at` and is terminal. Restoration from
 suspension requires authentication after `reactivated_at`.
 
+**Firm restoration.** [012](../../deploy/database/migrations/012-firm-restoration.sql)
+adds `authentication_after` and `restoring_transaction`. Both start null.
+A pending restoration pairs an infinite cutoff with its transaction ID.
+After a separate completion, the finite cutoff remains and the ID clears.
+The ID identifies a transition in this database. It grants no authority.
+See the [authentication boundary](firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53)
+for the adoption and rollback gates.
+
 <!-- erd:tables firm_access organizations identity_tenants invitations identities memberships sessions -->
 ```mermaid
 ---
@@ -62,6 +70,8 @@ erDiagram
         boolean active
         integer invitation_minutes
         integer reauthentication_minutes
+        timestamptz authentication_after "nullable"
+        xid8 restoring_transaction "nullable"
     }
     identity_tenants {
         uuid organization_id PK, FK
@@ -764,7 +774,7 @@ Run `npm run db:erd:check` to reproduce the required PR check without editing
 files. Preview the diagrams in GitHub before review.
 
 The [disposable runner](../../tests/ops/database-diagrams.sh) builds the
-database tools from this checkout, applies migrations through 011 and
+database tools from this checkout, applies migrations through 012 and
 installs the separate staging sink inside a private PostgreSQL 17 container.
 It uses no live database connection. The [catalog query](../../scripts/database/catalog.sql)
 reads schema metadata and the migration version. A change to a constraint

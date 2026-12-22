@@ -202,6 +202,19 @@ jobs:
           bash scripts/ci/staging-app-gate.sh staging-app-auto
           bash scripts/ci/verify-staging-app-candidate.sh
       - name: Promote the verified digest to protected staging
+        id: promotion
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/promote-staging-app.sh
+      - name: Record verified customer staging checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTION_OUTCOME: ${{ steps.promotion.outcome }}
+          VERIFIED_REVISION: ${{ steps.promotion.outputs.verified_revision }}
+        run: python3 scripts/ci/staging-receipt.py
+      - name: Upload verified customer staging checks
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harness-staging-result-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-checks/result.json
+          if-no-files-found: error

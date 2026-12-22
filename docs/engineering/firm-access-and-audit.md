@@ -286,22 +286,53 @@ on the same memberships after standing changes back. Prior cookies stay invalid.
 Authentication from before the cutoff is rejected. Entry and sign-in
 receipts cover successful access only.
 
-**Open control.** [PRI-30](../discovery/pri-30/README.md#audit-support-and-incident-response)
-requires fresh authentication after restoration. [Migration 009](../../deploy/database/migrations/009-members.sql)
-checks membership reactivation and prior session start and revocation times.
-It has no firm restoration timestamp. Keep restoration disabled until the
-server can enforce that boundary and independent review confirms that proof
-obtained while frozen is rejected when presented after restoration. The
-fixture has not verified that case.
+### Fresh authentication after firm restoration (PRI-53)
 
-The [emergency procedure](../discovery/pri-30/README.md#audit-support-and-incident-response)
-still needs a trusted source for a case grant bound to one authorized operator,
-firm and action, with termination on use, cancellation or short expiry. Provisioning
-authority supplies none of this evidence. A freeze must persist independently
-of that grant. Restoration requires verified firm authorization for that action
-and approval by a different authorized operator. Keep emergency operations
-disabled pending that binding, protected case and notification records, and
-independent rehearsal. Fixture state changes cannot qualify those controls.
+**Emergency operations stay disabled.** The opt-in
+[012 migration](../../deploy/database/migrations/012-firm-restoration.sql)
+enforces the [PRI-30 sign-in rule](../discovery/pri-30/README.md#audit-support-and-incident-response)
+on session creation. It grants no authority to change a firm's standing.
+
+- An inactive firm cannot admit a user. A transition back to active sets a
+  pending authentication cutoff. A provider can issue proof while that
+  transaction waits to commit, so its update time is too early.
+- Only a later transaction for the same firm and restoration can set the
+  finite cutoff. The owner-only `seal_restoration` routine reads the database
+  clock. It cannot change standing. A missing completion leaves new sessions
+  blocked. A duplicate or older completion cannot move the boundary.
+- Require verified password and TOTP with signed `auth_time` strictly later
+  than that cutoff. Reject the same second. A new token issue time cannot
+  replace a fresh authentication. Both return paths and both invitation
+  activations check the cutoff under the firm lock. Existing membership,
+  consent, delivery, expiry, revocation and protected receipt checks still apply.
+
+The [HTTP exercise](../../tests/integration/api/firm-restoration.ts) uses
+synthetic identities and owner-controlled transitions. It checks a refreshed
+proof from the hold, a proof from the uncommitted restoration, inactive and
+pending states, old cookies, unaffected access in another firm, and fresh MFA.
+No invitation or session is created by a denial. The test uses intact pending
+offers. A restore with uncertain history must still invalidate such offers.
+
+**Before any adoption**, reconcile prior holds and restore history independently.
+012 cannot reconstruct earlier restorations. The explicit database-tools
+profile `migrate-restoration` requires the 011 prerequisites and retains the
+existing feature settings. The verifier needs separately reviewed execute
+permission for the new ten-argument `activate` signature alongside its existing
+grant. The old signature cannot activate a restored firm. Keep compatible
+012 tools pinned across application rollback and repair forward. Keep the
+host offline on schema, proof, clock or permission uncertainty.
+
+**Still required for [PRI-53](https://linear.app/principle-tax/issue/PRI-53).**
+There is no trusted emergency case issuer. Neither a provisioning assignment
+nor a feature setting supplies a single-use, cancellable, short-lived grant
+bound to a named operator, firm and action. A freeze must persist independently
+of that grant. Require verified firm authorization for the specific recovery
+and approval by a different authorized operator before any restoration.
+Record the protected case, decision, denial or failure, session effects,
+verified-contact notification and delivery outcome, and post-action review.
+Follow [PRI-28](../discovery/pri-30/README.md#audit-support-and-incident-response)
+and qualify those controls independently under PRI-68. No operator command,
+case workflow, verified contact source or delivery channel is provided here.
 
 ### Stale restore hold (PRI-68)
 

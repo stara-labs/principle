@@ -43,15 +43,20 @@ Keep the rehearsal result separate from candidate evidence.
 ## Approved candidate only
 
 1. Obtain separate approval for a protected environment, isolated data,
-   controlled mailbox and real provider exercise. Freeze the revision and
+   controlled mailboxes and real provider exercise. Freeze the revision and
    deployed customer, operator and database tools digests. Check the
    [restore and identity gates](../../infra/staging-admin/README.md#review-packet-for-the-first-protected-candidate).
-   A changed build or target needs new evidence. Keep external access closed.
+   Before scheduling, record the approved delivery profile, setup owner and
+   controlled non-Google work mailboxes in the restricted test plan.
+   Stop if only the staging database sink is available. A changed build,
+   target or delivery plan needs new evidence. Keep external access closed.
 2. Independent QA prepares two distinct synthetic firms with an authorized
-   named operator. Give the internal participant only the task and a fresh
-   invitation to a controlled non-Google work mailbox. Observe without
-   coaching. Record delivery and reissue, rejected previous link, first
-   administrator setup, MFA retry without bypass, firm, role, next action,
+   named operator. Follow the [two-firm walkthrough](../discovery/pri-32/README.md#what-a-recipient-should-see).
+   Use separate mailboxes for North's administrator and colleague. Reuse the
+   colleague's mailbox with a separate invitation for South. Give the internal
+   participant only the task and a fresh invitation. Observe without coaching.
+   Record [mailbox timings](#mailbox-evidence), reissue, rejection of the old
+   link, first administrator setup, MFA retry without bypass, firm, role, next action,
    synthetic-data understanding, staff invitation and Firm Member entry.
    Have two staff recipients join one firm. Confirm that each sees the
    intended firm, Firm Member role and only their own profile. The initial
@@ -86,12 +91,42 @@ Keep the rehearsal result separate from candidate evidence.
    failures block pilot access. Keep actual partner feedback for authorized
    onboarding. PRI-42 requires separate explicit release approval.
 
+## Mailbox evidence
+
+QA verifies receipt of each **Principle invitation** in its intended mailbox.
+A database sink receipt or provider verification message cannot establish this.
+Record issue to receipt and issue to completed acceptance separately. Measure
+both in elapsed whole milliseconds from the original issue, even on resend.
+For a replacement, use the new invitation and its own issue and expiry.
+Check the server's successful acceptance time, then verify actual firm entry
+separately. Hold if the clocks or evidence cannot establish the order.
+
+The release owner supplies `candidate.mail` from the approved plan and the
+independent issuance record. Use opaque references throughout. Never derive
+them from addresses or use real invitation IDs, tokens or URLs.
+
+| Field | Restricted evidence |
+| --- | --- |
+| `profile`, `setupOwner` | References to the approved delivery configuration and the person responsible for setup |
+| `northAdministrator`, `northMember`, `southMember` | Each contains a `mailbox` reference, a distinct `invitation` record reference and the original `lifetimeMinutes` from the [firm policy](../../deploy/database/migrations/003-staff-invitations/firm-access.sql) (5–60 whole minutes) |
+
+Within `reviews.qa.observations`, the `fresh-non-google-mail` observation
+requires a passing `result`, `record`, the matching `profile` and the three
+entries named above. For each entry supply the matching `mailbox` and
+`invitation` references, `message` set to `principle-invitation`, `channel`
+set to `non-google-work-mailbox`, and the two measured times. Require
+`0 ≤ issueToReceiptMs ≤ issueToCompletionMs < lifetimeMinutes × 60000`.
+Keep the underlying observations and clock sources in the restricted record.
+The comparison cannot authenticate the profile, delivery or timestamps.
+A generic pass from an earlier packet needs these checks before reuse.
+
 ## Check packet completeness offline
 
 Use a private working directory outside source. The release owner supplies
 the expected JSON object from approved readback. Include `revision` (40 lowercase
 hex), `target` (protected-staging), `customer`, `operator` and `tools`
-(each a distinct sha256 digest with prefix), and `builder` (opaque record ID).
+(each a distinct sha256 digest with prefix), `builder` (opaque record ID)
+and [`mail`](#mailbox-evidence).
 Run the following from the repo with paths to restricted files.
 
 ```sh
@@ -100,8 +135,9 @@ node tests/ops/onboarding-evidence.mjs "$expected" "$packet"
 
 The packet contains a matching `candidate` object and `reviews` keyed by the
 [required roles and case names](../../tests/ops/onboarding-evidence.mjs).
-Each review contains `reviewer` and `observations`. Each named observation
-contains only `result` (pass required) and `record`. Use stable opaque
+Each review contains `reviewer` and `observations`. Except for the mailbox
+observation above, each case contains only `result` (pass required) and a
+`record` reference. Use stable opaque
 32-character lowercase hex IDs for people and evidence references. For
 this rehearsal use separate reviewers for each role, independent of the
 builder. Never include identities, mailbox details, links, keys or raw logs.
