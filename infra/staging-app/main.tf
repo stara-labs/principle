@@ -25,6 +25,13 @@ provider "google" {
 variable "app_release" {
   description = "Null for database bootstrap; otherwise a reviewed app image and database credential versions."
   type = object({
+    # Leave unset for a new service. Existing releases supply verified metadata.
+    observed_release = optional(object({
+      revision                 = string
+      service_gcloud_version   = string
+      migration_gcloud_version = string
+      smoke_gcloud_version     = string
+    }))
     migration_image             = string
     image                       = string
     runtime_db_secret_version   = string
@@ -41,6 +48,26 @@ variable "app_release" {
     )
     error_message = "Use dedicated staging app and database-tools digests and two numeric database secret version references."
   }
+
+  validation {
+    condition = try(var.app_release.observed_release, null) == null ? true : (
+      can(regex("^principle-staging-app-[1-9][0-9]*-[1-9][0-9]*$", var.app_release.observed_release.revision)) &&
+      alltrue([
+        for version in [
+          var.app_release.observed_release.service_gcloud_version,
+          var.app_release.observed_release.migration_gcloud_version,
+          var.app_release.observed_release.smoke_gcloud_version
+        ] : can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", version))
+      ])
+    )
+    error_message = "Supply the exact serving release revision and all three observed gcloud versions."
+  }
+}
+
+locals {
+  # Keep release metadata visible in plans for the bootstrapped workloads.
+  observed       = try(var.app_release.observed_release, null)
+  release_client = local.observed == null ? null : "gcloud"
 }
 
 variable "network_name" {
@@ -142,9 +169,12 @@ resource "google_cloud_run_v2_service" "app" {
   name                = "principle-staging-app"
   location            = local.region
   ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  client              = local.release_client
+  client_version      = try(local.observed.service_gcloud_version, null)
   deletion_protection = true
 
   template {
+    revision        = try(local.observed.revision, null)
     service_account = google_service_account.runtime.email
     timeout         = "15s"
 
@@ -212,6 +242,8 @@ resource "google_cloud_run_v2_job" "migration" {
 
   name                = "principle-staging-app-migration"
   location            = local.region
+  client              = local.release_client
+  client_version      = try(local.observed.migration_gcloud_version, null)
   deletion_protection = true
 
   template {
@@ -274,6 +306,8 @@ resource "google_cloud_run_v2_job" "smoke" {
 
   name                = "principle-staging-app-smoke"
   location            = local.region
+  client              = local.release_client
+  client_version      = try(local.observed.smoke_gcloud_version, null)
   deletion_protection = true
 
   template {

@@ -19,9 +19,11 @@ provider "google" {
 }
 
 locals {
-  name    = "principle-staging-edge"
-  host    = "staging.principle.tax"
-  project = "principle-staging-202611"
+  name      = "principle-staging-edge"
+  host      = "staging.principle.tax"
+  project   = "principle-staging-202611"
+  app       = "principle-staging-app"
+  iap_agent = "serviceAccount:service-819610010044@gcp-sa-iap.iam.gserviceaccount.com"
 }
 
 variable "staging_iap_member" {
@@ -38,6 +40,7 @@ data "google_compute_global_address" "edge" {
   name = local.name
 }
 
+# Keep the legacy addresses until the separate marker retirement plan.
 resource "google_compute_region_network_endpoint_group" "marker" {
   name                  = local.name
   region                = "us-central1"
@@ -53,7 +56,7 @@ resource "google_compute_backend_service" "edge" {
   protocol              = "HTTP"
 
   backend {
-    group = google_compute_region_network_endpoint_group.marker.id
+    group = google_compute_region_network_endpoint_group.app.id
   }
 
   iap {
@@ -66,7 +69,7 @@ resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
   location = "us-central1"
   name     = "principle-staging-marker"
   role     = "roles/run.invoker"
-  member   = "serviceAccount:service-819610010044@gcp-sa-iap.iam.gserviceaccount.com"
+  member   = local.iap_agent
 }
 
 resource "google_iap_web_backend_service_iam_member" "reviewer" {
@@ -122,7 +125,7 @@ resource "google_compute_global_forwarding_rule" "https" {
 
   depends_on = [
     google_iap_web_backend_service_iam_member.reviewer,
-    google_cloud_run_v2_service_iam_member.iap_invoker,
+    google_cloud_run_v2_service_iam_member.app_iap_invoker,
   ]
 }
 

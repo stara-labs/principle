@@ -1,11 +1,29 @@
-# Private staging HTTPS
+# Protected staging HTTPS
 
-The new staging project has exactly one HTTPS listener at
-`staging.principle.tax`. It uses the existing protected staging marker,
-a global static address managed in the separate address root, a managed
-certificate, and the Google-managed organization-only IAP login.
-Only the explicitly approved reviewer initially gets browser access.
-The existing private Cloud Run URL remains available to IAM-authenticated CI.
+`staging.principle.tax` sends requests through Google-managed IAP to the
+customer app. The [address root](../staging-edge-ip/) owns the static IP.
+The [app root](../staging-app/) owns the service and private smoke caller.
 
-The edge uses separate state and a dedicated main-only CI identity. No
-production, marketing, legacy, or DNS resource is managed here.
+This root manages the HTTPS frontend, backend and one reviewer grant.
+[Two declarative imports](imports.tf) propose adopting the existing app
+endpoint group and the IAP agent’s invocation grant. The [app checks](app.tf)
+read the live target and service policy first. They reject a marker target,
+revision tag, URL mask, missing unconditional IAP invocation or public service
+binding. Verify approved membership and effective access separately.
+
+The old marker endpoint and its grant retain their state addresses. Neither
+supplies the app route. **Do not apply this root without separate approval.**
+Stop for any remote change, including recreation of a missing legacy grant.
+Merging runs offline PR checks and the normal customer release. The old
+edge apply workflow has been retired. Do not rerun historical jobs.
+
+## Check the configuration locally
+
+From the repository root, run `bash tests/ops/staging-edge.test.sh`.
+It validates the entire root including both imports. OpenTofu 1.13.10 mock
+providers cannot import, so the route tests use a disposable copy without
+`imports.tf`. They require no cloud login. Remove this workaround when the
+pinned version supports mocked imports or both import blocks are retired.
+
+For live readback, state review and the separate retirement decision,
+follow the [PRI-77 sequence](../../docs/decisions/pri-77-staging-edge-closeout.md).

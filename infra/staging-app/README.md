@@ -166,6 +166,32 @@ shared staging state. **publish-only** leaves the database and workloads alone.
 5. Record the verified candidate. Review any traffic switch separately
    and verify the protected hostname serves the intended app revision.
 
+## Reconcile an existing release
+
+A customer release records its revision name and gcloud client versions in
+Cloud Run. Omitting them from an infrastructure plan can propose a new revision
+or reset job metadata. For a new service leave `app_release.observed_release`
+unset. For an existing release, record the following inputs privately.
+
+| Input | Required evidence |
+| --- | --- |
+| `revision` | The exact revision at 100% traffic, matching the approved release run, attempt and digest |
+| `service_gcloud_version` | Client version on the app service |
+| `smoke_gcloud_version` | Client version on the smoke job |
+| `migration_gcloud_version` | Client version on the migration job |
+
+Read each workload independently. Confirm `run.googleapis.com/client-name`
+is `gcloud` and read its `run.googleapis.com/client-version` annotation.
+Stop if the revision, tool identity or evidence differs. Do not infer inputs
+from the proposed plan or copy the local CLI version. Recheck after each
+release. Never use a historical revision to undo traffic or image changes.
+
+For [edge reconciliation](../../docs/decisions/pri-77-staging-edge-closeout.md),
+require no planned change to the service, smoke job or their access. During
+the frozen migration period the separate app-root comparison with a reviewed
+tools digest can still propose the migration job image change below.
+**Do not apply the app plan as part of edge adoption.**
+
 ## Independent migration image (PRI-84)
 
 1. Before cutover, leave the repository variable `STAGING_MIGRATION_DIGEST`
