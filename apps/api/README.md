@@ -20,6 +20,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
     Start["npm start in apps/api"] --> Main["server.ts"]

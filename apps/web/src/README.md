@@ -14,6 +14,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
   App["App reads pathname"] -->|Home| Record["SampleRecordView"]
@@ -50,6 +51,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
   Invite["/activate or /join"] --> Setup["InitialActivation"]

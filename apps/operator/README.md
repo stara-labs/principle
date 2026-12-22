@@ -13,6 +13,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart LR
     Browser["Operator browser"] -->|Protected HTTPS| Service["Node service"]

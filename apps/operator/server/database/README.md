@@ -18,6 +18,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart LR
     Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
@@ -72,6 +73,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart LR
     Named["operatorAccess"] --> Issue["isBound, queue, issue"]

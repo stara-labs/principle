@@ -11,6 +11,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
     Onboard["GET /internal/onboarding"] --> Server["Protected server read"]

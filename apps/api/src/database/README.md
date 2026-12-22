@@ -15,6 +15,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
     Read["Readiness or sample"] --> Records["createRecordRepository"]
@@ -31,6 +32,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
 ---
 flowchart LR
     Identity["Fresh identity proof"] --> Activation["activationAccess or signIn"]

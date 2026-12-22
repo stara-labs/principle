@@ -22,6 +22,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart LR
     Get["GET request"] --> Router["createApiServer"]
@@ -52,6 +53,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
     Host["onboarding(candidate)"] --> Settings["resolveFeatures"]

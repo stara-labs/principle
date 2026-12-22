@@ -19,6 +19,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
     Request["Incoming request"] --> Host{"Host matches?"}

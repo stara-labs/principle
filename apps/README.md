@@ -18,6 +18,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TB
     Web["Customer browser"] -->|"GET /api/records/sample-return"| API["Customer API"]

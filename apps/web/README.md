@@ -13,6 +13,7 @@ config:
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 240
 ---
 flowchart TD
   Input["index.html, React source and public assets"] --> Vite["Vite build"]
