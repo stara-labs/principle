@@ -103,7 +103,8 @@ jobs:
           archive="$RUNNER_TEMP/checked-image/checked-image.tar.gz"
           printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum -c -
           docker load --input "$archive"
-          [[ "$(docker image inspect --format '{{.Id}}' "$CHECKED_IMAGE")" == "$CHECKED_ID" ]]
+          loaded_id="$(docker image inspect --format '{{.Id}}' "$CHECKED_IMAGE")" || exit 1
+          [[ "$loaded_id" == "$CHECKED_ID" ]] || exit 1
       - name: Recheck protection and current main before authentication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,16 +124,7 @@ jobs:
           trap 'rm -rf -- "$config"' EXIT
           export DOCKER_CONFIG="$config"
           gcloud auth print-access-token | docker login --username oauth2accesstoken --password-stdin "$REGISTRY"
-          tagged="$IMAGE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker tag "$CHECKED_IMAGE" "$tagged"
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$EXPECTED_SHA" ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$EXPECTED_SHA" ]]
-          docker push "$tagged"
-          mapfile -t matches < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tagged" | grep -F "$IMAGE@sha256:")
-          [[ ${#matches[@]} == 1 && "${matches[0]}" =~ @sha256:[0-9a-f]{64}$ ]]
-          remote="$(gcloud artifacts docker images describe "$tagged" --project="$PROJECT" --format='value(image_summary.fully_qualified_digest)' 2>/dev/null)"
-          [[ "$remote" == "${matches[0]}" ]]
-          printf 'digest=%s\n' "${matches[0]}" >> "$GITHUB_OUTPUT"
+          bash scripts/ci/staging-admin-publish.sh
       - name: Verify and promote the immutable staging revision
         env:
           GH_TOKEN: ${{ github.token }}

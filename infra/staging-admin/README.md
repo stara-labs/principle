@@ -20,7 +20,7 @@ tofu test
 From the repository root, run `bash tests/ops/staging-admin-release.test.sh`
 with Git and jq on PATH. Use Bash 5 on Ubuntu to match CI and Bash 3.2 for
 the macOS regression check. Put the same Bash first on PATH for child scripts.
-The test replaces GitHub and Cloud Run commands with local stubs. Keep
+The test replaces GitHub, Docker and Google Cloud commands with local stubs. Keep
 explicit exits for failed conditions because Bash 3.2 can continue after a
 failed `[[ ... ]]` under `set -e`.
 
@@ -41,8 +41,8 @@ Require separate owner approval for each live change. No apply in CI.
 2. Hold the database upgrade until the shared 002 job and rollback path are
    replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
    Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Install through 004 or the
-   later integrated onboarding version using migration-only authority, then
+   Install the approved onboarding profile through 008 using migration-only
+   authority, then
    have the database owner review and apply [bootstrap.sql](bootstrap.sql) once
    on that staging instance. Separately approve and time-limit the owner's
    schema USAGE and SET on `principle_access_owner` for that script. Remove

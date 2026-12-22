@@ -44,6 +44,12 @@ cat >"$root/gcloud" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 echo sensitive-stub >&2
+if [[ "$1 $2 $3" == 'artifacts docker images' ]]; then
+  [[ "$4" == describe && "$5" == "$IMAGE:$GITHUB_SHA-11-1" ]] || exit 1
+  if [[ "$scenario" == registry_mismatch ]]; then echo other; else echo "$DIGEST"; fi
+  [[ "$scenario" != registry_error ]] || exit 1
+  exit 0
+fi
 [[ "$*" == *"--project=principle-staging-202611 --region=us-central1"* ]] || exit 1
 
 describe_service() {
@@ -112,12 +118,66 @@ case "$2 $3 $4" in
   *) exit 1 ;;
 esac
 STUB
-chmod +x "$root/gh" "$root/gcloud"
+cat >"$root/docker" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  tag) [[ "$2" == "$CHECKED_IMAGE" && "$3" == "$IMAGE:$GITHUB_SHA-11-1" ]] || exit 1 ;;
+  push)
+    touch "$state/push"
+    [[ "$2" == "$IMAGE:$GITHUB_SHA-11-1" && "$scenario" != push_error ]] || exit 1 ;;
+  image)
+    [[ "$2" == inspect ]] || exit 1
+    echo sensitive-stub >&2
+    echo "$DIGEST"
+    if [[ "$scenario" == duplicate_digest ]]; then echo "$DIGEST"; fi
+    [[ "$scenario" != inspect_error ]] || exit 1 ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$root/gh" "$root/gcloud" "$root/docker"
 
 fail_case() {
   printf '%s failed (%s)\n' "$scenario" "$1" >&2
   exit 1
 }
+
+publish_case() (
+  export scenario="$1" state="$root/publish-$1" EXPECTED_SHA="$GITHUB_SHA"
+  export CHECKED_IMAGE=principle-staging-admin:local IMAGE="${DIGEST%@*}" PROJECT=principle-staging-202611
+  export GITHUB_OUTPUT="$state/output"
+  mkdir "$state"
+  if [[ "$scenario" == other_image ]]; then export IMAGE=other; fi
+  if [[ "$scenario" == wrong_commit ]]; then export EXPECTED_SHA=other; fi
+  status=0
+  bash scripts/ci/staging-admin-publish.sh >"$state/log" 2>&1 || status=$?
+  if grep -q sensitive-stub "$state/log"; then fail_case 'sensitive output'; fi
+  if [[ "$2" == before_push ]]; then
+    [[ ! -f "$state/push" ]] || fail_case 'unexpected push'
+  else
+    [[ -f "$state/push" ]] || fail_case 'push missing'
+  fi
+  if [[ "$2" == success ]]; then
+    [[ $status == 0 ]] || fail_case 'publication exit'
+    grep -Fxq "digest=$DIGEST" "$GITHUB_OUTPUT" || fail_case 'missing digest'
+  else
+    [[ $status != 0 ]] || fail_case 'unexpected publication success'
+    [[ ! -f "$GITHUB_OUTPUT" ]] || fail_case 'unconfirmed digest'
+    grep -Fq "stopped at $3." "$state/log" || fail_case 'wrong publication phase'
+  fi
+  printf 'Passed publication %s\n' "$scenario"
+)
+
+publish_case other_image before_push 'staging repository'
+publish_case wrong_commit before_push 'expected commit'
+publish_case main_read_error before_push 'main read'
+publish_case unprotected before_push 'main-only policy'
+publish_case push_error after_push 'image push'
+publish_case inspect_error after_push 'local digest read'
+publish_case duplicate_digest after_push 'local digest'
+publish_case registry_error after_push 'registry read'
+publish_case registry_mismatch after_push 'registry digest'
+publish_case success success
 
 # Each subshell owns its environment and mutation journal. Check the ordered
 # observations together so a later denial cannot hide an earlier mutation.
