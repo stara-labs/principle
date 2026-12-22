@@ -7,6 +7,7 @@ and how to prove it before changing files. Use this guide for both human and age
 | --- | --- |
 | Understand scope, ownership and approval | [Delivery workflow](docs/engineering/delivery.md) |
 | Place code, tests, fixtures or deployment tools | [Engineering standards](docs/engineering/standards.md) |
+| Update directory guides | [Inventory](docs/engineering/directory-inventory.md) · [Install and run the hook](#directory-guides) |
 | Explore tables and relationships | [Database diagrams](docs/engineering/database.md) · [Regenerate with `npm run db:erd`](docs/engineering/database.md#updating-this-reference) |
 | Add or gate a feature | [Feature availability and authorization](docs/engineering/standards.md#feature-availability-and-authorization) |
 | Choose how to access PostgreSQL | [Database access standard](docs/engineering/standards.md#database-access) · [Query audit and refactor plan](docs/decisions/pri-91-database-access.md) |
@@ -14,6 +15,19 @@ and how to prove it before changing files. Use this guide for both human and age
 | Change the database safely | [Synthetic API database](docs/engineering/testing.md#synthetic-api-database) · [Migration decision](docs/decisions/pri-40-migration-runner.md) |
 | Verify a release or record a failure | [Staging and closeout](docs/engineering/delivery.md#staging-and-closeout) |
 | Check a preproduction candidate | [Preproduction checklist](docs/engineering/preproduction.md) · [Internal walkthrough](docs/engineering/qualification.md) |
+
+## Directory guides
+
+After `npm ci --ignore-scripts`, run `npm run hooks:install` once per clone.
+This opts the clone and linked worktrees into [.githooks/pre-commit](.githooks/pre-commit).
+If you already use hooks, preserve them and call `sh .githooks/pre-commit`
+from your existing pre-commit hook, propagating failure.
+
+Keep an authored README in every tracked directory under `apps/` and `infra/`.
+Stage new files and guides, then run `npm run docs:generate`. Review and stage
+the [generated inventory](docs/engineering/directory-inventory.md) yourself.
+The hook checks the index without editing it. [Verification and recovery](docs/engineering/testing.md#directory-guides)
+explain diagram coverage and partial staging.
 
 ## Tests
 

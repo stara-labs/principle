@@ -33,3 +33,6 @@ sql < infra/staging-admin/bootstrap.sql
 # Require successful catalog collection before allowing a documentation write.
 catalog=$(sql < scripts/database/catalog.sql)
 node scripts/database/erd.ts "$1" <<< "$catalog"
+if [[ "$1" == --check ]]; then
+  node scripts/docs/guides.ts --catalog <<< "$catalog"
+fi

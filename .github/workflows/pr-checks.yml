@@ -23,6 +23,10 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Lint and type check
         run: npm run check
+      - name: Check directory guides and staged documentation hook
+        run: |
+          npm run docs:check
+          node --test tests/ops/directory-guides.test.ts
       - name: Review changed source against the PR base
         run: |
           npm run check:readability -- HEAD^1

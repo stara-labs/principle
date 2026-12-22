@@ -11,6 +11,9 @@
     "build:operator": "vite build apps/operator/web",
     "check": "eslint --max-warnings 0 . && tsc --noEmit",
     "check:readability": "node scripts/ci/readability.mjs",
+    "hooks:install": "node scripts/docs/install-hook.mjs",
+    "docs:generate": "node scripts/docs/guides.ts --write",
+    "docs:check": "node scripts/docs/guides.ts --check",
     "db:erd": "bash tests/ops/database-diagrams.sh --write",
     "db:erd:check": "bash tests/ops/database-diagrams.sh --check",
     "coverage": "node scripts/ci/coverage.mjs"
