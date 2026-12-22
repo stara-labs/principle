@@ -44,6 +44,30 @@ WORKDIR /app/deploy/database
 USER node
 CMD ["node", "src/migrate.ts", "migrate"]
 
+# The read-only job has a separate dependency tree and no migration CLI.
+FROM workspace AS baseline-packages
+COPY scripts/database/staging/package.json scripts/database/staging/package.json
+RUN npm ci --ignore-scripts --omit=dev --workspace scripts/database/staging
+
+FROM node:24-alpine AS staging-baseline
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=baseline-packages /app/node_modules/ node_modules/
+COPY scripts/database/staging/package.json \
+    scripts/database/staging/job.ts \
+    scripts/database/staging/cloud.ts \
+    scripts/database/staging/checker.ts \
+    scripts/database/staging/passfile.ts \
+    scripts/database/staging/access.sql \
+    scripts/database/staging/roles.sql \
+    scripts/database/staging/
+COPY deploy/database/migrations/001-synthetic-records.sql \
+    deploy/database/migrations/002-readiness-bridge.sql \
+    deploy/database/migrations/
+RUN chmod -R a+rX scripts deploy
+USER node
+ENTRYPOINT ["node", "/app/scripts/database/staging/job.ts"]
+
 FROM database-files AS api
 ENV NODE_ENV=production
 RUN npm ci --ignore-scripts --omit=dev --workspace apps/api --workspace deploy/database

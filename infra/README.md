@@ -3,9 +3,9 @@
 [PRI-96](https://linear.app/principle-tax/issue/PRI-96) proposes sharing
 resource definitions while keeping a separate state and deployment identity
 for each environment and responsibility. **This is a migration plan.** The
-five staging roots below still own their configuration. Only the
-[offline destination check](#check-destinations-offline) is new. No current
-root calls it. Production has no configured destination or deployment path.
+five standing roots below still own their configuration. The optional
+[baseline jobs](staging-baseline/) use a separate staging-only root. None calls
+the [offline destination check](#check-destinations-offline). Production has no configured destination or deployment path.
 
 ## How the staging roots connect
 
@@ -33,6 +33,9 @@ flowchart TD
     App --> SQL
     Network["Private network"] --> App
     Network --> Admin
+    Network --> Baseline["Optional 002 checks"]
+    Baseline --> SQL
+    Baseline --> Copy["Isolated restore"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
@@ -66,6 +69,10 @@ The proposed directories are relative to `infra/environments/staging/`.
 | [Customer address](staging-edge-ip/) | edge · `staging-edge-ip` | `address/` | Only `google_compute_global_address.staging`, at its existing root address |
 | [Customer HTTPS](staging-edge/) | edge · `staging-edge` | `edge/` | Forwarding, proxy, certificate, TLS policy, URL map, backend, IAP reviewer binding and verified app attachment |
 | [Operator](staging-admin/) | app · `cloud-run/operator` | `operator/` | Separate address, HTTPS and IAP, registry, secret container, identities and gated service, grants and federation |
+
+The [temporary baseline jobs](staging-baseline/) use the app bucket at
+`cloud-run/baseline`. They default to absent and remain outside the five-root
+migration plan. They have no production counterpart.
 
 The [edge root](staging-edge/) declares
 `google_compute_region_network_endpoint_group.app` and

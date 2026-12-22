@@ -60,9 +60,87 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
 
+## Run the private baseline job
+
+Use this route for the synthetic 002 release check. A dedicated Cloud Run
+job connects through the existing private subnet. It needs no local client,
+tunnel or VM. The [alternative CLI](#compare-the-002-restore-before-migration)
+needs its own connection approval. Provisioning operators use only the panel.
+
+1. Follow the [recovery checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
+   Agree on scope, expiry, cost and cleanup. Pause and drain releases and writes.
+   Verify each resource independently, including the instance identity, region,
+   private address and the named non-superuser owner. Keep the Data API and
+   public database access off.
+2. Build the [dedicated image](../../Dockerfile) from reviewed main with
+   `docker build --target staging-baseline -t staging-baseline:review .`.
+   Verify the [package](../../tests/ops/staging-baseline-image.test.sh) and
+   [physical restore test](../../tests/ops/staging-baseline.test.sh) as in
+   [PR checks](../../.github/workflows/pr-checks.yml). Obtain separate approval
+   to publish and verify the immutable digest. The app release never deploys
+   or executes this image.
+3. For **each** step below, review the [isolated root and prerequisites](../staging-baseline/).
+   Require separate approval for resources, credentials, access, the exact
+   plan and execution. The root starts empty. Keep approvers, secret writers,
+   job administrators, runners and evidence reviewers separate. Limit secret
+   exposure to the approved window. These passwords retain the roles' underlying
+   privileges even though the checker uses only read-only transactions.
+4. Match the deployed digest, identity, network, mounts, task and retry limits
+   to the reviewed plan. Execute just the approved job, once, without overrides.
+   For example, for an approved source ID check only, use
+   `gcloud run jobs execute principle-staging-baseline-source-ids --project=principle-staging-202611 --region=us-central1 --wait`.
+   Recheck the execution and configuration before trusting the result.
+
+| Order | Approved operation | Required review |
+| --- | --- | --- |
+| 1 | `source-ids` | Owner login only. Confirm the four observed IDs independently against the source and owner. Discovery alone cannot authorize capture. |
+| 2 | `capture` | Issue a new approval with those IDs. Verify the 002 fingerprint and the source execution before backup. |
+| 3 | Backup and restore outside these jobs | Separately approve the backup and isolated restore. Verify the copy, keep workloads disconnected and require a custodian to rotate inherited passwords on the copy before any restored login. |
+| 4 | `restore-ids` | Owner login on the copy only. Independently confirm its instance and all four IDs before comparison. |
+| 5 | `compare` | Use fresh copy credentials and verified source evidence. This job only opens the copy. Review the result before any migration, seed or permission changes. |
+
+### Approved job inputs and private evidence
+
+Mount the two pinned versions described in the [job contract](../staging-baseline/).
+Use UTF-8, at most 16 KiB per file. Keep contents out of Git, plans, arguments,
+environment variables, logs and tickets.
+
+- Approval JSON contains `instance`, `expiresAt` (integer Unix milliseconds)
+  and `target`. Use `principle-staging-app` for the source. Restores require
+  `principle-staging-restore-` plus 2–37 lowercase letters, digits or hyphens,
+  starting and ending with a letter or digit. Check the actual restore provenance.
+  A valid name alone proves nothing about the database.
+- For either ID check, supply only `reference`, `port` and `owner` in `target`.
+  For capture or comparison, use all [seven target fields](#compare-the-002-restore-before-migration).
+  Use a fresh reference per approval. In the jobs, `port` is a logical
+  passfile key, distinct across source and restore. The Cloud SQL connector
+  selects the private endpoint and establishes TLS.
+- Comparison also requires `source` and `receipt` from the independently
+  verified capture object's `target` and `receipt`, preserving the final newline.
+- Use the [scoped passfile format](../../scripts/database/staging/passfile.ts)
+  with the exact short instance name in place of loopback. Supply just the owner
+  line for ID discovery or all three distinct login lines for capture and compare.
+
+The [entry point](../../scripts/database/staging/job.ts) checks the
+[Cloud Run identity and task context](https://docs.cloud.google.com/run/docs/container-contract).
+It records a create-only object at `<mode>/<reference>.json` in the restricted
+evidence bucket. A reviewer verifies object generation, creator, execution,
+instance, observed or approved target, time window and the pinned versions.
+Only capture and comparison include a receipt and source reference. Record
+the verified generation with the independent approval. The fingerprint is
+unsigned and covers only the [checks below](#compare-the-002-restore-before-migration).
+
+On timeout, a missing acknowledgement or a conflicting object, hold the
+release. Reconcile the execution and exact object privately before deciding
+whether to issue a fresh approval. Never retry blindly, overwrite an object
+or treat a job exit alone as proof. [Retire temporary access and jobs](../staging-baseline/#retire-a-job)
+on success or failure. The jobs cannot back up, restore, change passwords,
+prepare roles, migrate, bootstrap operators or authorize the panel.
+
 ## Compare the 002 restore before migration
 
-This is a read-only check for the database release team on synthetic staging.
+This is the alternate CLI path for the database release team on synthetic staging.
+The [private job](#run-the-private-baseline-job) uses the same checks without a tunnel.
 Provisioning operators use only the internal panel. Keep the
 [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore)
 open throughout. A match supplies one part of the recovery decision.
@@ -145,7 +223,7 @@ open throughout. A match supplies one part of the recovery decision.
      node scripts/database/staging/baseline.ts compare "$source_approval" "$receipt" < "$restore_approval"
    ```
 
-The [checker](../../scripts/database/staging/baseline.ts) uses three direct
+The [shared checker](../../scripts/database/staging/checker.ts) uses three direct
 PostgreSQL 17 logins sharing one read-only snapshot per target. The owner
 verifies [bindings](../../scripts/database/staging/roles.sql) and
 [002 structures and permissions](../../scripts/database/staging/access.sql).
