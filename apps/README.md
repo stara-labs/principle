@@ -23,7 +23,7 @@ config:
     .node, .node *, .actor { filter: none !important; }
     .edgeLabel .label { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
-    .edgeLabel text { font-size: 14px; }
+    .edgeLabels text { font-size: 14px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
