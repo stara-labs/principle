@@ -27,7 +27,9 @@ Keep an authored README in every tracked directory under `apps/` and `infra/`.
 Stage new files and guides, then run `npm run docs:generate`. Review and stage
 the [generated inventory](docs/engineering/directory-inventory.md) yourself.
 The hook checks the index without editing it. [Verification and recovery](docs/engineering/testing.md#directory-guides)
-explain diagram coverage and partial staging.
+explain diagram coverage and partial staging. Use the
+[Stara Mermaid templates](docs/engineering/testing.md#stara-mermaid-styles)
+for diagrams throughout the repository.
 
 ## Tests
 
