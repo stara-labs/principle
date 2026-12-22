@@ -16,6 +16,9 @@ session. Database routines check its digest and MFA window.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -33,6 +36,10 @@ flowchart TD
     Confirm -->|Invitation| Issue["Recheck assignment and commit issuance"]
     Issue -->|New attempt only| Observe["Synthetic sink and delivery observation"]
     Confirm -->|Feature| Set["Check assignment, release and version in transaction"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Request entry
 ```
 
 | Route | Behavior |

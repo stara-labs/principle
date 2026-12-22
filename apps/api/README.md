@@ -17,7 +17,9 @@ features. The [operator service](../operator/README.md) has its own entry point.
 ```mermaid
 ---
 config:
-  themeCSS: ".edgeLabel rect.background { opacity: 1; filter: contrast(1.25); }"
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false

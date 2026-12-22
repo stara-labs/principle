@@ -11,6 +11,12 @@
 | [OperatorPanel.module.css](OperatorPanel.module.css) | Shares form, status and focus styles between screens and composes the [shared theme](../../../web/src/Theme.module.css). |
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    rect.actor { fill: #9692f520; stroke: #7874e6; rx: 6px; ry: 6px; }
+    .actor-line { stroke: #80808f; }
+---
 sequenceDiagram
     participant Operator
     participant View as FirmFeatures
