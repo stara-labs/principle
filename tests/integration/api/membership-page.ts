@@ -130,11 +130,14 @@ async function suspendDuringRead(t: TestContext, controls: Controls, pageFor: Pa
 
 async function verifyAdministrator(t: TestContext, controls: Controls, pageFor: PageFor, admin: Session, backup: Session) {
   const { page, action, second } = controls;
-  for (const operation of ['suspend','remove']) {
+  for (const { operation, name, confirmation } of [
+    { operation: 'suspend', name: /^Suspend · /, confirmation: 'Confirm suspension' },
+    { operation: 'remove', name: /^Remove from firm · /, confirmation: 'Remove permanently' },
+  ]) {
     const suspending = operation === 'suspend';
-    await second.getByRole('button', { name: suspending ? /^Suspend · / : /^Remove from firm · / })
+    await second.getByRole('button', { name })
       .press('Enter').catch(bounded('review administrator ' + operation));
-    await action(suspending ? 'Confirm suspension' : 'Remove permanently').press('Enter');
+    await action(confirmation).press('Enter');
     await page.getByLabel('Work email').waitFor();
     if (suspending) {
       await capture(page, 'administrator-verification');

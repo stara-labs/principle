@@ -146,6 +146,19 @@ It measures tracked sources in the working tree and new non-ignored sources
 without a base branch. Run it in a clean checkout for a revision-specific report.
 The PR job still compares only changed files.
 
+`npm run check` rejects nested conditional branches with ESLint
+[`no-nested-ternary`](https://eslint.org/docs/latest/rules/no-nested-ternary).
+The [related choices check](../../scripts/ci/related-choices.mjs) gives advice
+when direct ternaries repeat a test in one call, constructor, array, object
+or neighboring declarations. It compares tokens, ignoring comments and spacing.
+For example, `query(flag ? a : b, flag ? x : y)` warrants a look. Choose the
+statement and arguments together if the two values must agree.
+
+Reviewers must still trace related choices behind aliases, JSX, functions,
+intervening statements and other languages. Independent decisions and fresh
+observations can look alike. Document why a repeated check is needed before
+deciding to keep or change it. See the [decision audit](../decisions/pri-97-decisions.md).
+
 | Source | Initial prompts for review |
 | --- | --- |
 | JavaScript and TypeScript, including JSX and TSX | Above 300 lines per file, 60 per function or cyclomatic complexity 12. ESLint ignores blank and comment-only lines for length. |

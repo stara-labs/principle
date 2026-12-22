@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,15 +56,23 @@ async function staffSql(folder: string) {
   return Buffer.from(source);
 }
 
+async function migrationSource(stem: string, files: Dirent[]) {
+  if (stem === '003-staff-invitations') {
+    const path = join(directory, stem);
+    requireState(files.some(file => file.name === stem && file.isDirectory()));
+    return { path, bytes: await staffSql(path) };
+  }
+  const filename = stem + '.sql';
+  const path = join(directory, filename);
+  requireState(files.some(file => file.name === filename && file.isFile()));
+  return { path, bytes: await readFile(path) };
+}
+
 async function loadSql() {
   const files = await readdir(directory, { withFileTypes: true });
   requireState(files.length === 2 || files.length === manifest.length);
   return Promise.all(manifest.slice(0, files.length).map(async ([stem, digest]) => {
-    const staff = stem === '003-staff-invitations';
-    const filename = staff ? stem : stem + '.sql';
-    requireState(files.some(file => file.name === filename && (staff ? file.isDirectory() : file.isFile())));
-    const path = join(directory, filename);
-    const bytes = staff ? await staffSql(path) : await readFile(path);
+    const { path, bytes } = await migrationSource(stem, files);
     requireState(createHash('sha256').update(bytes).digest('hex') === digest);
     const sql = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const name = stem + '-' + digest;
@@ -109,6 +118,21 @@ async function verifyAccess(client: PoolClient, tracked: boolean) {
   }
 }
 
+function expectedTables(tracked: boolean) {
+  const records = ['synthetic_records', ['key:text:', 'label:text:'], ['PRIMARY KEY (key)']];
+  if (!tracked) {
+    return [
+      ['schema_migrations', ['version:integer:'], ['PRIMARY KEY (version)']],
+      records,
+    ];
+  }
+  return [
+    ['migration_history', ['id:integer:a','name:text:','run_on:timestamp without time zone:'], ['PRIMARY KEY (id)']],
+    ['schema_migrations', ['version:integer:'], ['CHECK ((version = 1))', 'PRIMARY KEY (version)']],
+    records,
+  ];
+}
+
 // Check the dedicated public schema before allowing the library to create
 // or repair anything. The legacy runner has no checksums, so an integer
 // version alone cannot authorize adoption.
@@ -133,16 +157,12 @@ async function inspect(client: PoolClient) {
     ORDER BY c.relname COLLATE "C"`);
   const sequences = await client.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'S'`);
-  requireState(rows.length === 3
+  const tracked = rows.length === 3;
+  requireState(tracked
     ? sequences.rowCount === 1 && sequences.rows[0].relname === 'migration_history_id_seq'
     : sequences.rowCount === 0);
   if (!rows.length) return 'empty';
-  const tracked = rows.length === 3;
-  const expected = [
-    ...(tracked ? [['migration_history', ['id:integer:a','name:text:','run_on:timestamp without time zone:'], ['PRIMARY KEY (id)']]] : []),
-    ['schema_migrations', ['version:integer:'], [...(tracked ? ['CHECK ((version = 1))'] : []), 'PRIMARY KEY (version)']],
-    ['synthetic_records', ['key:text:', 'label:text:'], ['PRIMARY KEY (key)']],
-  ];
+  const expected = expectedTables(tracked);
   requireState(rows.length === expected.length && rows.every((row, i) =>
     row.ordinary && row.relnatts === row.columns.length &&
     JSON.stringify([row.relname, row.columns, row.constraints]) === JSON.stringify(expected[i])));

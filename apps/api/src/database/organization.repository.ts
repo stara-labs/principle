@@ -27,16 +27,27 @@ async function managedEntry(home: Pool, digest: Buffer, memberEntry?: FirmEntitl
   return { entry, current };
 }
 
+function entryCommand(digest: Buffer, memberEntry?: FirmEntitlement) {
+  if (memberEntry) {
+    return {
+      sql: 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry_with_members($1,$2)',
+      parameters: [digest, rolloutFirms(memberEntry)],
+    };
+  }
+  return {
+    sql: 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry($1)',
+    parameters: [digest],
+  };
+}
+
 // The home login can only act on the presented session. The database
 // authorizes entry and commits its own receipt before returning the scope.
 function organizationAccess(home: Pool, memberEntry?: FirmEntitlement) {
   return {
     async enter(digest: Buffer, managed = false) {
       if (managed) return managedEntry(home, digest, memberEntry);
-      const { rows } = await home.query<Record<string, unknown>>(
-        memberEntry ? 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry_with_members($1,$2)'
-          : 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry($1)',
-        memberEntry ? [digest, rolloutFirms(memberEntry)] : [digest]);
+      const { sql, parameters } = entryCommand(digest, memberEntry);
+      const { rows } = await home.query<Record<string, unknown>>(sql, parameters);
       const entry = authorizedScope(rows, memberEntry);
       return entry && { entry, current: undefined };
     },

@@ -38,8 +38,11 @@ function initialOffers(db: Pool, setup: InitialInvitations) {
     const { approval } = await approve(email);
     await verify(approval, name);
     const before = mail.length;
-    const result = await issue(approval, uncertain ? async dispatch => { mail.push(dispatch); return null; } : send);
-    assert.equal(result?.status, uncertain ? 'unknown' : 'accepted', 'issue / delivery status');
+    const delivery = uncertain
+      ? { send: async (dispatch: Dispatch) => { mail.push(dispatch); return null; }, expected: 'unknown' }
+      : { send, expected: 'accepted' };
+    const result = await issue(approval, delivery.send);
+    assert.equal(result?.status, delivery.expected, 'issue / delivery status');
     assert.equal(mail.length, before + 1, 'issue / one new dispatch');
     const offer = mail.at(-1)!;
     assert.equal(offer.address === email, true, 'issue / exact mailbox');

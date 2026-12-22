@@ -81,13 +81,25 @@ function readOffer() {
   return { firm, invitation, tenant };
 }
 
-function useOfferPage(staff: boolean, state: ActivationState, proof: React.RefObject<string | null>) {
+const memberSetup = {
+  staff: true, path: '/join', endpoint: '/api/staff/', title: 'Firm Member setup | Principle',
+  role: 'Firm Member', contact: 'firm administrator', heading: 'Set up Firm Member access',
+};
+
+const adminSetup = {
+  staff: false, path: '/activate', endpoint: '/api/initial/', title: 'Administrator setup | Principle',
+  role: 'Organization Administrator', contact: 'Principle onboarding contact', heading: 'Set up administrator access',
+};
+
+type Setup = typeof memberSetup;
+
+function useOfferPage(setup: Setup, state: ActivationState, proof: React.RefObject<string | null>) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    window.history.replaceState(null, '', staff ? '/join' : '/activate');
-    document.title = staff ? 'Firm Member setup | Principle' : 'Administrator setup | Principle';
+    window.history.replaceState(null, '', setup.path);
+    document.title = setup.title;
     heading.current?.focus();
-  }, [state, staff]);
+  }, [state, setup]);
 
   useLayoutEffect(() => {
     const restart = () => window.location.reload();
@@ -110,17 +122,12 @@ function verificationName(data: { name?: unknown } | null) {
   return typeof data?.name === 'string' && data.name ? data.name : null;
 }
 
-function activationPath(staff: boolean, confirming: boolean) {
-  const endpoint = staff ? '/api/staff/' : '/api/initial/';
-  return endpoint + (confirming ? 'activation' : 'verification');
-}
-
-function useActivation(staff: boolean) {
+function useActivation(setup: Setup) {
   const [offer] = useState(readOffer);
   const [name, setName] = useState('');
   const proof = useRef<string | null>(null);
   const [state, setState] = useState<ActivationState>('ready');
-  const heading = useOfferPage(staff, state, proof);
+  const heading = useOfferPage(setup, state, proof);
   const submitting = useRef(false);
 
   async function recover() {
@@ -143,10 +150,12 @@ function useActivation(staff: boolean) {
     setState('busy');
     const confirming = state === 'confirm';
     try {
-      const token = confirming ? proof.current : resultToken;
+      const { token, operation } = confirming
+        ? { token: proof.current, operation: 'activation' }
+        : { token: resultToken, operation: 'verification' };
       proof.current = null;
       if (!token) return setState('enrollment');
-      const result = await fetch(activationPath(staff, confirming), {
+      const result = await fetch(setup.endpoint + operation, {
         method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(18000),
@@ -177,17 +186,17 @@ function restartableFailure(state: ActivationState) {
 }
 
 type ConfirmProps = {
-  staff: boolean;
+  setup: Setup;
   name: string;
   heading: React.RefObject<HTMLHeadingElement | null>;
   accept(displayName?: string): void;
 };
 
-function ConfirmInvitation({ staff, name, heading, accept }: ConfirmProps) {
+function ConfirmInvitation({ setup, name, heading, accept }: ConfirmProps) {
   return <main className={styles.entry}>
-    <h1 ref={heading} tabIndex={-1} aria-describedby="confirmation">Join {name} as {staff ? 'Firm Member' : 'Organization Administrator'}?</h1>
-    <p id="confirmation">If this is not your firm, close this page and contact {staff ? 'your firm administrator' : 'your Principle onboarding contact'}.</p>
-    {staff
+    <h1 ref={heading} tabIndex={-1} aria-describedby="confirmation">Join {name} as {setup.role}?</h1>
+    <p id="confirmation">If this is not your firm, close this page and contact {'your ' + setup.contact}.</p>
+    {setup.staff
       ? <AcceptStaffInvitation accept={accept} />
       : <button type="button" onClick={() => accept()}>Accept invitation</button>}
     <Help />
@@ -195,16 +204,16 @@ function ConfirmInvitation({ staff, name, heading, accept }: ConfirmProps) {
 }
 
 type RecoveryProps = {
-  staff: boolean;
+  contact: string;
   heading: React.RefObject<HTMLHeadingElement | null>;
   retirementUnconfirmed: boolean;
   recover(): Promise<void>;
 };
 
-function ActivationRecovery({ staff, heading, retirementUnconfirmed, recover }: RecoveryProps) {
+function ActivationRecovery({ contact, heading, retirementUnconfirmed, recover }: RecoveryProps) {
   return <main className={styles.entry}>
     <h1 ref={heading} tabIndex={-1} aria-describedby="recovery">We couldn’t confirm setup</h1>
-    <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your {staff ? 'firm administrator' : 'Principle onboarding contact'} for help. Don’t share the link or a sign-in code.</p>
+    <p id="recovery">Sign in again with your work email. Don’t accept the invitation again. If sign-in fails, ask your {contact} for help. Don’t share the link or a sign-in code.</p>
     {retirementUnconfirmed && <p role="status">Sign-out unconfirmed. Try again or contact support.</p>}
     <button onClick={recover}>Sign in again</button>
     <Help />
@@ -212,7 +221,8 @@ function ActivationRecovery({ staff, heading, retirementUnconfirmed, recover }: 
 }
 
 function InitialActivation({ staff = false }: { staff?: boolean }) {
-  const { offer, name, heading, state, setState, activate, recover } = useActivation(staff);
+  const setup = staff ? memberSetup : adminSetup;
+  const { offer, name, heading, state, setState, activate, recover } = useActivation(setup);
   if (!offer) {
     if (state === 'provider') return <EntryFailure reason="provider" startSignIn={() => window.location.reload()} />;
     return <EntryFailure reason="invitation" startSignIn={() => window.location.replace('/sign-in')} />;
@@ -226,15 +236,15 @@ function InitialActivation({ staff = false }: { staff?: boolean }) {
   if (state === 'return') return <SignIn hint={offer.tenant} />;
   if (state === 'signin') return <Authenticator tenant={offer.tenant} complete={(token, reason) => reason ? setState(reason) : void activate(token)} />;
   if (state === 'confirm') {
-    return <ConfirmInvitation staff={staff} name={name} heading={heading}
+    return <ConfirmInvitation setup={setup} name={name} heading={heading}
       accept={displayName => void activate(undefined, displayName)} />;
   }
   if (state === 'uncertain' || state === 'retire') {
-    return <ActivationRecovery staff={staff} heading={heading} retirementUnconfirmed={state === 'retire'}
+    return <ActivationRecovery contact={setup.contact} heading={heading} retirementUnconfirmed={state === 'retire'}
       recover={recover} />;
   }
   return <main className={styles.entry}>
-    <h1 ref={heading} tabIndex={-1}>{staff ? 'Set up Firm Member access' : 'Set up administrator access'}</h1>
+    <h1 ref={heading} tabIndex={-1}>{setup.heading}</h1>
     <p>Use the invited work email. Set up your authenticator app or use your existing authenticator to continue.</p>
     <Help />
     <button type="button" disabled={state === 'busy'} onClick={() => setState('signin')}>Verify work email</button>

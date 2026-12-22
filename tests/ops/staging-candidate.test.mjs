@@ -16,11 +16,13 @@ function fixtures(wrong = false) {
   return { calls, request };
 }
 
-for (const target of ['candidate', 'serving']) {
+for (const { target, route, options } of [
+  { target: 'candidate', route: origin, options: { origin, audience } },
+  { target: 'serving', route: audience, options: { origin: audience, audience, target: 'serving' } },
+]) {
   test(target + ' authentication and routing', async t => {
     const { request, calls } = fixtures();
-    const route = target === 'serving' ? audience : origin;
-    await verifyCandidate(target === 'serving' ? { origin: route, audience, target, request } : { origin, audience, request });
+    await verifyCandidate({ ...options, request });
     assert.equal(calls.length, 4, target + ' / four requests before metadata checks');
     await t.test('service audience', () => assert.equal(new URL(calls[0].url).searchParams.get('audience'), audience));
     await t.test('metadata header', () => assert.equal(calls[0].options.headers['Metadata-Flavor'], 'Google'));

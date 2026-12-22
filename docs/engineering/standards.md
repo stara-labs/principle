@@ -62,6 +62,13 @@ each without reconstructing the implementation from unrelated files.
   Separate policy, I/O and presentation where that helps a reader trace effects.
   Extract a helper when its name explains a real step. Keep closely related
   operations together if splitting them hides a dependency.
+- Use a ternary for a simple, single-value choice. Avoid nesting, including
+  decisions hidden inside JSX. When several values must agree, select one
+  named result or use an explicit branch. For example, choose a SQL signature
+  with its parameters and make one query. Keep the same discipline in tests.
+- Keep a new authorization or state check at the point where it is needed.
+  A read after a wait or under a lock can reach a different answer. Never
+  substitute an earlier result just because the predicates look alike.
 - Make authority, writes, retries, error handling and cleanup visible. Explain
   **why** a constraint matters, especially when ordering preserves an invariant.
   Run independent work concurrently only when failure and cleanup stay clear.

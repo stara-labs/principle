@@ -88,14 +88,15 @@ test('reject a shared customer and tools digest even when both records agree', (
 });
 
 for (const field of ['revision', 'target', 'customer', 'operator', 'tools', 'builder']) {
+  const invalid = field === 'target' ? 'disposable' : 'stale';
   test('reject a different candidate ' + field, () => {
     const { candidate, packet } = fixture();
-    packet.candidate[field] = field === 'target' ? 'disposable' : 'stale';
+    packet.candidate[field] = invalid;
     assert.equal(complete(candidate, packet), false);
   });
   test('reject a malformed candidate ' + field, () => {
     const { candidate, packet } = fixture();
-    candidate[field] = packet.candidate[field] = field === 'target' ? 'disposable' : 'stale';
+    candidate[field] = packet.candidate[field] = invalid;
     assert.equal(complete(candidate, packet), false);
   });
 }

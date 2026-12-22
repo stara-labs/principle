@@ -13,5 +13,9 @@ Authors run the [readability checks](docs/engineering/testing.md#readability-che
 against the actual PR base and account for every warning. Independent reviewers
 must read the diff, trace the behavior themselves and provide the
 [role-specific review record](docs/engineering/delivery.md#readability-review)
-on the exact head. Flag unclear code even with zero warnings. Return fixes to
-the same reviewers before human handoff.
+on the exact head. Trace a decision through its output and effect. Look for
+separate choices that must agree, including SQL and arguments, labels and
+actions, and fixture inputs and expected outcomes. Check nested JSX, aliases
+and non-JavaScript paths manually. Explain which later checks observe fresh
+state and must stay in place. Flag unclear code even with zero warnings.
+Return fixes to the same reviewers before human handoff.

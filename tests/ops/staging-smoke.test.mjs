@@ -45,14 +45,16 @@ for (const target of ['candidate', 'serving']) {
         env: { SCENARIO: scenario, APP_TARGET: target, APP_AUDIENCE: audience,
           APP_ORIGIN: scenario === 'configuration' ? 'https://wrong.invalid' : origin },
       });
-      const success = scenario === 'success';
+      const expected = scenario === 'success'
+        ? { code: 0, unused: result.stderr, outcome: 'passed' }
+        : { code: 1, unused: result.stdout, outcome: 'failed' };
       const output = result.stdout + result.stderr;
-      await t.test('exit status', () => assert.equal(result.status, success ? 0 : 1));
-      await t.test('unused stream stays empty', () => assert.equal(success ? result.stderr : result.stdout, ''));
+      await t.test('exit status', () => assert.equal(result.status, expected.code));
+      await t.test('unused stream stays empty', () => assert.equal(expected.unused, ''));
       await t.test('no sensitive details', () => assert.doesNotMatch(output, /sensitive|https?:|Bearer|Authorization|X-Private|Error|token/i));
       const { elapsedMs, ...fields } = JSON.parse(output);
       await t.test('elapsed milliseconds', () => assert.ok(Number.isSafeInteger(elapsedMs) && elapsedMs >= 0));
-      await t.test('exact bounded receipt', () => assert.deepEqual(fields, { phase, outcome: success ? 'passed' : 'failed',
+      await t.test('exact bounded receipt', () => assert.deepEqual(fields, { phase, outcome: expected.outcome,
         ...(status === undefined ? {} : { status }) }));
     });
   }

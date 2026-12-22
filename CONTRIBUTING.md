@@ -53,6 +53,7 @@ materials and restricted reference content out of the repository, logs and evide
 - [ ] Identify affected callers, data, permissions, packaging and rollback before coding.
 - [ ] Implement the agreed outcome. Keep tests and fixtures outside application paths.
 - [ ] Exercise the actual entry point and affected paths. Record results and gaps.
+- [ ] Trace each decision. Keep related outputs together, preserve checks after waits and avoid nested ternaries.
 - [ ] Read the diff as a new maintainer. Apply the [human readability standard](docs/engineering/standards.md#human-readability), run [readability checks](docs/engineering/testing.md#readability-checks) and record each warning's disposition.
 - [ ] Open a linked draft with a Conventional Commit title, ticket reference, one release-impact label and evidence.
 - [ ] For every web UI change, include screenshots of the actual tested UI in the PR before review. Show relevant states and themes using synthetic data only. Exclude secrets, personal data, credentials and invitation links. Keep screenshots outside runtime packages. Match the reviewed commit and retake them after a relevant rebase or UI change.

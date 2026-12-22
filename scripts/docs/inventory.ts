@@ -19,18 +19,22 @@ function folders(files: Set<string>) {
   return directories;
 }
 
+function reexportedNames(statement: ts.ExportDeclaration) {
+  const clause = statement.exportClause;
+  if (!clause) return ['*'];
+  if (ts.isNamespaceExport(clause)) return [clause.name.text];
+  return clause.elements.map(entry => {
+    const prefix = statement.isTypeOnly || entry.isTypeOnly ? 'type ' : '';
+    return prefix + entry.name.text;
+  });
+}
+
 function exportsOf(file: string, text: string) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
   const names = [];
   for (const statement of source.statements) {
     if (ts.isExportDeclaration(statement)) {
-      const clause = statement.exportClause;
-      if (!clause) names.push('*');
-      else if (ts.isNamespaceExport(clause)) names.push(clause.name.text);
-      else for (const entry of clause.elements) {
-        const kind = statement.isTypeOnly || entry.isTypeOnly ? 'type ' : '';
-        names.push(kind + entry.name.text);
-      }
+      names.push(...reexportedNames(statement));
     } else if (ts.isExportAssignment(statement)) {
       names.push('default');
     } else if (ts.canHaveModifiers(statement)) {

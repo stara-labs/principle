@@ -7,6 +7,11 @@ type Step = Challenge | Setup;
 
 class Rejected extends Error {}
 
+function failureReason(error: unknown, enrolling: boolean | undefined) {
+  if (!(error instanceof Rejected)) return 'provider';
+  return enrolling ? 'enrollment' : 'access';
+}
+
 async function google(key: string, operation: string, input: object) {
   const response = await fetch('https://identitytoolkit.googleapis.com/' + operation + '?key=' + encodeURIComponent(key), {
     method: 'POST', redirect: 'error', referrerPolicy: 'strict-origin', cache: 'no-store', credentials: 'omit',
@@ -124,7 +129,7 @@ function useAuthenticator({ tenant, complete, returning, reauthorize }: Authenti
         complete(required(login.idToken));
       }
     } catch (error) {
-      complete(null, error instanceof Rejected ? (enrolling ? 'enrollment' : 'access') : 'provider');
+      complete(null, failureReason(error, enrolling));
     } finally {
       active.current = false;
       setBusy(false);
@@ -154,17 +159,32 @@ type VerificationProps = {
   submit(event: React.FormEvent<HTMLFormElement>): Promise<void>;
 };
 
+function verificationFields(step: Step | undefined, reauthorize: VerificationProps['reauthorize']) {
+  if (!step) {
+    return {
+      key: 'credentials',
+      label: reauthorize ? 'Verify identity' : 'Sign in',
+      className: undefined,
+      fields: <>
+        <label>Work email<input type="email" name="email" autoComplete="username" required /></label>
+        <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
+      </>,
+    };
+  }
+  const destructive = reauthorize === 'remove' || reauthorize === 'suspend';
+  return {
+    key: 'challenge',
+    label: reauthorize ? 'Verify and ' + reauthorize : 'Verify code',
+    className: destructive ? styles.destructive : undefined,
+    fields: <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label>,
+  };
+}
+
 function VerificationForm({ step, submit, reauthorize, busy }: VerificationProps) {
-  const isDestructive = step && (reauthorize === 'remove' || reauthorize === 'suspend');
-  const verify = step ? 'Verify and ' + reauthorize : 'Verify identity';
-  const signIn = step ? 'Verify code' : 'Sign in';
-  return <form onSubmit={submit} key={step ? 'challenge' : 'credentials'} method="post">
-    {step ? <label>Six-digit code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required /></label> :
-      <><label>Work email<input type="email" name="email" autoComplete="username" required /></label>
-        <label>Password<input type="password" name="password" autoComplete="current-password" required /></label></>}
-    <button disabled={busy} className={isDestructive ? styles.destructive : undefined}>
-      {reauthorize ? verify : signIn}
-    </button>
+  const { key, fields, label, className } = verificationFields(step, reauthorize);
+  return <form onSubmit={submit} key={key} method="post">
+    {fields}
+    <button disabled={busy} className={className}>{label}</button>
   </form>;
 }
 
@@ -176,13 +196,14 @@ function Authenticator(props: AuthenticatorProps) {
     heading.current?.focus();
   }, [step]);
 
-  const Container = reauthorize ? 'div' : 'main';
-  const Heading = reauthorize ? 'h3' : 'h1';
+  const { Container, Heading, className } = reauthorize
+    ? { Container: 'div', Heading: 'h3', className: styles.verification } as const
+    : { Container: 'main', Heading: 'h1', className: styles.entry } as const;
   const setup = step && 'secret' in step;
   const { title, instruction } = promptFor(step, retry, reauthorize);
   const showRotation = returning && !reauthorize;
   const describedBy = showRotation ? 'signin-instruction rotation' : 'signin-instruction';
-  return <Container className={reauthorize ? styles.verification : styles.entry}>
+  return <Container className={className}>
     <Heading aria-describedby={step ? undefined : describedBy}
       tabIndex={-1} ref={heading}>{title}</Heading>
     {!step && <p id="signin-instruction">{instruction}</p>}

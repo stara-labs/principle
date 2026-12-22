@@ -97,10 +97,12 @@ type ControlsProps = {
 
 function Controls({ layout, theme, toggleTheme, contextId, hasContext }: ControlsProps) {
   const { detailsToggle, contextOpen, toggleDetails } = layout;
+  const { label, Icon } = theme === 'dark'
+    ? { label: 'Switch to light theme', Icon: LightIcon }
+    : { label: 'Switch to dark theme', Icon: DarkIcon };
   return <div className={styles.controls} role="group" aria-label="Appearance and context">
-    <button type="button" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-      onClick={toggleTheme}>
-      {theme === 'dark' ? <LightIcon /> : <DarkIcon />}
+    <button type="button" aria-label={label} onClick={toggleTheme}>
+      <Icon />
     </button>
     {hasContext && <button type="button" ref={detailsToggle}
       aria-label={contextOpen ? 'Hide context' : 'Show context'}

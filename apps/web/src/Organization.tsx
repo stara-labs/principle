@@ -184,9 +184,10 @@ type ActionsProps = {
 };
 
 function InviteButton({ invite, toggleInvite }: Pick<ActionsProps, 'invite' | 'toggleInvite'>) {
-  return <button type="button" className={invite ? styles.secondary : styles.primary} onClick={toggleInvite}>
-    {invite ? 'Back to organization' : 'Invite a Firm Member'}
-  </button>;
+  const { label, className } = invite
+    ? { label: 'Back to organization', className: styles.secondary }
+    : { label: 'Invite a Firm Member', className: styles.primary };
+  return <button type="button" className={className} onClick={toggleInvite}>{label}</button>;
 }
 
 // Keep an uncertain invitation mounted while the user visits another panel.

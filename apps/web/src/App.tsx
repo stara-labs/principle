@@ -35,6 +35,11 @@ type ViewState =
   | { status: 'empty' }
   | { status: 'error' };
 
+function previewFor(path: string) {
+  if (path === '/preview/cpa') return { audience: 'cpa', name: 'CPA workspace' } as const;
+  if (path === '/preview/client') return { audience: 'client', name: 'Client workspace' } as const;
+}
+
 function App() {
   const path = window.location.pathname;
   const [accessEnded, setAccessEnded] = useState(false);
@@ -42,23 +47,23 @@ function App() {
     window.history.replaceState(null, '', '/sign-in');
     setAccessEnded(true);
   }
+  const preview = previewFor(path);
+  const previewName = preview?.name;
   useEffect(() => {
-    const previewName = path === '/preview/cpa' ? 'CPA workspace'
-      : path === '/preview/client' ? 'Client workspace' : undefined;
     if (!previewName) return;
     const previousTitle = document.title;
     document.title = `${previewName} | Principle synthetic preview`;
     return () => { document.title = previousTitle; };
-  }, [path]);
+  }, [previewName]);
   if (path === '/organization') return <Organization onAccessEnded={leaveFirm} />;
   if (path === '/sign-in') return <SignIn accessEnded={accessEnded} />;
   if (path === '/join') return <InitialActivation staff />;
   if (path === '/activate') return <InitialActivation />;
   if (path === '/admin/invitations') return <Invitations onAccessEnded={leaveFirm} />;
-  if (path === '/preview/cpa') {
+  if (preview?.audience === 'cpa') {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
   }
-  if (path === '/preview/client') return <ShellPreview audience="client" />;
+  if (preview?.audience === 'client') return <ShellPreview audience="client" />;
   return <main><SampleRecordView /></main>;
 }
 

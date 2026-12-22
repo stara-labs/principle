@@ -47,11 +47,12 @@ async function memberBrowser(t: TestContext, origin: string, provider: ReturnTyp
     // Use the page's cookie handling for protected reads and writes. The
     // standalone HTTP client doesn't send Secure cookies over loopback HTTP.
     const status = (path: string, data?: object, member?: string) => page.evaluate(
-      async ({ path, data, member }: { path: string; data?: object; member?: string }) =>
-        (await fetch(path, data ? {
-          method: 'POST', headers: { 'content-type': 'application/json', ...(member ? { 'x-principle-member': member } : {}) },
-          body: JSON.stringify(data),
-        } : {})).status, { path, data, member }).catch(bounded('check protected action'));
+      async ({ path, data, member }: { path: string; data?: object; member?: string }) => {
+        if (!data) return (await fetch(path)).status;
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        if (member) headers['x-principle-member'] = member;
+        return (await fetch(path, { method: 'POST', headers, body: JSON.stringify(data) })).status;
+      }, { path, data, member }).catch(bounded('check protected action'));
     return { page, context, button, press, heading, verify, authenticate, capture, status };
   };
 }
