@@ -19,6 +19,7 @@
 !deploy/database/src/migrate.ts
 !deploy/database/src/migration-runner.ts
 !deploy/database/src/feature-profile.ts
+!deploy/database/src/restoration-profile.ts
 !deploy/database/src/seed-demo.ts
 !apps/api/src/database-connection.ts
 !deploy/database/migrations/
@@ -77,6 +78,7 @@ apps/api/src/initial-activation.ts
 !deploy/database/migrations/009-members.sql
 !deploy/database/migrations/010-membership-lifecycle.sql
 !deploy/database/migrations/011-firm-features.sql
+!deploy/database/migrations/012-firm-restoration.sql
 !apps/web/src/Members.tsx
 !apps/web/src/Members.module.css
 !apps/web/src/Organization.tsx

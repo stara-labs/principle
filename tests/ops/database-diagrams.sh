@@ -23,7 +23,7 @@ for ((i=0; i<45; i++)); do
   sleep 1
 done
 [[ $i -lt 45 ]] || { echo 'Disposable PostgreSQL failed to start.' >&2; exit 1; }
-# Use the same owner workflow as the packaged 008 and 011 rehearsals.
+# Use the same owner workflow as the packaged 008 and 012 rehearsals.
 source tests/ops/onboarding-scripts.sh
 copy_onboarding_scripts "$cid"
 sql <<'SQL'
@@ -44,7 +44,7 @@ owner < infra/staging-app/bootstrap-roles.sql
 owner <<< 'ALTER ROLE principle_staging_migrator LOGIN; ALTER ROLE principle_staging_runtime LOGIN'
 migrate migrate
 owner -f /tmp/staging-app/prepare-onboarding.sql
-migrate migrate-features
+migrate migrate-restoration
 owner -f /tmp/staging-app/retire-onboarding-grants.sql
 owner -f /tmp/staging-admin/bootstrap.sql
 # Require successful catalog collection before allowing a documentation write.

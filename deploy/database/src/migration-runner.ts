@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { MigrationBuilder } from 'node-pg-migrate';
 import type { Pool, PoolClient } from 'pg';
 import { featureProfileAbsent, featureProfileValid } from './feature-profile.ts';
+import { restorationProfileMatches } from './restoration-profile.ts';
 
 const directory = fileURLToPath(new URL('../migrations/', import.meta.url));
 const manifest = [
@@ -19,6 +20,7 @@ const manifest = [
   ['009-members', '042bb425470a0329a973e85a9c1aa51539781964c275a1ab3f5b63eca2b516c1'],
   ['010-membership-lifecycle', '2e76b84b6fed931e9d4baae02dc8b854fc949acd694303c094318611c0cc93e0'],
   ['011-firm-features', '5c55c7419507c4d24510f54230880de890ab206797a2fbde431bfeb2f56848d1'],
+  ['012-firm-restoration', '14de56363b10fdaa1bbd5bc391d0ab4e0a2f0ed0696332c040a028be05847f70'],
 ] as const;
 
 function requireState(valid: boolean) {
@@ -405,6 +407,7 @@ async function verifyInstalledObjects(client: PoolClient, installed: number) {
   requireState((await client.query(rolloutFunctions)).rowCount === (installed >= 8 ? 2 : 0));
   requireState((await client.query(membershipFunctions)).rowCount === (installed >= 9 ? 9 : 0));
   requireState((await client.query(lifecycleFunctions)).rowCount === (installed >= 10 ? 8 : 0));
+  requireState(await restorationProfileMatches(client, installed));
   if (installed < 11) requireState(await featureProfileAbsent(client));
 }
 
@@ -467,6 +470,7 @@ async function verifyMigratedObjects(client: PoolClient, version: number) {
     await verifyInvitationSchema(client);
     await verifyInvitationRoles(client, version >= 9);
   }
+  if (version >= 12) requireState(await restorationProfileMatches(client, version));
   if (version >= 11) requireState(await featureProfileValid(client));
   if (version >= 10) await verifyLifecycleAccess(client);
   if (version >= 9) {
@@ -511,7 +515,7 @@ async function verifyMigratedObjects(client: PoolClient, version: number) {
 }
 
 // Preserve the original boolean API for the baseline and staff profiles.
-const profileVersions = { onboarding: 8, members: 9, lifecycle: 10, features: 11 } as const;
+const profileVersions = { onboarding: 8, members: 9, lifecycle: 10, features: 11, restoration: 12 } as const;
 type Profile = boolean | keyof typeof profileVersions;
 
 function requestedVersion(profile: Profile) {

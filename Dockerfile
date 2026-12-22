@@ -20,6 +20,7 @@ COPY deploy/database/migrations/004-initial-delivery.sql \
     deploy/database/migrations/009-members.sql \
     deploy/database/migrations/010-membership-lifecycle.sql \
     deploy/database/migrations/011-firm-features.sql \
+    deploy/database/migrations/012-firm-restoration.sql \
     deploy/database/migrations/
 COPY deploy/database/migrations/003-staff-invitations/activation-audit.sql \
     deploy/database/migrations/003-staff-invitations/activation.sql \

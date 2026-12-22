@@ -17,7 +17,9 @@ async function expectLostReply(t: TestContext, service: pg.Pool,
   const query = service.query.bind(service);
   const transport = mock.method(service, 'query', async (sql: string, values: unknown[]) => {
     if (committed) queriesAfterLoss++;
-    if (!sql.includes('firm_access.activate(')) return query(sql, values);
+    // The context read mentions the signature in to_regprocedure. Only
+    // intercept the statement that actually creates a membership.
+    if (!sql.trimStart().startsWith('SELECT firm_access.activate(')) return query(sql, values);
     writes++;
     const result = await query(sql, values);
     committed = Boolean(result.rows[0]?.membership);
