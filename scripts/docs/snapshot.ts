@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { lstat, readFile } from 'node:fs/promises';
+import { markdownFile, mermaidFile } from './markdown.ts';
 
 type Snapshot = { files: Set<string>; text: Map<string, string> };
 
@@ -57,7 +58,7 @@ async function snapshot(staged: boolean): Promise<Snapshot> {
   const index = entries();
   const files = new Set(index.keys());
   const sources = [...files].filter(path =>
-    path.endsWith('.md') || /^(apps|infra)\/.*\.(?:[cm]?[tj]sx?|sql)$/.test(path));
+    markdownFile.test(path) || mermaidFile.test(path) || /^(apps|infra)\/.*\.(?:[cm]?[tj]sx?|sql)$/.test(path));
   const text = staged ? stagedText(sources, index) : await workingText(sources);
   return { files, text };
 }
