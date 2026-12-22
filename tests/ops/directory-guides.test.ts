@@ -6,13 +6,22 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { validate } from '../../scripts/docs/guides.ts';
 import { folders, generate } from '../../scripts/docs/inventory.ts';
+import { databaseConfig, relationshipConfig, sequenceConfig } from '../../scripts/docs/mermaid-styles.ts';
 import { checkRelationships } from '../../scripts/docs/relationships.ts';
 
 const readme = 'apps/README.md';
 const target = 'Shared guide.md';
 const source = 'apps/Example module.js';
 const explanation = '[Shared](../Shared%20guide.md#entry)\n[Module](Example%20module.js)';
-const flow = '\n\n```mermaid\n---\nconfig:\n  htmlLabels: false\n---\nflowchart LR\n A --> B\n```\n';
+const flow = [
+  '', '', '```mermaid', '---', 'config:', '  themeCSS: |',
+  '    .node .label-container { filter: none; }',
+  '  htmlLabels: false', '  flowchart:', '    htmlLabels: false', '    wrappingWidth: 240', '---',
+  'flowchart LR', ' A --> B',
+  ' classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px',
+  ' classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500',
+  ' class A entry', '```', '',
+].join('\n');
 const guide = explanation + flow;
 const statement = 'export function example() {}\n';
 
@@ -129,6 +138,83 @@ async function clone(t: TestContext, install = true) {
     stage: (...paths: string[]) => requireSuccess(cwd, 'git', 'add', '--', ...paths),
   };
 }
+
+function styleIssues(markdown: string) {
+  return repository({ 'docs/plan.md': markdown }).issues();
+}
+
+test('a styled flowchart in a blockquote passes', () => {
+  const quote = flow.trim().split('\n').map(line => '> ' + line).join('\r\n');
+  assert.deepEqual(styleIssues(quote), []);
+});
+
+test('a cycle can designate an existing node as its entry', () =>
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A --> B --> A').replace('class A entry', 'class B entry')), []));
+
+test('grouped targets do not become starts when they have outgoing edges', () =>
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A --> B & C\n C --> D')), []));
+
+test('an ampersand in a node label does not add a start', () =>
+  assert.deepEqual(styleIssues(flow.replace('A --> B', 'A[Read & write] --> B')), []));
+
+test('a literal fence inside a Markdown example is not a diagram', () =>
+  assert.deepEqual(styleIssues('````markdown\n' + canonical + '````'), []));
+
+test('the diagnostic identifies the second diagram outside the directory guides', () =>
+  assert.match(styleIssues(flow + canonical).join('\n'), /docs\/plan.md — Mermaid #2 .*relationship/));
+
+test('a standalone Mermaid file must also use the Stara styles', () =>
+  assert.match(repository({ 'diagram.mmd': 'sequenceDiagram\nA->>B: Request' }).issues().join('\n'), /actor and lifeline/));
+
+test('a new diagram type cannot silently opt out of styling', () =>
+  assert.match(styleIssues('~~~Mermaid\npie\n "A" : 1\n~~~').join('\n'), /reviewed style/));
+
+for (const [scenario, changed, diagnostic] of [
+  ['HTML labels', flow.replace('htmlLabels: false', 'htmlLabels: true'), /SVG labels/],
+  ['an unprotected edge label', flow.replace('-->', '-->|read|'), /edge contrast/],
+  ['a text edge without contrast', flow.replace('-->', '-- read -->'), /edge contrast/],
+  ['a changed outline', flow.replace('#7874e6', '#ffffff'), /classDef/],
+  ['the wrong entry node', flow.replace('class A entry', 'class B entry'), /class A entry/],
+  ['an unmarked grouped start', flow.replace('A --> B', 'A & C --> B'), /class A,C entry/],
+  ['a second unmarked start', flow.replace('A --> B', 'A --> B\n C --> B'), /class A,C entry/],
+  ['a commented entry style', flow.replace('classDef entry', '%% classDef entry'), /classDef/],
+  ['an inline override', flow.replace('A --> B', 'A --> B; style B fill:red'), /overrides/],
+] as const) {
+  test('a flowchart rejects ' + scenario, () => assert.match(styleIssues(changed).join('\n'), diagnostic));
+}
+
+test('an ERD with a changed relationship background fails', () => {
+  const drift = databaseConfig.replace('#292840', '#ffffff');
+  assert.match(styleIssues(canonical.replace('erDiagram', drift + '\nerDiagram')).join('\n'), /adaptive relationship/);
+});
+
+test('inline ERD columns require table styling even when the diagram also has relationships', () => {
+  const mixed = canonical.replace('erDiagram', relationshipConfig + '\nerDiagram\n firms { uuid id PK }');
+  assert.match(styleIssues(mixed).join('\n'), /native SVG table/);
+});
+
+test('a custom sequence box cannot override the adaptive background', () => {
+  const source = sequenceConfig + '\nsequenceDiagram\n box rgb(0,0,0) dark\n participant A\n end';
+  assert.match(repository({ 'chart.mermaid': source }).issues().join('\n'), /custom sequence backgrounds/);
+});
+
+test('an altered sequence actor outline fails', () => {
+  const drift = sequenceConfig.replace('#7874e6', '#000000');
+  assert.match(styleIssues('```mermaid\n' + drift + '\nsequenceDiagram\nA->>B: Read\n```').join('\n'), /actor and lifeline/);
+});
+
+test('the hook rejects a staged unstyled diagram even after a working-tree repair', async t => {
+  const repo = await clone(t);
+  await repo.write('plan.md', canonical);
+  repo.stage('plan.md');
+  await repo.write('plan.md', flow);
+  const rejected = commit(repo.cwd);
+  if (rejected.status !== 1) throw new Error('An unstyled staged ERD should block the commit.');
+  await t.test('names the offending block', () => assert.match(rejected.stderr, /plan.md — Mermaid #1/));
+  repo.stage('plan.md');
+  const repaired = commit(repo.cwd);
+  await t.test('accepts the staged repair', () => assert.equal(repaired.status, 0, repaired.stderr));
+});
 
 test('installation preserves a pre-existing hooks path', async t => {
   const repo = await clone(t, false);

@@ -1,3 +1,5 @@
+import { databaseConfig } from '../docs/mermaid-styles.ts';
+
 type Table = {
   name: string;
   columns: { name: string; type: string; required: boolean }[];
@@ -37,22 +39,8 @@ function relationships(table: Table, child: string, alias: (key: string) => stri
   });
 }
 
-// Keep generated views aligned with the Stara styling in the application guides.
-const diagramConfig = `---
-config:
-  themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
-    .node path[stroke="none"] { fill: #9a9aa414; }
-    .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
-  htmlLabels: false
-  flowchart:
-    htmlLabels: false
----`;
-
 function diagram(tables: Table[], catalog: Map<string, Table>) {
-  const lines = [diagramConfig, 'erDiagram'];
+  const lines = [databaseConfig, 'erDiagram'];
   const edges: string[] = [];
   const aliases = new Map<string, string>();
   function alias(key: string) {

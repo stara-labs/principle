@@ -95,6 +95,30 @@ node --test tests/ops/directory-guides.test.ts
   checker itself before committing. CI independently runs the working-file
   check and disposable hook tests.
 
+### Stara Mermaid styles
+
+The staged hook and CI check every Mermaid fence in tracked Markdown across
+the repository, plus standalone `.mmd` and `.mermaid` files. Start with the
+matching example and keep its configuration intact. The error names the file
+and diagram number. Edit the source and stage the repair.
+
+- **Flowchart** — copy the [startup chart](../../apps/api/README.md#what-starts-the-server)
+  including both `classDef` lines. Replace the IDs in `class Start,Host entry`
+  with the nodes that have outgoing arrows and no incoming arrows. For a
+  cycle without a starting node, choose one existing node as its entry. Use
+  `A -->|label| B` and keep the edge background for labeled arrows. Use
+  `wrappingWidth: 240` or `400` for longer identifiers.
+- **Entity relationships** — copy a [database view](database.md#firm-features).
+  The generator uses the same template. Tables without relationships and
+  relationships without columns can use their shorter existing templates.
+- **Sequence** — copy the [operator sequence](../../apps/operator/web/src/README.md)
+  with its actor and lifeline styles. Use transparent boxes for grouping.
+
+Keep the local [style templates](../../scripts/docs/mermaid-styles.ts) as the
+source of truth. Add a reviewed template and validation tests before using a
+new diagram type. Avoid inline styling and initialization overrides. Check
+the rendered diagram in GitHub for layout and contrast in both themes.
+
 ## Readability checks
 
 Run from the repository root after installing dependencies and fetching the base.

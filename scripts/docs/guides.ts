@@ -4,6 +4,7 @@ import { posix as path } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { pathToFileURL } from 'node:url';
 import type { Catalog } from '../database/render.ts';
+import { checkMermaidStyles } from './mermaid.ts';
 import { checkRelationships, schema } from './relationships.ts';
 import { folders, generate, inventory, moduleFile } from './inventory.ts';
 import { checkLinks, diagrams } from './markdown.ts';
@@ -39,7 +40,7 @@ function checkDiagrams(file: string, files: string[], repo: Snapshot, targets: S
 }
 
 function validate(repo: Snapshot, directories: Map<string, string[]>, catalog?: Catalog) {
-  const issues: string[] = [];
+  const issues = checkMermaidStyles(repo);
   for (const [folder, files] of directories) {
     const file = folder + '/README.md';
     if (!repo.text.has(file)) {

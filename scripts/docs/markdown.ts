@@ -1,3 +1,4 @@
+import { marked } from 'marked';
 import { posix as path } from 'node:path';
 import type { Snapshot } from './snapshot.ts';
 
@@ -46,9 +47,28 @@ function checkLinks(file: string, repo: Snapshot, issues: string[]) {
   return targets;
 }
 
-function diagrams(markdown: string) {
-  const fences = markdown.matchAll(/^```mermaid[ \t]*\n([\s\S]*?)^```[ \t]*$/gm);
-  return [...fences].map(match => match[1].replace(/^---\n[\s\S]*?\n---\n/, '').trim());
+const markdownFile = /\.(?:md|mdx|markdown|mdown|mkd)$/i;
+const mermaidFile = /\.(?:mmd|mermaid)$/i;
+
+function mermaidBlocks(markdown: string) {
+  const blocks: string[] = [];
+  if (!/mermaid/i.test(markdown)) return blocks;
+  // Walk actual code fences, including lists and blockquotes. A sample nested
+  // in a longer code fence is literal text, not a rendered diagram.
+  marked.walkTokens(marked.lexer(markdown), token => {
+    if (token.type === 'code' && /^mermaid(?:\s|$)/i.test(token.lang ?? '')) blocks.push(token.text);
+  });
+  return blocks;
 }
 
-export { checkLinks, diagrams };
+function diagramParts(source: string) {
+  const block = source.replace(/\r\n?/g, '\n').trim();
+  const config = block.match(/^---\n[\s\S]*?\n---(?=\n)/)?.[0] ?? '';
+  return { config, body: block.slice(config.length).trim() };
+}
+
+function diagrams(markdown: string) {
+  return mermaidBlocks(markdown).map(source => diagramParts(source).body);
+}
+
+export { checkLinks, diagrams, diagramParts, markdownFile, mermaidBlocks, mermaidFile };
