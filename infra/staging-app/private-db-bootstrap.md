@@ -60,7 +60,7 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
 
-## Compare the 002 restore before making changes
+## Compare the 002 restore before migration
 
 This is a read-only check for the database release team on synthetic staging.
 Provisioning operators use only the internal panel. Keep the
