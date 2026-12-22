@@ -1,83 +1,195 @@
 #!/usr/bin/env bash
 set -euo pipefail
-fake="$(mktemp -d)"
-export fake
-trap 'rm -rf -- "$fake"' EXIT
-export PATH="$fake:$PATH"
-export GITHUB_STEP_SUMMARY="$fake/summary"
-export GITHUB_SHA="$(git rev-parse HEAD)" GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push
+root="$(mktemp -d)"
+trap 'rm -rf -- "$root"' EXIT
+export PATH="$root:$PATH"
+GITHUB_SHA="$(git rev-parse HEAD)"
+export GITHUB_SHA GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push
 export GITHUB_REPOSITORY=stara-labs/principle GITHUB_RUN_ID=11 GITHUB_RUN_ATTEMPT=1
 export GITHUB_WORKFLOW_REF=stara-labs/principle/.github/workflows/staging-admin.yml@refs/heads/main
 export DIGEST=us-central1-docker.pkg.dev/principle-staging-202611/staging-admin-images/admin@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-cat >"$fake/gh" <<'STUB'
+
+cat >"$root/gh" <<'STUB'
 #!/usr/bin/env bash
+set -eu
+echo sensitive-stub >&2
 case "$2" in
   */git/ref/heads/main)
-    if [[ -f "$fake/update" && "$scenario" == moved ]]; then echo moved; else echo "$GITHUB_SHA"; fi ;;
+    if [[ "$scenario" == stale_main || ( -f "$state/update" && "$scenario" == moved ) ]]; then
+      echo moved
+    else
+      echo "$GITHUB_SHA"
+    fi
+    # A failed API read may leave apparently valid output.
+    [[ "$scenario" != main_read_error ]] || exit 1 ;;
   */environments/staging-admin-auto)
-    echo '{"can_admins_bypass":false,"deployment_branch_policy":{"custom_branch_policies":true,"protected_branches":false},"protection_rules":[{"type":"branch_policy"}]}' ;;
+    bypass=false
+    if [[ "$scenario" == allows_bypass ]]; then bypass=true; fi
+    cat <<JSON
+{
+  "can_admins_bypass":$bypass,
+  "deployment_branch_policy":{"custom_branch_policies":true,"protected_branches":false},
+  "protection_rules":[{"type":"branch_policy"}]
+}
+JSON
+    ;;
   */deployment-branch-policies)
     [[ "$scenario" != unprotected ]] || exit 1
     echo '{"total_count":1,"branch_policies":[{"name":"main","type":"branch"}]}' ;;
   *) exit 1 ;;
 esac
 STUB
-cat >"$fake/gcloud" <<'STUB'
+
+cat >"$root/gcloud" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-[[ "$*" == *"--project=principle-staging-202611 --region=us-central1"* ]]
 echo sensitive-stub >&2
+[[ "$*" == *"--project=principle-staging-202611 --region=us-central1"* ]] || exit 1
+
+describe_service() {
+  suffix=prior
+  percent=100
+  if [[ -f "$state/promotion" ]]; then
+    suffix=r11-1
+    if [[ "$scenario" == promotion_not_confirmed ]]; then suffix=prior; fi
+  elif [[ -f "$state/update" ]]; then
+    if [[ "$scenario" == traffic_moved ]]; then suffix=changed; fi
+  elif [[ "$scenario" == partial_traffic ]]; then
+    percent=50
+  fi
+  cat <<JSON
+{
+  "metadata": {"annotations": {
+    "run.googleapis.com/ingress":"internal-and-cloud-load-balancing",
+    "run.googleapis.com/default-url-disabled":"true"
+  }},
+  "status":{"traffic":[{"revisionName":"principle-staging-admin-$suffix","percent":$percent}]}
+}
+JSON
+  if [[ -f "$state/update" && "$scenario" == traffic_read_error ]]; then exit 1; fi
+  if [[ -f "$state/promotion" && "$scenario" == final_read_error ]]; then exit 1; fi
+}
+
+describe_candidate() {
+  [[ -f "$state/update" ]] || exit 1
+  version='"18"'
+  ready=True
+  account=stage-admin-runtime
+  case "$scenario" in
+    mismatch) DIGEST=other ;;
+    missing) version=null ;;
+    wrong) version='"17"' ;;
+    alias) version='"latest"' ;;
+    not_ready) ready=False ;;
+    wrong_identity) account=other ;;
+  esac
+  cat <<JSON
+{
+  "metadata":{"name":"principle-staging-admin-r11-1"},
+  "status":{"imageDigest":"$DIGEST","conditions":[{"type":"Ready","status":"$ready"}]},
+  "spec":{
+    "containers":[{"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],
+    "volumes":[{"name":"config","secret":{"secretName":"staging-admin-config",
+      "items":[{"key":$version,"path":"config.json"}]}}],
+    "serviceAccountName":"$account@principle-staging-202611.iam.gserviceaccount.com"
+  }
+}
+JSON
+  [[ "$scenario" != read_error ]] || exit 1
+}
+
 case "$2 $3 $4" in
-  'services describe principle-staging-admin')
-    suffix=prior
-    if [[ -f "$fake/promoted" ]]; then suffix=r11-1; fi
-    printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing","run.googleapis.com/default-url-disabled":"true"}},"status":{"traffic":[{"revisionName":"principle-staging-admin-%s","percent":100}]}}' "$suffix" ;;
+  'services describe principle-staging-admin') describe_service ;;
   'services update principle-staging-admin')
-    [[ "$*" == *"--image=$DIGEST --revision-suffix=r11-1 --no-traffic"* ]]
-    touch "$fake/update" ;;
-  'revisions describe principle-staging-admin-r11-1')
-    [[ -f "$fake/update" ]]
-    if [[ "$scenario" == mismatch ]]; then DIGEST=other; fi
-    case "$scenario" in
-      read_error) exit 1 ;;
-      missing) version=null ;;
-      wrong) version='"17"' ;;
-      alias) version='"latest"' ;;
-      *) version='"18"' ;;
-    esac
-    printf '{"metadata":{"name":"principle-staging-admin-r11-1"},"status":{"imageDigest":"%s","conditions":[{"type":"Ready","status":"True"}]},"spec":{"containers":[{"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],"volumes":[{"name":"config","secret":{"secretName":"staging-admin-config","items":[{"key":%s,"path":"config.json"}]}}],"serviceAccountName":"stage-admin-runtime@principle-staging-202611.iam.gserviceaccount.com"}}' "$DIGEST" "$version" ;;
+    touch "$state/update"
+    [[ "$*" == *"--image=$DIGEST --revision-suffix=r11-1 --no-traffic"* ]] || exit 1
+    [[ "$scenario" != update_error ]] || exit 1 ;;
+  'revisions describe principle-staging-admin-r11-1') describe_candidate ;;
   'services update-traffic principle-staging-admin')
-    [[ "$*" == *"--to-revisions=principle-staging-admin-r11-1=100"* ]]
-    touch "$fake/promoted" ;;
+    touch "$state/promotion"
+    [[ "$*" == *"--to-revisions=principle-staging-admin-r11-1=100"* ]] || exit 1
+    [[ "$scenario" != promotion_error ]] || exit 1 ;;
   *) exit 1 ;;
 esac
 STUB
-chmod +x "$fake/gh" "$fake/gcloud"
+chmod +x "$root/gh" "$root/gcloud"
+
 fail_case() {
   printf '%s failed (%s)\n' "$scenario" "$1" >&2
   exit 1
 }
 
-for scenario in unprotected unpinned mismatch read_error missing wrong alias moved success; do
-  export scenario EXPECTED_CONFIG_VERSION=18
-  if [[ "$scenario" == unpinned ]]; then unset EXPECTED_CONFIG_VERSION; fi
-  rm -f "$fake/update" "$fake/promoted" "$fake/summary"
+# Each subshell owns its environment and mutation journal. Check the ordered
+# observations together so a later denial cannot hide an earlier mutation.
+run_case() (
+  export scenario="$1" state="$root/$1" EXPECTED_CONFIG_VERSION=18
+  export GITHUB_STEP_SUMMARY="$state/summary"
+  mkdir "$state"
+  case "$scenario" in
+    other_event) export GITHUB_EVENT_NAME=pull_request ;;
+    other_repo) export GITHUB_REPOSITORY=other/principle ;;
+    other_branch) export GITHUB_REF=refs/heads/other ;;
+    other_workflow) export GITHUB_WORKFLOW_REF=other ;;
+    invalid_sha) export GITHUB_SHA=invalid ;;
+    other_checkout) export GITHUB_SHA=0000000000000000000000000000000000000000 ;;
+    bad_digest) export DIGEST="${DIGEST%?}" ;;
+    wrong_registry) export DIGEST="other/${DIGEST}" ;;
+    bad_run) export GITHUB_RUN_ATTEMPT=other ;;
+    unpinned) unset EXPECTED_CONFIG_VERSION ;;
+    latest) export EXPECTED_CONFIG_VERSION=latest ;;
+  esac
+
   status=0
-  bash scripts/ci/staging-admin-release.sh >"$fake/log" 2>&1 || status=$?
-  if grep -q sensitive-stub "$fake/log"; then fail_case 'sensitive output'; fi
-  if [[ "$scenario" == success ]]; then
+  bash scripts/ci/staging-admin-release.sh >"$state/log" 2>&1 || status=$?
+  if grep -q sensitive-stub "$state/log"; then fail_case 'sensitive output'; fi
+  if [[ "$2" == success ]]; then
     [[ $status == 0 ]] || fail_case 'release exit'
-    [[ -f "$fake/promoted" ]] || fail_case 'promotion missing'
-    grep -q "$DIGEST" "$fake/summary" || fail_case 'digest missing'
-    grep -q 'config version 18' "$fake/summary" || fail_case 'pinned version missing'
+    grep -Fq "$DIGEST" "$state/summary" || fail_case 'digest missing'
+    grep -Fq 'config version 18' "$state/summary" || fail_case 'pinned version missing'
   else
     [[ $status != 0 ]] || fail_case 'unexpected success'
-    [[ ! -f "$fake/promoted" ]] || fail_case 'unexpected promotion'
-    [[ ! -f "$fake/summary" ]] || fail_case 'unexpected success summary'
-    if [[ "$scenario" == unprotected || "$scenario" == unpinned ]]; then
-      [[ ! -f "$fake/update" ]] || fail_case 'unexpected update'
-    else
-      [[ -f "$fake/update" ]] || fail_case 'candidate step missing'
-    fi
+    [[ ! -f "$state/summary" ]] || fail_case 'unexpected success summary'
+    grep -Fq "stopped at $3." "$state/log" || fail_case 'wrong failure phase'
   fi
+  if [[ "$2" == before_update ]]; then
+    [[ ! -f "$state/update" ]] || fail_case 'unexpected update'
+  else
+    [[ -f "$state/update" ]] || fail_case 'candidate step missing'
+  fi
+  if [[ "$2" == after_promotion || "$2" == success ]]; then
+    [[ -f "$state/promotion" ]] || fail_case 'promotion missing'
+  else
+    [[ ! -f "$state/promotion" ]] || fail_case 'unexpected promotion'
+  fi
+  printf 'Passed %s\n' "$scenario"
+)
+
+run_case bad_digest before_update 'image digest'
+run_case wrong_registry before_update 'image digest'
+run_case bad_run before_update 'run identity'
+run_case unpinned before_update 'configuration pin'
+run_case latest before_update 'configuration pin'
+run_case other_event before_update 'push event'
+run_case other_repo before_update 'repository'
+run_case other_branch before_update 'main branch'
+run_case other_workflow before_update 'workflow'
+run_case invalid_sha before_update 'commit format'
+run_case other_checkout before_update 'checkout revision'
+run_case stale_main before_update 'current main'
+run_case main_read_error before_update 'main read'
+run_case allows_bypass before_update 'environment protection'
+run_case unprotected before_update 'main-only policy'
+run_case partial_traffic before_update 'initial traffic'
+
+run_case update_error before_promotion 'candidate update'
+for defect in mismatch read_error missing wrong alias not_ready wrong_identity; do
+  run_case "$defect" before_promotion 'candidate verification'
 done
+run_case moved before_promotion 'current main'
+run_case traffic_moved before_promotion 'traffic changed before promotion'
+run_case traffic_read_error before_promotion 'traffic read before promotion'
+
+run_case promotion_error after_promotion 'promotion'
+run_case promotion_not_confirmed after_promotion 'promotion verification'
+run_case final_read_error after_promotion 'traffic read after promotion'
+run_case success success
