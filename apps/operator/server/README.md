@@ -14,6 +14,12 @@ Proxy (IAP) assertion. An upstream service must already have issued the operator
 session. Database routines check its digest and MFA window.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart TD
     Request["Incoming request"] --> Host{"Host matches?"}
     Host -->|No| Denied["403"]

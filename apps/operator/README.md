@@ -8,6 +8,12 @@ Its staging profile supports synthetic delivery only. The customer application
 does not host these pages.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart LR
     Browser["Operator browser"] -->|Protected HTTPS| Service["Node service"]
     Service -->|Page and assets| UI["Built React panel"]

@@ -13,6 +13,12 @@ it checks.
 | [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` reads both files in parallel and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart LR
     Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
     Principal --> Binding["operator_binding reads operators and pg_roles"]
@@ -28,6 +34,12 @@ against `pg_auth_members` and the `pg_roles` view. These are catalog
 lookups, so the diagram adds no application foreign keys.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     pg_auth_members {
         oid member
@@ -55,6 +67,12 @@ erDiagram
 ## Calls after startup
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart LR
     Named["operatorAccess"] --> Issue["isBound, queue, issue"]
     Named --> Feature["features, setFeature"]
@@ -68,6 +86,12 @@ belong to `firm_access` except for `operator_test.receipts`. The synthetic
 sink matches an attempt in the function body. Its table has no foreign key.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     approvals ||--o| initial_checks : "approval_id"
     approvals ||..o| invitations : "approval_id"
@@ -83,6 +107,12 @@ Feature settings require a separate assignment. A valid operator session
 alone does not authorize changes for any firm.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     operators ||..o{ operator_sessions : "actor_id"
     operators ||--o{ feature_operators : "actor_id"

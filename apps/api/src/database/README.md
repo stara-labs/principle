@@ -10,6 +10,12 @@ by importing a repository.
 ## Follow a call
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart TD
     Read["Readiness or sample"] --> Records["createRecordRepository"]
     Records -->|"Compiled Kysely statement"| Adapter["db.ts readOne"]
@@ -20,6 +26,12 @@ The protected paths use separate operations for the acting user and the
 delivery observer.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 flowchart LR
     Identity["Fresh identity proof"] --> Activation["activationAccess or signIn"]
     Session["Session digest and target"] --> Access["organizationAccess or session operations"]
@@ -55,6 +67,12 @@ and [staff](../../../../docs/engineering/database.md#staff-invitations) diagrams
 shows actual foreign keys. Labels identify the child columns.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     organizations ||..o{ identities : "organization_id"
     organizations ||..o{ invitations : "organization_id"
