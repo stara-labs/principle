@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ESLint } from 'eslint';
 import { checkout } from '../integration/fixtures/review/checkout.mjs';
 
 const lines = count => 'step();\n'.repeat(count);
@@ -105,4 +106,66 @@ test('a source symlink fails the scan without reading its target', t => {
   commit();
   link('target.txt', 'linked.ts');
   assert.equal(run().status, 1);
+});
+
+for (const [choice, violations] of [
+  ['allowed ? one : two', 0],
+  ['allowed ? one : ready ? two : three', 1],
+  ['allowed ? (ready ? one : two) : three', 1],
+]) {
+  test('required lint checks ' + choice, async () => {
+    const [result] = await new ESLint().lintText('export const label = ' + choice + ';', { filePath: 'example.ts' });
+    const errors = result.messages.filter(message => message.severity === 2).map(message => message.ruleId);
+    assert.deepEqual(errors, Array(violations).fill('no-nested-ternary'));
+  });
+}
+
+const pair = 'query(enabled ? extended : original, enabled /* same decision */ ? scoped : basic);';
+
+for (const [shape, code] of [
+  ['call arguments', pair],
+  ['constructor arguments', 'new Delivery(active ? next : first, active ? body : initial);'],
+  ['related fields', 'const record = { role: ok ? member : admin, label: ok ? a : b };'],
+  ['array elements', 'const values = [ok ? a : b, ok ? c : d];'],
+  ['adjacent declarations', 'const url = user.ready ? current : initial;\nconst body = user.ready ? next : first;'],
+]) {
+  test('local review identifies one repeated condition in ' + shape, async t => {
+    const { write, commit, run } = checkout(t);
+    write('change.ts', '');
+    commit();
+    write('change.ts', code);
+    const { status, stdout } = run();
+    assert.equal(status, 0, 'the local review must complete');
+    await t.test('one review prompt', () => assert.match(stdout, /checked 1 files, 1 warnings/));
+  });
+}
+
+test('a PR annotates the repeated decision without exposing its expression', async t => {
+  const { write, commit, run } = checkout(t);
+  write('binding.ts', '');
+  commit();
+  write('binding.ts', pair.replaceAll('enabled', 'privateExample'));
+  commit();
+  const { status, stdout } = run('HEAD^1', true);
+  assert.equal(status, 0, 'PR advice must remain non-blocking');
+  await t.test('second choice is located', () =>
+    assert.match(stdout, /::warning file=binding.ts,line=1::Repeated condition/));
+  await t.test('source is private', () => assert.doesNotMatch(stdout, /privateExample|extended|scoped/));
+});
+
+test('independent values, a single paired choice and later reads do not need a prompt', async t => {
+  const { write, commit, run } = checkout(t);
+  write('review.ts', '');
+  commit();
+  write('review.ts', [
+    'const selected = enabled ? { path: next, body } : { path: first };',
+    'send(selected, ready ? target : fallback, compact ? small : normal);',
+    'const before = active ? a : b;',
+    'await refresh();',
+    'const after = active ? c : d;',
+    'function other() { return active ? a : b; }',
+  ].join('\n'));
+  const { status, stdout } = run();
+  assert.equal(status, 0, 'valid source must complete the review');
+  await t.test('no review prompts', () => assert.match(stdout, /checked 1 files, 0 warnings/));
 });

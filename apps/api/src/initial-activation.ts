@@ -84,9 +84,11 @@ async function resolveActivation(request: IncomingMessage, flow: Flow, verifier:
 
 function recordOutcome(signal: Signal, flow: Flow, { session, label }: Result) {
   try {
-    if (flow === 'return') signal(session ? 'return.committed' : 'return.unconfirmed');
-    else if (label) signal(`${flow}.verified`);
-    else signal(session ? `${flow}.committed` : `${flow}.unconfirmed`);
+    if (flow !== 'return' && label) {
+      signal(`${flow}.verified`);
+      return;
+    }
+    signal(session ? `${flow}.committed` : `${flow}.unconfirmed`);
   } catch {
     // Diagnostics must not change a committed result.
   }

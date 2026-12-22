@@ -3,6 +3,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
+import { advice, relatedChoices } from './related-choices.mjs';
 
 const fileLimit = 300;
 const functionLimit = 60;
@@ -21,7 +22,9 @@ function reviewer() {
       {
         files: ['**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}'],
         languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+        plugins: { principle: { rules: { 'related-choices': relatedChoices } } },
         rules: {
+          'principle/related-choices': 'warn',
           'max-lines': ['warn', { ...countCode, max: fileLimit }],
           'max-lines-per-function': ['warn', { ...countCode, max: functionLimit, IIFEs: true }],
           complexity: ['warn', complexityLimit],
@@ -76,16 +79,22 @@ async function inspect(engine, name) {
   return lines > fileLimit ? [{ ruleId: 'max-lines', line: 1, measured: lines }] : [];
 }
 
-function report(name, { ruleId, line, measured }) {
+function reviewMessage({ ruleId, measured }) {
+  if (ruleId === 'principle/related-choices') return advice;
   const limits = {
     'max-lines': fileLimit,
     'max-lines-per-function': functionLimit,
     complexity: complexityLimit,
   };
+  const value = measured ? ' (' + measured + ')' : '';
+  return ruleId + value + ' exceeds ' + limits[ruleId] + '. Review and record the decision.';
+}
+
+function report(name, finding) {
   // Do not print source excerpts or turn a filename into a workflow command.
   const path = name.replace(/[^a-zA-Z0-9_./ -]/g, '_');
-  const value = measured ? ' (' + measured + ')' : '';
-  const message = ruleId + value + ' exceeds ' + limits[ruleId] + '. Review and record the decision.';
+  const { line } = finding;
+  const message = reviewMessage(finding);
   console.log(path + ':' + line + ' ' + message);
   if (process.env.GITHUB_ACTIONS === 'true') {
     console.log('::warning file=' + path + ',line=' + line + '::' + message);

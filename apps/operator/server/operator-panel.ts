@@ -72,15 +72,17 @@ function matchesHost(request: IncomingMessage, origin: string) {
   return site.protocol === 'https:' || (site.protocol === 'http:' && site.hostname === '127.0.0.1');
 }
 
-function route(method: string | undefined, path: string) {
+type PanelRoute = { purpose: 'onboarding' | 'features'; kind: 'page' | 'api' };
+
+function route(method: string | undefined, path: string): PanelRoute | 'missing' | 'asset' | 'ready' {
   if (method === 'GET') {
     if (path === '/health/ready') return 'ready';
     if (/^\/assets\/[\w.-]+$/.test(path)) return 'asset';
-    if (path === '/internal/onboarding') return 'onboardingPage';
-    if (path === '/internal/features') return 'featurePage';
+    if (path === '/internal/onboarding') return { purpose: 'onboarding', kind: 'page' };
+    if (path === '/internal/features') return { purpose: 'features', kind: 'page' };
   }
-  if (path === '/internal/api/onboarding') return 'onboarding';
-  if (path === '/internal/api/features') return 'features';
+  if (path === '/internal/api/onboarding') return { purpose: 'onboarding', kind: 'api' };
+  if (path === '/internal/api/features') return { purpose: 'features', kind: 'api' };
   return 'missing';
 }
 
@@ -162,20 +164,18 @@ async function submit(request: IncomingMessage, host: Host, principal: Principal
   reply(200, receipt);
 }
 
-type PanelRoute = 'onboarding' | 'features' | 'onboardingPage' | 'featurePage';
-
 async function panel(request: IncomingMessage, response: ServerResponse, host: Host, target: PanelRoute, reply: Reply) {
   const principal = await resolvePrincipal(request, host);
   if (!principal) return reply(403);
-  if (request.method !== 'GET' && (target === 'features' || target === 'onboarding')) {
-    return await submit(request, host, principal, target, reply);
+  if (request.method !== 'GET' && target.kind === 'api') {
+    return await submit(request, host, principal, target.purpose, reply);
   }
   // Even the HTML requires a fresh, purpose-specific MFA check under the named login.
   const { operator, digest } = principal;
-  const rows = target === 'features' || target === 'featurePage'
+  const rows = target.purpose === 'features'
     ? await operator.features(digest)
     : (await operator.queue(digest)).map(publicItem);
-  if (target === 'onboardingPage' || target === 'featurePage') {
+  if (target.kind === 'page') {
     return await serve(response, host.webRoot, 'index.html');
   }
   reply(200, rows);

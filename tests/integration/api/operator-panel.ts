@@ -131,16 +131,17 @@ async function checkPresentation(t: TestContext, { firm, page }: Assignment) {
   await firm.getByText('Case+Admin@example.test').waitFor();
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const primary = firm.getByRole('button');
-  for (const colorScheme of ['light', 'dark']) {
+  for (const { colorScheme, label, normal, hover } of [
+    { colorScheme: 'light', label: 'rgb(255, 255, 255)', normal: 'rgb(90, 85, 214)', hover: 'rgb(78, 73, 197)' },
+    { colorScheme: 'dark', label: 'rgb(23, 23, 27)', normal: 'rgb(150, 146, 245)', hover: 'rgb(171, 168, 250)' },
+  ] as const) {
     await page.emulateMedia({ colorScheme });
     await page.mouse.move(0, 0);
     const colors = () => primary.evaluate((node: HTMLElement) =>
       [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
-    const light = colorScheme === 'light';
-    const label = light ? 'rgb(255, 255, 255)' : 'rgb(23, 23, 27)';
-    await t.test('operator-panel / normal colors ' + colorScheme, async () => assert.deepEqual(await colors(), [light ? 'rgb(90, 85, 214)' : 'rgb(150, 146, 245)', label]));
+    await t.test('operator-panel / normal colors ' + colorScheme, async () => assert.deepEqual(await colors(), [normal, label]));
     await primary.hover();
-    await t.test('operator-panel / hover colors ' + colorScheme, async () => assert.deepEqual(await colors(), [light ? 'rgb(78, 73, 197)' : 'rgb(171, 168, 250)', label]));
+    await t.test('operator-panel / hover colors ' + colorScheme, async () => assert.deepEqual(await colors(), [hover, label]));
   }
   await page.emulateMedia({ forcedColors: 'active' });
   await t.test('operator-panel / panel fits viewport', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));

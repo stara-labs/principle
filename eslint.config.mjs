@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   { ignores: ['apps/web/dist/**', 'apps/operator/web/dist/**'] },
-  { rules: { 'no-self-compare': 'error' } },
+  { rules: { 'no-self-compare': 'error', 'no-nested-ternary': 'error' } },
   {
     files: ['**/*.{js,mjs,cjs}'],
     extends: [js.configs.recommended],

@@ -26,11 +26,14 @@ async function readFeatures(): Promise<Setting[]> {
 
 async function save({ setting, reason }: Change): Promise<SaveResult> {
   const { firm, feature, enabled, version } = setting;
+  const change = enabled
+    ? { enabled: false, confirm: 'disable' }
+    : { enabled: true, confirm: 'enable' };
   try {
     const response = await fetch(path, {
       ...options, method: 'POST', signal: AbortSignal.timeout(10000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ firm, feature, enabled: !enabled, expected: version, reason, confirm: enabled ? 'disable' : 'enable' }),
+      body: JSON.stringify({ firm, feature, ...change, expected: version, reason }),
     });
     if (response.status === 409) return 'conflict';
     if (response.status === 200 && (await response.json()).changed === true) return 'saved';
@@ -54,10 +57,8 @@ async function readBack(pending: Pending | null) {
   try {
     const result = await pending?.result;
     const rows = await readFeatures();
-    const message = pending && result
-      ? outcome(rows, pending.setting, result)
-      : rows.length ? '' : 'No firms assigned for feature management.';
-    return { rows, message };
+    if (pending && result) return { rows, message: outcome(rows, pending.setting, result) };
+    return { rows, message: rows.length ? '' : 'No firms assigned for feature management.' };
   } catch {
     return { rows: [], message: (pending ? 'Change unconfirmed. ' : '') + unavailable };
   }

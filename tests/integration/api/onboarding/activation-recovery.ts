@@ -19,19 +19,21 @@ async function interruptAcceptance(t: TestContext, scenario: RecoveryCase, reply
   const { host, browser, prefix, committed, described, label, offer } = scenario;
   const { db, events, origin } = host;
   const { context, page, button, capture } = browser;
+  const expected = committed
+    ? { status: 204, event: 'activation.committed' }
+    : { status: 403, event: 'activation.unconfirmed' };
   // Interrupt the protected writer for one transaction. No durable success may escape it.
   if (!committed) await db.query('ALTER TABLE protected_audit.events RENAME TO unavailable_acceptance');
   try {
     await button('Accept invitation').press('Enter');
     await page.getByText('We couldn’t confirm setup').waitFor();
-    assert.equal(reply.status, committed ? 204 : 403, prefix + 'server outcome before reply loss');
+    assert.equal(reply.status, expected.status, prefix + 'server outcome before reply loss');
   } finally {
     if (!committed) await db.query('ALTER TABLE protected_audit.unavailable_acceptance RENAME TO events');
   }
   await t.test(prefix + 'recovery guidance', async () => assert.ok(await described('We couldn’t confirm setup', 'Don’t accept the invitation again')));
   await t.test(prefix + 'no browser credential', async () => assert.equal((await context.cookies()).length, 0));
-  await t.test(prefix + 'operational event', () => assert.equal(events.at(-1),
-    committed ? 'activation.committed' : 'activation.unconfirmed'));
+  await t.test(prefix + 'operational event', () => assert.equal(events.at(-1), expected.event));
   await t.test(prefix + 'no firm disclosed', async () => assert.equal(await page.getByText(label).count(), 0));
   if (!committed) {
     await capture('interruption-light');

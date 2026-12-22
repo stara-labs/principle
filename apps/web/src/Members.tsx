@@ -49,10 +49,13 @@ function Identity({ target, self }: { target: Member; self?: boolean }) {
 }
 
 function request(member: string, command?: object) {
-  return fetch(command ? '/api/admin/members/change' : '/api/admin/members', {
+  const { path, body } = command
+    ? { path: '/api/admin/members/change', body: JSON.stringify(command) }
+    : { path: '/api/admin/members', body: undefined };
+  return fetch(path, {
     method: 'POST', cache: 'no-store', redirect: 'error', credentials: 'same-origin',
     headers: { 'content-type': 'application/json', 'x-principle-member': member },
-    body: command ? JSON.stringify(command) : undefined, signal: AbortSignal.timeout(18000),
+    body, signal: AbortSignal.timeout(18000),
   });
 }
 
@@ -142,13 +145,30 @@ type ConfirmationProps = {
   apply(change: Review, token?: string): void;
 };
 
-function confirmationLabel({ target, operation }: Review) {
-  if (operation === 'reactivate') return 'Restore as ' + roles[target.role];
-  return operation === 'suspend' ? 'Confirm suspension' : 'Remove permanently';
+function confirmationDetails({ target, operation }: Review) {
+  if (operation === 'reactivate') {
+    return {
+      label: 'Restore as ' + roles[target.role],
+      className: styles.primary,
+      effects: <p>Restore this membership as {roles[target.role]}. They must sign in again with MFA. Old sessions stay closed. No new invitation is needed. If their email changed, ask support to verify it first.</p>,
+    };
+  }
+  const action = operation === 'remove'
+    ? { label: 'Remove permanently', consequence: 'Removal is permanent. Their history stays on file. For temporary leave, use suspension.' }
+    : { label: 'Confirm suspension', consequence: 'You can reactivate this membership later.' };
+  return {
+    label: action.label,
+    className: styles.destructive,
+    effects: <>
+      <p>{action.consequence}</p>
+      <p>Access to this firm ends immediately. All their sessions here will close and their pending invitations will be cancelled. Other memberships stay intact.</p>
+    </>,
+  };
 }
 
 function Confirmation({ change, tenant, cancel, apply }: ConfirmationProps) {
   const { target, operation } = change;
+  const { label, className, effects } = confirmationDetails(change);
   const admin = target.role === 'administrator';
   const [verify, setVerify] = useState(false);
   const authorizing = useRef<Review>(undefined);
@@ -171,20 +191,11 @@ function Confirmation({ change, tenant, cancel, apply }: ConfirmationProps) {
   return <>
     <div id="review-member"><Identity target={target} /></div>
     <div id="consequences" className={styles.effects}>
-      {operation === 'reactivate' ?
-        <p>Restore this membership as {roles[target.role]}. They must sign in again with MFA. Old sessions stay closed. No new invitation is needed. If their email changed, ask support to verify it first.</p> :
-        <>
-          <p>{operation === 'remove' ? 'Removal is permanent. Their history stays on file. For temporary leave, use suspension.' :
-            'You can reactivate this membership later.'}</p>
-          <p>Access to this firm ends immediately. All their sessions here will close and their pending invitations will be cancelled. Other memberships stay intact.</p>
-        </>}
+      {effects}
       {admin && <p>Verify your own account to change administrator access. We’ll request a notification for your firm.</p>}
     </div>
     {verify ? <Authenticator reauthorize={operation} tenant={tenant} complete={finishVerification} /> :
-      <button type="button" className={operation === 'reactivate' ? styles.primary : styles.destructive}
-        onClick={confirm}>
-        {confirmationLabel(change)}
-      </button>}
+      <button type="button" className={className} onClick={confirm}>{label}</button>}
     <button type="button" onClick={() => {
       authorizing.current = undefined;
       cancel();
@@ -218,9 +229,12 @@ function Members(props: Props) {
     }}>{label}</button>;
   }
 
+  const { title, description } = review
+    ? { title: titles[review.operation], description: 'review-member consequences' }
+    : { title: 'Staff access', description: undefined };
   return <section aria-labelledby="staff-heading" className={styles.panel}>
-    <h2 id="staff-heading" ref={heading} tabIndex={-1} aria-describedby={review ? 'review-member consequences' : undefined}>
-      {review ? titles[review.operation] : 'Staff access'}
+    <h2 id="staff-heading" ref={heading} tabIndex={-1} aria-describedby={description}>
+      {title}
     </h2>
     <p role="status" aria-atomic="true">{busy ? 'Checking staff access…' : message}</p>
     {review && directory && <Confirmation change={review} tenant={directory.tenant} apply={refresh} cancel={cancel} />}

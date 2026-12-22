@@ -154,6 +154,31 @@ function usePanelVisibility(invalidate: () => void, refresh: (entry?: ReviewCase
   }, []);
 }
 
+type AssignmentActionProps = { item: ReviewCase; busy: boolean; refresh(item: ReviewCase): Promise<void> };
+
+function AssignmentAction({ item, busy, refresh }: AssignmentActionProps) {
+  if (item.delivery && item.expiry) {
+    return <>
+      <p>{statuses[item.delivery]}</p>
+      <p>{Date.parse(item.expiry) <= Date.now() ? 'Expired' : 'Expires'} {new Date(item.expiry).toUTCString()}</p>
+      <p>Support reference {item.reference}</p>
+    </>;
+  }
+  return <form onSubmit={event => {
+    event.preventDefault();
+    if (new FormData(event.currentTarget).get('email') === item.email) void refresh(item);
+  }}>
+    <p>Reason · Initial administrator onboarding</p>
+    {item.replacement && <p>Replacing the invitation cancels the previous link.</p>}
+    <label>Confirm exact work email
+      <input name="email" required autoComplete="off" spellCheck={false} onChange={event =>
+        event.target.setCustomValidity(event.target.value === item.email ? '' : 'Enter the exact verified address shown above.')} />
+    </label>
+    <label><input type="checkbox" required /> I verified this recipient through the existing firm contact.</label>
+    <button className={styles.primary} disabled={busy}>{item.replacement ? 'Cancel and reissue invitation' : 'Create firm and invite administrator'}</button>
+  </form>;
+}
+
 function OperatorPanel() {
   const { busy, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
@@ -167,23 +192,7 @@ function OperatorPanel() {
       <h2>{item.organization}</h2>
       <p>{item.firm ? 'Firm ID ' + item.firm : 'New allowlisted firm'}</p>
       <p>{item.recipient} · <bdi>{item.email}</bdi></p>
-      {item.delivery && item.expiry ? <>
-        <p>{statuses[item.delivery]}</p>
-        <p>{Date.parse(item.expiry) <= Date.now() ? 'Expired' : 'Expires'} {new Date(item.expiry).toUTCString()}</p>
-        <p>Support reference {item.reference}</p>
-      </> : <form onSubmit={event => {
-        event.preventDefault();
-        if (new FormData(event.currentTarget).get('email') === item.email) void refresh(item);
-      }}>
-        <p>Reason · Initial administrator onboarding</p>
-        {item.replacement && <p>Replacing the invitation cancels the previous link.</p>}
-        <label>Confirm exact work email
-          <input name="email" required autoComplete="off" spellCheck={false} onChange={event =>
-            event.target.setCustomValidity(event.target.value === item.email ? '' : 'Enter the exact verified address shown above.')} />
-        </label>
-        <label><input type="checkbox" required /> I verified this recipient through the existing firm contact.</label>
-        <button className={styles.primary} disabled={busy}>{item.replacement ? 'Cancel and reissue invitation' : 'Create firm and invite administrator'}</button>
-      </form>}
+      <AssignmentAction item={item} busy={busy} refresh={refresh} />
     </section>)}
   </main>;
 }

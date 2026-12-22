@@ -153,21 +153,50 @@ function useInvitations(props: InvitationsProps) {
 
 type Submit = (action: Action) => void;
 function AddressForm({ offer, submit }: { offer?: Offer; submit: Submit }) {
+  const action = offer
+    ? { command: { operation: 'correct', reference: offer.reference }, label: 'New work email',
+        button: 'Cancel and replace', className: styles.destructive } as const
+    : { command: { operation: 'issue' }, label: 'Work email', button: 'Send invitation', className: styles.primary } as const;
   return <form onSubmit={event => {
     event.preventDefault();
     const email = String(new FormData(event.currentTarget).get('address'));
-    submit(offer ? { operation: 'correct', reference: offer.reference, email } : { operation: 'issue', email });
+    submit({ ...action.command, email });
     event.currentTarget.reset();
   }}>
-    <label>{offer ? 'New work email' : 'Work email'}
+    <label>{action.label}
       <input name="address" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false}
         required maxLength={254} pattern="[^\s@]+@[^\s@]+\.[^\s@]+" autoFocus={!!offer}/>
     </label>
-    <button className={offer ? styles.destructive : styles.primary}>{offer ? 'Cancel and replace' : 'Send invitation'}</button>
+    <button className={action.className}>{action.button}</button>
   </form>;
 }
 
 type RowProps = { offer: Offer; edit?: Action; setEdit(edit?: Action): void; submit: Submit };
+
+function InvitationControls({ offer, edit, setEdit, submit }: RowProps) {
+  const { reference, delivery } = offer;
+  if (edit?.reference === reference) {
+    const cancelling = edit.operation === 'cancel';
+    return <>
+      {cancelling
+        ? <button className={styles.destructive} onClick={() => submit(edit)}>Confirm cancellation</button>
+        : <><p>This cancels the old invitation and starts a new one.</p><AddressForm offer={offer} submit={submit} /></>}
+      <button key="back" autoFocus={cancelling} onClick={event => {
+        const row = event.currentTarget.closest('article');
+        setEdit(undefined);
+        requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(
+          '[data-action="' + edit.operation + '"]')?.focus());
+      }}>Go back</button>
+    </>;
+  }
+  return <>
+    {delivery === 'unknown'
+      ? <button onClick={() => submit({ operation: 'check', reference })}>Check delivery</button>
+      : <button onClick={() => submit({ operation: 'resend', reference })}>Resend</button>}
+    <button data-action="correct" onClick={() => setEdit({ operation: 'correct', reference })}>Correct email</button>
+    <button data-action="cancel" onClick={() => setEdit({ operation: 'cancel', reference })}>Cancel invitation</button>
+  </>;
+}
 
 function InvitationRow({ offer, edit, setEdit, submit }: RowProps) {
   const { reference, email, expiresAt, delivery } = offer;
@@ -178,33 +207,19 @@ function InvitationRow({ offer, edit, setEdit, submit }: RowProps) {
       month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
     })}</time>. Resending keeps this deadline.</p>
     <p>Reference {reference}</p>
-    {edit?.reference === reference ? <>
-      {edit.operation === 'cancel'
-        ? <button className={styles.destructive} onClick={() => submit(edit)}>Confirm cancellation</button>
-        : <><p>This cancels the old invitation and starts a new one.</p><AddressForm offer={offer} submit={submit} /></>}
-      <button key="back" autoFocus={edit.operation === 'cancel'} onClick={event => {
-        const row = event.currentTarget.closest('article');
-        setEdit(undefined);
-        requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(
-          '[data-action="' + edit.operation + '"]')?.focus());
-      }}>Go back</button>
-    </> : <>
-      {delivery === 'unknown'
-        ? <button onClick={() => submit({ operation: 'check', reference })}>Check delivery</button>
-        : <button onClick={() => submit({ operation: 'resend', reference })}>Resend</button>}
-      <button data-action="correct" onClick={() => setEdit({ operation: 'correct', reference })}>Correct email</button>
-      <button data-action="cancel" onClick={() => setEdit({ operation: 'cancel', reference })}>Cancel invitation</button>
-    </>}
+    <InvitationControls offer={offer} edit={edit} setEdit={setEdit} submit={submit} />
   </article>;
 }
 
 function Invitations(props: InvitationsProps) {
   const { expectedFirm } = props;
   const { list, message, busy, retry, edit, setEdit, refresh, submit, dismiss, reload } = useInvitations(props);
-  const Container = expectedFirm ? 'div' : 'main';
+  const { Container, Heading } = expectedFirm
+    ? { Container: 'div', Heading: 'h2' } as const
+    : { Container: 'main', Heading: 'h1' } as const;
   return <Container className={theme.theme + ' ' + styles.page}>
     <section>
-      {expectedFirm ? <h2>Staff invitations</h2> : <h1>Staff invitations</h1>}
+      <Heading>Staff invitations</Heading>
       <p>Invite a Firm Member using their individual work email. Check the exact spelling before sending.</p>
       <p role="status" aria-atomic="true">{busy ? 'Updating invitations…' : message}</p>
       {list && retry && <div>

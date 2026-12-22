@@ -17,14 +17,21 @@ const descriptions = {
   },
 };
 
+function featureStatus(row: Setting) {
+  if (!row.released) return 'Unreleased';
+  return row.enabled ? 'Enabled' : 'Disabled';
+}
+
 function action(setting: Setting) {
-  return (setting.enabled ? 'Disable ' : 'Enable ') + descriptions[setting.feature].label.toLowerCase();
+  const feature = descriptions[setting.feature].label.toLowerCase();
+  if (setting.enabled) return { label: 'Disable ' + feature, confirmation: 'Confirm disabling ' + feature };
+  return { label: 'Enable ' + feature, confirmation: 'Confirm enabling ' + feature };
 }
 
 type Review = { setting: Setting; cancel: () => void; save: (reason: string) => void };
 
 function ConfirmFeature({ setting, cancel, save }: Review) {
-  const verb = setting.enabled ? 'disabling' : 'enabling';
+  const { label, confirmation } = action(setting);
   const reason = useRef<HTMLSelectElement>(null);
   const [purpose, setPurpose] = useState('');
   useEffect(() => { reason.current?.focus(); }, []);
@@ -32,7 +39,7 @@ function ConfirmFeature({ setting, cancel, save }: Review) {
     event.preventDefault();
     if (purpose) save(purpose);
   }}>
-    <h3 id="decision">{action(setting)} for <bdi>{setting.label}</bdi>?</h3>
+    <h3 id="decision">{label} for <bdi>{setting.label}</bdi>?</h3>
     <p id="effect">{descriptions[setting.feature].effect}</p>
     <p>Applies to this firm until changed or withdrawn. The operator and reason will be recorded.</p>
     <label>Reason
@@ -45,7 +52,7 @@ function ConfirmFeature({ setting, cancel, save }: Review) {
     </label>
     <div className={styles.actions}>
       <button className={styles.primary} disabled={!purpose} aria-describedby="decision effect">
-        Confirm {verb} {descriptions[setting.feature].label.toLowerCase()}
+        {confirmation}
       </button>
       <button type="button" onClick={cancel}>Cancel</button>
     </div>
@@ -69,12 +76,12 @@ function FeatureList({ rows, refresh, busy }: Pick<Directory, 'rows' | 'refresh'
       {rows.map(row => <li key={row.feature}>
         <div>
           <h3>{descriptions[row.feature].label}</h3>
-          <p>{!row.released ? 'Unreleased' : row.enabled ? 'Enabled' : 'Disabled'}</p>
+          <p>{featureStatus(row)}</p>
         </div>
         {row.released && <button disabled={busy || !!selected} onClick={event => {
           trigger.current = event.currentTarget;
           setReviewing(row.feature);
-        }}>{action(row)}</button>}
+        }}>{action(row).label}</button>}
       </li>)}
     </ul>
     {!busy && selected && <ConfirmFeature setting={selected} cancel={() => setReviewing(null)}

@@ -129,9 +129,10 @@ async function assertUncertainContinuation(t, { page, status, button, calls, ans
 }
 
 async function assertConfirmedContinuation(t, { page, status, calls, answer }, outcome) {
-  await answer(requestIndex.continuation, outcome === 'absolute' ? { deadline: 'absolute', remainingMs: 120_000 }
-    : { deadline: 'idle', remainingMs: 3_600_000 });
-  const expected = outcome === 'absolute' ? 'Sign in again' : 'Session continued';
+  const { response, expected } = outcome === 'absolute'
+    ? { response: { deadline: 'absolute', remainingMs: 120_000 }, expected: 'Sign in again' }
+    : { response: { deadline: 'idle', remainingMs: 3_600_000 }, expected: 'Session continued' };
+  await answer(requestIndex.continuation, response);
   await status.filter({ hasText: expected }).waitFor();
   await answer(requestIndex.poll, idle);
   await page.clock.runFor(1000);

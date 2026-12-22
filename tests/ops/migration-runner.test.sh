@@ -125,8 +125,17 @@ docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrat
 [[ $(sql -c "SELECT label FROM public.synthetic_records WHERE key = 'preserved'") == 'Before upgrade' ]]
 [[ $(sql -c "SELECT count(*) FROM public.migration_history") == 2 ]]
 [[ $(sql -c "SELECT has_table_privilege('principle_staging_runtime','public.migration_history','SELECT')") == f ]]
+# Keep the rollback check and its diagnostic on the same supplied image.
+customer_image="${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-}}"
+if [[ -n "$customer_image" ]]; then
+  customer_check='Checking supplied rollback image against upgraded schema'
+else
+  customer_image="$PRI20_APP_IMAGE"
+  customer_check='Checking current customer image against upgraded schema'
+fi
+
 verify_customer() {
-  app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-$PRI20_APP_IMAGE}}")
+  app=$(docker run -d --rm --pull never --network "container:$cid" -e DATABASE_URL="$runtime" -e PORT=4317 "$customer_image")
   docker exec "$app" node --input-type=module -e '
     const origin = "http://127.0.0.1:4317";
     for (let i = 0; i < 30; i++) {
@@ -296,11 +305,7 @@ SQL
   echo 'Checking follow-on customer release at 008'
   release_job
   [[ $(ledger) == "$upgraded" ]]
-  if [[ -n "${ROLLBACK_APP_IMAGE:-${PREVIOUS_APP_IMAGE:-}}" ]]; then
-    echo 'Checking supplied rollback image against upgraded schema'
-  else
-    echo 'Checking current customer image against upgraded schema'
-  fi
+  echo "$customer_check"
   verify_customer
   [[ $(ledger) == "$upgraded" ]]
   echo 'Only the explicit member upgrade can move 008 to 009'

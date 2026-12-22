@@ -85,14 +85,16 @@ async function listen(t: TestContext, root?: string) {
   return `http://${loopback}:${address.port}`;
 }
 
-for (const path of ['/health', '/missing']) {
+for (const { path, status, body, mediaType } of [
+  { path: '/health', status: 200, body: { status: 'ok' }, mediaType: 'application/json' },
+  { path: '/missing', status: 404, body: { error: 'not found' } },
+]) {
   test('GET ' + path, { timeout: 5_000 }, async t => {
     const origin = await listen(t);
     const response = await fetch(origin + path, { signal: t.signal });
-    const health = path === '/health';
-    await t.test('status', () => assert.equal(response.status, health ? 200 : 404));
-    if (health) await t.test('media type', () => assert.equal(response.headers.get('content-type'), 'application/json'));
-    await t.test('JSON body', async () => assert.deepEqual(await response.json(), health ? { status: 'ok' } : { error: 'not found' }));
+    await t.test('status', () => assert.equal(response.status, status));
+    if (mediaType) await t.test('media type', () => assert.equal(response.headers.get('content-type'), mediaType));
+    await t.test('JSON body', async () => assert.deepEqual(await response.json(), body));
   });
 }
 
