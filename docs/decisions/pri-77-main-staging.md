@@ -87,3 +87,37 @@ human sign-in test through IAP; independently verify that through the exact
 hostname. Failures halt the job and do not automatically roll traffic back.
 If a promotion fails after the traffic update, verify live serving state
 before choosing the next action.
+
+## Customer staging evidence · PRI-21
+
+On an automatic push, the `candidate` job records the serving revision only
+after promotion, digest and traffic checks, private serving smoke and the
+anonymous IAP redirects succeed. The [receipt writer](../../scripts/ci/staging-receipt.py)
+uses the existing Actions read permission to identify exactly one candidate
+job in that run attempt. It writes a single `result.json` at the root of
+`harness-staging-result-<attempt>`. A rerun cannot overwrite an earlier
+attempt. Manual publication and candidate-only verification emit no receipt.
+
+The v1 receipt pins the repository, merge SHA, environment, service, revision,
+image digest, numeric run, attempt and job IDs. It records only
+`private-serving-smoke` and `anonymous-iap-redirects`. The first exercises
+readiness and the synthetic sample with a workload identity. The second
+checks the protected edge while signed out.
+
+1. Verify the successful push, job and attempt, then match the immutable
+   registry tag, revision, digest and all serving traffic to the same receipt.
+   The harness needs its attempt-aware target configuration for this workflow.
+2. If recording or upload fails, the release job fails **after** promotion.
+   Check current traffic, image and smoke results before any action. Keep
+   verification pending on absent, expired or mismatched evidence. Never
+   redeploy solely to fill in an old result.
+3. For independent acceptance, use an approved internal Google account on
+   the protected hostname. Verify readiness and the synthetic sample, and
+   confirm the same serving revision and digest before and after. Retain the
+   reviewer, time, outcomes and release reference in restricted evidence.
+   Do not put cookies, accounts or signed-in data into the artifact. A new
+   serving revision requires a fresh check. Keep PRI-21 open until that
+   independent result is recorded.
+
+Run `bash tests/ops/staging-app-release.test.sh` locally to exercise the
+promotion boundary and receipt writer with synthetic inputs.
