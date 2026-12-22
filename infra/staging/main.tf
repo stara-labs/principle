@@ -14,11 +14,28 @@ terraform {
 
 variable "image" {
   type        = string
-  description = "Immutable image built from the merged main revision."
+  description = "Verified immutable image already on the marker service."
   validation {
     condition     = can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-images/marker@sha256:[0-9a-f]{64}$", var.image))
-    error_message = "Use a digest from the new staging-only image repository."
+    error_message = "Use the observed image digest from the staging marker repository."
   }
+}
+
+variable "observed_gcloud_version" {
+  type        = string
+  description = "Verified gcloud version from the existing marker service."
+  nullable    = false
+  validation {
+    condition     = can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.observed_gcloud_version))
+    error_message = "Supply the observed three-part gcloud version."
+  }
+}
+
+variable "release_marker_protection" {
+  type        = bool
+  description = "Set only for the separately reviewed marker protection release."
+  default     = false
+  nullable    = false
 }
 
 provider "google" {
@@ -27,10 +44,18 @@ provider "google" {
 }
 
 resource "google_cloud_run_v2_service" "marker" {
-  name                = "principle-staging-marker"
-  location            = "us-central1"
-  ingress             = "INGRESS_TRAFFIC_ALL"
-  deletion_protection = true
+  name                 = "principle-staging-marker"
+  location             = "us-central1"
+  ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  default_uri_disabled = true
+  client               = "gcloud"
+  client_version       = var.observed_gcloud_version
+  deletion_protection  = !var.release_marker_protection
+
+  # Replacing or deleting the service belongs to a later review.
+  lifecycle {
+    prevent_destroy = true
+  }
 
   template {
     service_account = "stage-runtime@principle-staging-202611.iam.gserviceaccount.com"
