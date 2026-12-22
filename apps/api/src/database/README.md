@@ -34,7 +34,7 @@ flowchart LR
 
 | File | API and result |
 | --- | --- |
-| [records.repository.ts](records.repository.ts) | `createRecordRepository` compiles version and sample reads. The injected [adapter](../db.ts) executes them. The required version is 1. A valid ledger with no sample yields `null`. |
+| [records.repository.ts](records.repository.ts) | The module compiles the version and sample queries once at load time. `createRecordRepository` binds them to the injected [adapter](../db.ts). The required version is 1. A valid ledger with no sample yields `null`. |
 | [identifier.ts](identifier.ts) | `identifier` and `workEmail` narrow unknown values to strings with the expected UUID or address shape. They establish no identity or authority. |
 | [activation.repository.ts](activation.repository.ts) | `activationAccess` loads initial or staff invitation context, reads a label and submits verified activation with a session digest. `signIn` rotates handles for an existing membership. |
 | [organization.repository.ts](organization.repository.ts) | `organizationAccess` maps session entry to firm and role, optionally with managed features. It also reads the caller's profile and ends a session. |

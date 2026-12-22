@@ -12,7 +12,7 @@ outcomes.
 | File | Input and result |
 | --- | --- |
 | [server.ts](server.ts) | `createApiServer(database?, webRoot?, features?)` returns a Node server. Each `RegisterRoutes` callback declares exact paths before listening. Reserved or duplicate registrations fail at startup. |
-| [database-connection.ts](database-connection.ts) | `openDatabasePool` returns a PostgreSQL pool and cleanup function. A configured private instance requires the connector and verified login. Startup failures use `PrivateDatabaseStartupError`. |
+| [database-connection.ts](database-connection.ts) | `openDatabasePool` returns a PostgreSQL pool and cleanup function. A configured private instance requires the connector and verified login. Invalid configuration fails before connection. Private connector and login failures use `PrivateDatabaseStartupError`. |
 | [db.ts](db.ts) | `createDatabase` exposes readiness, sample reads and cleanup. Its 750 ms read budget includes the pool wait and transaction setup. |
 | [database/](database/README.md) | Repositories compile record reads, call protected database functions and validate returned rows. |
 
