@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { validate } from '../../scripts/docs/guides.ts';
 import { folders, generate } from '../../scripts/docs/inventory.ts';
-import { databaseConfig, relationshipConfig, sequenceConfig } from '../../scripts/docs/mermaid-styles.ts';
+import { databaseConfig, flowConfig, relationshipConfig, sequenceConfig } from '../../scripts/docs/mermaid-styles.ts';
 import { checkRelationships } from '../../scripts/docs/relationships.ts';
 
 const readme = 'apps/README.md';
@@ -15,13 +15,14 @@ const source = 'apps/Example module.js';
 const explanation = '[Shared](../Shared%20guide.md#entry)\n[Module](Example%20module.js)';
 const flow = [
   '', '', '```mermaid', '---', 'config:', '  themeCSS: |',
-  '    .node .label-container { filter: none; }',
-  '  htmlLabels: false', '  flowchart:', '    htmlLabels: false', '    wrappingWidth: 240', '---',
+  '    .node, .node *, .actor { filter: none !important; }',
+  '  htmlLabels: false', '  flowchart:', '    htmlLabels: false', '    wrappingWidth: 400', '---',
   'flowchart LR', ' A --> B',
   ' classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px',
   ' classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500',
   ' class A entry', '```', '',
 ].join('\n');
+const labeled = flow.replace(flowConfig(false), flowConfig(true)).replace('-->', '-->|Read sample|');
 const guide = explanation + flow;
 const statement = 'export function example() {}\n';
 
@@ -169,7 +170,14 @@ test('a standalone Mermaid file must also use the Stara styles', () =>
 test('a new diagram type cannot silently opt out of styling', () =>
   assert.match(styleIssues('~~~Mermaid\npie\n "A" : 1\n~~~').join('\n'), /reviewed style/));
 
+test('a labeled arrow with the adaptive background passes', () =>
+  assert.deepEqual(styleIssues(labeled), []));
+
 for (const [scenario, changed, diagnostic] of [
+  ['a node glow', flow.replace('filter: none', 'filter: blur(1px)'), /flat nodes/],
+  ['a narrow node', flow.replace('wrappingWidth: 400', 'wrappingWidth: 240'), /wrapping width/],
+  ['a gray label box', labeled.replace('#0d1117', '#555555'), /edge contrast/],
+  ['late edge sizing', labeled.replace('.edgeLabels text', '.edgeLabel text'), /edge contrast/],
   ['HTML labels', flow.replace('htmlLabels: false', 'htmlLabels: true'), /SVG labels/],
   ['an unprotected edge label', flow.replace('-->', '-->|read|'), /edge contrast/],
   ['a text edge without contrast', flow.replace('-->', '-- read -->'), /edge contrast/],
@@ -184,7 +192,7 @@ for (const [scenario, changed, diagnostic] of [
 }
 
 test('an ERD with a changed relationship background fails', () => {
-  const drift = databaseConfig.replace('#292840', '#ffffff');
+  const drift = databaseConfig.replace('#0d1117', '#ffffff');
   assert.match(styleIssues(canonical.replace('erDiagram', drift + '\nerDiagram')).join('\n'), /adaptive relationship/);
 });
 

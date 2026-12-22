@@ -33,10 +33,10 @@ function checkFlow(config: string, lines: string[]) {
   const statements = lines.map(line => line.replace(/"[^"]*"/g, ''))
     .flatMap(line => line.split(';')).map(part => part.trim());
   const labels = statements.some(line => />\s*\||(?:--|==|-\.)\s+\S/.test(line));
-  const allowed = [flowConfig(true), flowConfig(true, 400)];
-  if (!labels) allowed.push(flowConfig(false), flowConfig(false, 400));
+  const allowed = [flowConfig(true)];
+  if (!labels) allowed.push(flowConfig(false));
   if (!allowed.includes(config)) {
-    return 'copy the flowchart config from apps/api/README.md, including SVG labels and edge contrast';
+    return 'copy the flowchart config from apps/api/README.md, including SVG labels, flat nodes, wrapping width and edge contrast';
   }
   const definitions = lines.filter(line => /^classDef\b/.test(line));
   if (definitions.length !== 2 || !definitions.includes(defaultClass) || !definitions.includes(entryClass)) {

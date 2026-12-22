@@ -14,6 +14,7 @@
 ---
 config:
   themeCSS: |
+    .node, .node *, .actor { filter: none !important; }
     rect.actor { fill: #9692f520; stroke: #7874e6; rx: 6px; ry: 6px; }
     .actor-line { stroke: #80808f; }
 ---

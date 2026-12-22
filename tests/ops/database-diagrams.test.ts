@@ -29,6 +29,9 @@ function snapshot(): Catalog {
   };
 }
 
+test('database references reserve room for full table names', () =>
+  assert.match(render(template, snapshot()), /minEntityWidth: 200/));
+
 test('regeneration preserves editorial notes around a view', () =>
   assert.match(render(template, snapshot()), /^Handwritten context\n[\s\S]*\nHandwritten guidance$/));
 
@@ -39,7 +42,7 @@ test('regeneration enables native SVG labels at the top level for ERDs', () =>
   assert.match(render(template, snapshot()), /^ {2}htmlLabels: false$/m));
 
 test('regeneration adapts relationship text to the color scheme', () =>
-  assert.match(render(template, snapshot()), /\.edgeLabel \.label .*light-dark\(/));
+  assert.match(render(template, snapshot()), /\.edgeLabel \.label text .*light-dark\(/));
 
 test('regeneration adapts relationship backgrounds to the color scheme', () =>
   assert.match(render(template, snapshot()), /\.edgeLabel rect\.background .*light-dark\(/));

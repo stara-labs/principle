@@ -50,14 +50,18 @@ for the adoption and rollback gates.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     organizations {
@@ -149,14 +153,18 @@ receipts live in [a separate schema](#protected-audit).
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     operators {
@@ -201,14 +209,18 @@ uncancelled initial invitation per organization.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     approvals {
@@ -256,14 +268,18 @@ references the parent's `(organization_id, id)`.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     staff_invitations {
@@ -397,14 +413,18 @@ for the checks required on each request.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     feature_releases {
@@ -440,14 +460,18 @@ independently.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     events {
@@ -523,14 +547,18 @@ index limits expiry receipts to one per invitation.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     staff_issuance {
@@ -572,14 +600,18 @@ of an assignment. Core holds and the two-year retention period apply.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     feature_events {
@@ -616,14 +648,18 @@ cannot hold or purge them. A claimed firm must never determine custody.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     custodians {
@@ -671,14 +707,18 @@ holds synthetic records. These tables have no foreign keys.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     schema_migrations {
@@ -705,14 +745,18 @@ against the pending invitation. The table has no foreign key.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     receipts {

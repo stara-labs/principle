@@ -107,7 +107,8 @@ and diagram number. Edit the source and stage the repair.
   with the nodes that have outgoing arrows and no incoming arrows. For a
   cycle without a starting node, choose one existing node as its entry. Use
   `A -->|label| B` and keep the edge background for labeled arrows. Use
-  `wrappingWidth: 240` or `400` for longer identifiers.
+  `wrappingWidth: 400` for nodes. Keep the plural `.edgeLabels text` selector
+  so Mermaid measures paths at the same size it displays them.
 - **Entity relationships** — copy a [database view](database.md#firm-features).
   The generator uses the same template. Tables without relationships and
   relationships without columns can use their shorter existing templates.
@@ -117,7 +118,12 @@ and diagram number. Edit the source and stage the repair.
 Keep the local [style templates](../../scripts/docs/mermaid-styles.ts) as the
 source of truth. Add a reviewed template and validation tests before using a
 new diagram type. Avoid inline styling and initialization overrides. Check
-the rendered diagram in GitHub for layout and contrast in both themes.
+the GitHub README and expanded viewer at narrow and wide widths in both
+light and dark mode. Look for split identifiers, clipped text and stray
+letters. The validator checks the template. Only a rendered preview shows
+where a particular font will break a line. Edge backgrounds match GitHub's
+white and dark canvases to hide the line behind the text. Other viewer
+backgrounds may show the mask.
 
 ## Readability checks
 

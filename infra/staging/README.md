@@ -22,11 +22,11 @@ No new image is required for offline validation.
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart LR
     Image["Archived image digest"] --> Marker["Legacy service"]

@@ -9,11 +9,11 @@ Google provider. This root creates no database, workload or IAM grant.
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart TD
     VPC["Staging VPC"] --> Subnet["Regional subnet"]
