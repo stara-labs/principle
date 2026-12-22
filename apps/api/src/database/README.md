@@ -14,7 +14,7 @@ by importing a repository.
 config:
   themeCSS: |
     .node, .node *, .actor { filter: none !important; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
     .edgeLabels text { font-size: 14px; }
   htmlLabels: false
@@ -89,11 +89,14 @@ config:
   themeCSS: |
     .node, .node *, .actor { filter: none !important; }
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     organizations ||..o{ identities : "organization_id"

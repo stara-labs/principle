@@ -46,11 +46,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     organizations {
@@ -144,11 +147,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     operators {
@@ -197,11 +203,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     approvals {
@@ -253,11 +262,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     staff_invitations {
@@ -395,11 +407,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     feature_releases {
@@ -439,11 +454,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     events {
@@ -523,11 +541,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     staff_issuance {
@@ -573,11 +594,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     feature_events {
@@ -618,11 +642,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     custodians {
@@ -674,11 +701,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     schema_migrations {
@@ -709,11 +739,14 @@ config:
     .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
     .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
+    wrappingWidth: 400
+  er:
+    minEntityWidth: 200
 ---
 erDiagram
     receipts {
