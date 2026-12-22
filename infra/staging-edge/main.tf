@@ -56,7 +56,7 @@ resource "google_compute_backend_service" "edge" {
   protocol              = "HTTP"
 
   backend {
-    group = data.google_compute_region_network_endpoint_group.app.id
+    group = google_compute_region_network_endpoint_group.app.id
   }
 
   iap {
@@ -125,7 +125,7 @@ resource "google_compute_global_forwarding_rule" "https" {
 
   depends_on = [
     google_iap_web_backend_service_iam_member.reviewer,
-    data.google_cloud_run_v2_service_iam_policy.app,
+    google_cloud_run_v2_service_iam_member.app_iap_invoker,
   ]
 }
 

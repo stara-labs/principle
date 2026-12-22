@@ -1,4 +1,4 @@
-# Read the existing targets without claiming a second owner or granting access.
+# Reject a missing or unsafe live target before planning adoption.
 data "google_compute_region_network_endpoint_group" "app" {
   name   = "principle-staging-app-neg"
   region = "us-central1"
@@ -36,5 +36,30 @@ data "google_cloud_run_v2_service_iam_policy" "app" {
       ])
       error_message = "The staging app must not grant public access."
     }
+  }
+}
+
+# Adopt only the verified endpoint and a single member, never the whole policy.
+resource "google_compute_region_network_endpoint_group" "app" {
+  name                  = data.google_compute_region_network_endpoint_group.app.name
+  region                = "us-central1"
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = local.app
+  }
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "app_iap_invoker" {
+  project  = local.project
+  location = "us-central1"
+  name     = data.google_cloud_run_v2_service_iam_policy.app.name
+  role     = "roles/run.invoker"
+  member   = local.iap_agent
+
+  lifecycle {
+    prevent_destroy = true
   }
 }

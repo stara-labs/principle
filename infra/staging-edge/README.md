@@ -4,29 +4,26 @@
 customer app. The [address root](../staging-edge-ip/) owns the static IP.
 The [app root](../staging-app/) owns the service and private smoke caller.
 
-This root manages the existing HTTPS frontend, backend and individual
-reviewer grant. It **reads** the app endpoint group and Cloud Run policy.
-It cannot create the app endpoint or grant anyone permission to invoke the
-app. Planning stops for a marker target, revision tag, URL mask, missing
-unconditional IAP invocation or public service binding. Verify the complete
-approved membership and effective access separately.
+This root manages the HTTPS frontend, backend and one reviewer grant.
+[Two declarative imports](imports.tf) propose adopting the existing app
+endpoint group and the IAP agent’s invocation grant. The [app checks](app.tf)
+read the live target and service policy first. They reject a marker target,
+revision tag, URL mask, missing unconditional IAP invocation or public service
+binding. Verify approved membership and effective access separately.
 
-The marker endpoint and its grant retain their existing state addresses.
-Neither supplies the app route. **Do not apply this root.** Even a proposed
-recreation of a missing legacy binding is a stop. A merge runs offline checks
-and the normal customer release. The old edge apply workflow has been retired.
-Do not rerun historical jobs.
+The old marker endpoint and its grant retain their state addresses. Neither
+supplies the app route. **Do not apply this root without separate approval.**
+Stop for any remote change, including recreation of a missing legacy grant.
+Merging runs offline PR checks and the normal customer release. The old
+edge apply workflow has been retired. Do not rerun historical jobs.
 
 ## Check the configuration locally
 
-Run here with OpenTofu 1.13.10. Tests use a mock provider and no cloud login.
+From the repository root, run `bash tests/ops/staging-edge.test.sh`.
+It validates the entire root including both imports. OpenTofu 1.13.10 mock
+providers cannot import, so the route tests use a disposable copy without
+`imports.tf`. They require no cloud login. Remove this workaround when the
+pinned version supports mocked imports or both import blocks are retired.
 
-```sh
-tofu fmt -check -recursive
-tofu init -backend=false -input=false -lockfile=readonly
-tofu validate
-tofu test
-```
-
-For live readback, ownership, state review and the separate retirement
-decision, follow the [PRI-77 sequence](../../docs/decisions/pri-77-staging-edge-closeout.md).
+For live readback, state review and the separate retirement decision,
+follow the [PRI-77 sequence](../../docs/decisions/pri-77-staging-edge-closeout.md).
