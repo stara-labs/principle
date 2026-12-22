@@ -38,7 +38,9 @@ Record these results separately. A successful backup leaves recovery unverified.
   time and data loss against agreed targets. Compare the ledger, sample read,
   role names and OIDs, effective permissions, protected receipts and hold
   counts with the source. Record which controls exist at that schema version.
-  A 002 rehearsal cannot prove recovery of onboarding data.
+  At 002, run the [read-only source and restore comparison](../../infra/staging-app/private-db-bootstrap.md#compare-the-002-restore-before-making-changes)
+  before changing the restored database. A 002 rehearsal cannot prove
+  recovery of onboarding data.
 - [ ] **Stale restore.** Follow [PRI-68](https://linear.app/principle-tax/issue/PRI-68)
   on a disposable copy predating Firm A's freeze, session cutoff and invite
   cancellation. Keep traffic, delivery and purge stopped until consumed and

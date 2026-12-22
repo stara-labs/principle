@@ -60,6 +60,99 @@ hostname, or change production. Keep public database IPv4 and the Cloud SQL Data
    or review artifacts. A new secret version alone does not rotate the database
    password or update a workload pinned to an older version.
 
+## Compare the 002 restore before making changes
+
+This is a read-only check for the database release team on synthetic staging.
+Provisioning operators use only the internal panel. Keep the
+[backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore)
+open throughout. A match supplies one part of the recovery decision.
+
+1. Obtain separate approval for source inspection, backup and isolated restore.
+   Pause and drain releases and writes. Keep the target private with traffic,
+   delivery and purge off. Independently verify each instance and its own
+   [private tunnel](#verify-the-administration-path-before-applying) before
+   connecting. Use distinct local ports. Two port numbers, OIDs or reference
+   IDs cannot establish that two tunnels reach different instances.
+2. Use one reviewed checkout with Node 24 and `npm ci --ignore-scripts`.
+   For each target use an approved protected PostgreSQL passfile owned by
+   the current account (mode 0600), scoped to the exact loopback port,
+   `principle_staging` and each of the three logins. Do not reuse source
+   credentials on a restore. Stop if the three fresh connections cannot be
+   authorized. Do not grant access to run this check.
+3. Keep the approvals, inputs and receipts outside Git in restricted storage.
+   For each target prepare a JSON file from independently checked metadata.
+   Use only the seven fields below. Never copy the source file as proof of
+   the restore's role bindings.
+
+   | Field | Required value |
+   | --- | --- |
+   | `reference` | Unique 32-character lowercase hex reference to that target's approval record |
+   | `port` | Approved local forwarded port as an integer |
+   | `owner` | Approved non-superuser database owner login, lowercase letters, digits and underscores |
+   | `databaseOid`, `ownerOid` | Positive integer catalog IDs of the staging database and its owner |
+   | `migratorOid`, `runtimeOid` | Positive integer role IDs for `principle_staging_migrator` and `principle_staging_runtime` |
+
+   For independent review the authorized database administrator can read
+   just the four IDs in a fresh, approved owner connection. Compare the
+   owner login, target and bindings with the restricted approval record.
+   Stop on any missing ID or difference. Discovery cannot approve itself.
+
+   ```sql
+   BEGIN READ ONLY;
+   SET LOCAL search_path = pg_catalog;
+   SELECT oid, datdba, to_regrole('principle_staging_migrator')::oid,
+          to_regrole('principle_staging_runtime')::oid
+   FROM pg_catalog.pg_database
+   WHERE datname = current_database() AND datname = 'principle_staging'
+     AND datdba = session_user::regrole AND current_user = session_user;
+   ROLLBACK;
+   ```
+
+4. From the repository root use a clean shell with only `PGHOST` and
+   `PGPASSFILE` as PostgreSQL settings. Use absolute paths for the passfiles.
+   Use a new receipt path. Stop on a nonzero exit or missing receipt.
+   Read only the bounded result into the restricted record.
+
+   ```sh
+   umask 077
+   set -C
+   PGHOST=127.0.0.1 PGPASSFILE="$source_passfile" \
+     node scripts/database/staging/baseline.ts capture < "$source_approval" > "$receipt"
+   ```
+
+5. After the separately approved backup and isolated restore, verify target
+   identity again and repeat the independent catalog checks. Before any
+   migration, seed or preparation, compare using the restore's tunnel and
+   credentials. The comparison does not reconnect to the source.
+
+   ```sh
+   PGHOST=127.0.0.1 PGPASSFILE="$restore_passfile" \
+     node scripts/database/staging/baseline.ts compare "$source_approval" "$receipt" < "$restore_approval"
+   ```
+
+The [checker](../../scripts/database/staging/baseline.ts) uses three direct
+PostgreSQL 17 logins sharing one read-only snapshot per target. The owner
+verifies [bindings](../../scripts/database/staging/roles.sql) and
+[002 structures and permissions](../../scripts/database/staging/access.sql).
+The migrator reads the two ordered ledger entries and verifies each name
+against the SHA-256 of the reviewed SQL. The runtime verifies readiness
+version 1 and the expected synthetic sample. The source fingerprint binds
+the approval, OIDs, owner attributes, migration IDs, checksums, timestamps
+and record count. Protect its provenance separately. It is unsigned.
+
+On a hold, keep releases paused and reconcile the named phase. Never
+repair the ledger or change grants to clear the check. Record the exact
+revision, approved endpoints, backup ID, UTC times and outcome privately.
+A match cannot verify the cloud resource, all row contents, backup age,
+cleanup or effective cloud permissions. Protected receipts and holds are
+unavailable at 002. Later schemas, stale recovery and onboarding require
+their own evidence. Continue the checklist, including cleanup on failure.
+
+The [disposable test](../../tests/ops/staging-baseline.test.sh) uses a
+physical copy and synthetic drift. Keep the check and test while 002 is
+a supported staging recovery point. The release owner can retire them
+together after the last such restore path closes.
+
 ## Staff login administration
 
 This is a separate prerequisite for the [onboarding upgrade](../staging-admin/README.md#ordered-qualification-gates).
