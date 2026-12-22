@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { text } from 'node:stream/consumers';
 import { Client } from 'pg';
+import { migrator, runtime, scopedLogins, type Login } from './passfile.ts';
 
-const migrator = 'principle_staging_migrator';
-const runtime = 'principle_staging_runtime';
 type Target = {
   reference: string;
   port: number;
@@ -42,20 +40,16 @@ function sameIdentities(source: Target, restore: Target) {
     && source.runtimeOid === restore.runtimeOid;
 }
 
-async function privateClientSettings() {
-  const { PGHOST: host, PGPASSFILE: file } = process.env;
-  if (!file || !isAbsolute(file) || !host) throw new Error('Missing private settings');
-  requireCheck(host === '127.0.0.1' || isAbsolute(host));
-  requireCheck(Object.keys(process.env).every(key => !key.startsWith('PG') || ['PGHOST', 'PGPASSFILE'].includes(key)));
-  const info = await lstat(file);
-  requireCheck(info.isFile() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0);
-  return host;
-}
-
-async function readOnly<T>(target: Target, user: string, oid: number, snapshot: string | null,
+async function readOnly<T>(target: Target, login: Login, oid: number, snapshot: string | null,
   read: (client: Client) => Promise<T>) {
+  const { host, user } = login;
+  let passwordRequested = false;
   const client = new Client({
-    host: await privateClientSettings(), port: target.port, database: 'principle_staging', user,
+    host, port: target.port, database: 'principle_staging', user,
+    password: () => {
+      passwordRequested = true;
+      return login.password;
+    },
     application_name: 'staging-002-baseline', connectionTimeoutMillis: 5000,
     options: '-c default_transaction_read_only=on -c search_path=pg_catalog -c DateStyle=ISO,YMD',
     statement_timeout: 5000, lock_timeout: 1000, idle_in_transaction_session_timeout: 15000,
@@ -65,6 +59,7 @@ async function readOnly<T>(target: Target, user: string, oid: number, snapshot: 
   client.on('error', () => { disconnected = true; });
   try {
     await client.connect();
+    requireCheck(passwordRequested);
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     if (snapshot !== null) {
       // SET TRANSACTION requires a literal. Accept only a server snapshot ID.
@@ -129,14 +124,16 @@ async function sample(client: Client) {
 }
 
 async function observe(target: Target) {
+  phase = 'scoped credentials';
+  const logins = await scopedLogins(target.owner, target.port);
   phase = 'owner connection and identity';
-  return readOnly(target, target.owner, target.ownerOid, null, async owner => {
+  return readOnly(target, logins.owner, target.ownerOid, null, async owner => {
     const attributes = await checkCatalog(owner, target);
     const { rows: [state] } = await owner.query('SELECT pg_export_snapshot() AS snapshot');
     phase = 'migration login and 002 ledger';
-    const history = await readOnly(target, migrator, target.migratorOid, state.snapshot, ledger);
+    const history = await readOnly(target, logins.migrator, target.migratorOid, state.snapshot, ledger);
     phase = 'runtime login, readiness and sample';
-    const count = await readOnly(target, runtime, target.runtimeOid, state.snapshot, sample);
+    const count = await readOnly(target, logins.runtime, target.runtimeOid, state.snapshot, sample);
     return { attributes, history, count };
   });
 }

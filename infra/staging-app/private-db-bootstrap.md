@@ -74,11 +74,17 @@ open throughout. A match supplies one part of the recovery decision.
    connecting. Use distinct local ports. Two port numbers, OIDs or reference
    IDs cannot establish that two tunnels reach different instances.
 2. Use one reviewed checkout with Node 24 and `npm ci --ignore-scripts`.
-   For each target use an approved protected PostgreSQL passfile owned by
-   the current account (mode 0600), scoped to the exact loopback port,
-   `principle_staging` and each of the three logins. Do not reuse source
-   credentials on a restore. Stop if the three fresh connections cannot be
-   authorized. Do not grant access to run this check.
+   Use a separate [scoped passfile](../../scripts/database/staging/passfile.ts)
+   for each approved target. Each must be a private regular UTF-8 file
+   (mode 0600, current user, no links, at most 16 KiB). Supply exactly
+   three PostgreSQL passfile lines, one per approved login. Match the
+   host `127.0.0.1`, forwarded port, `principle_staging` and role name
+   literally. Provide distinct nonempty passwords. Escape colons and
+   backslashes in passwords with a backslash. Omit wildcards, comments
+   and blank lines. Each login must receive a password challenge.
+   Remove temporary passfiles under the approved cleanup procedure
+   even if verification fails. Never put passwords in command arguments,
+   output, source control or the evidence packet.
 3. Keep the approvals, inputs and receipts outside Git in restricted storage.
    For each target prepare a JSON file from independently checked metadata.
    Use only the seven fields below. Never copy the source file as proof of
@@ -120,10 +126,19 @@ open throughout. A match supplies one part of the recovery decision.
      node scripts/database/staging/baseline.ts capture < "$source_approval" > "$receipt"
    ```
 
-5. After the separately approved backup and isolated restore, verify target
-   identity again and repeat the independent catalog checks. Before any
-   migration, seed or preparation, compare using the restore's tunnel and
-   credentials. The comparison does not reconnect to the source.
+5. After the separately approved backup and isolated restore, independently
+   verify the target again. Physical restores can inherit source password
+   verifiers. Keep the copy isolated and inaccessible to workloads. Before
+   using any of the three logins on the copy, require a separately approved
+   database custodian with an independent administration path to rotate
+   those passwords on the copy alone. Obtain the new passfile through
+   the protected credential channel. Preserve role IDs, memberships and
+   grants. Stop if this cannot be done or independently verified. The
+   checker cannot rotate passwords, authorize access or prove that the
+   custodian used fresh credentials.
+6. Repeat the independent catalog checks. Before any migration, seed or
+   onboarding preparation, compare using the restore's tunnel and its
+   new credentials. The comparison does not reconnect to the source.
 
    ```sh
    PGHOST=127.0.0.1 PGPASSFILE="$restore_passfile" \
@@ -134,6 +149,8 @@ The [checker](../../scripts/database/staging/baseline.ts) uses three direct
 PostgreSQL 17 logins sharing one read-only snapshot per target. The owner
 verifies [bindings](../../scripts/database/staging/roles.sql) and
 [002 structures and permissions](../../scripts/database/staging/access.sql).
+Require the exact indexes, constraints, column types, identities, collations
+and absence of inheritance checked by the [migration runner](../../deploy/database/src/migration-runner.ts).
 The migrator reads the two ordered ledger entries and verifies each name
 against the SHA-256 of the reviewed SQL. The runtime verifies readiness
 version 1 and the expected synthetic sample. The source fingerprint binds

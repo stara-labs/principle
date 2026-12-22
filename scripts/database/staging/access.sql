@@ -8,10 +8,12 @@ WITH objects AS (
   SELECT a.* FROM pg_attribute a JOIN tables t ON t.oid = a.attrelid WHERE a.attnum > 0
 ), expected AS (
   SELECT * FROM (VALUES
-    ('migration_history', ARRAY['id:integer','name:text','run_on:timestamp without time zone']),
-    ('schema_migrations', ARRAY['version:integer']),
-    ('synthetic_records', ARRAY['key:text','label:text'])
-  ) AS names(relation, fields)
+    ('migration_history', ARRAY['id:integer:a','name:text:','run_on:timestamp without time zone:'],
+      ARRAY['PRIMARY KEY (id)']),
+    ('schema_migrations', ARRAY['version:integer:'],
+      ARRAY['CHECK ((version = 1))','PRIMARY KEY (version)']),
+    ('synthetic_records', ARRAY['key:text:','label:text:'], ARRAY['PRIMARY KEY (key)'])
+  ) AS names(relation, fields, constraints)
 ), future_grants AS (
   SELECT d.defaclnamespace, a.* FROM pg_default_acl d, aclexplode(d.defaclacl) a
   WHERE d.defaclrole = $1::oid AND d.defaclobjtype = 'r'
@@ -22,21 +24,25 @@ SELECT
     AND grantee = $2::oid AND privilege_type = 'SELECT' AND NOT is_grantable)
     FROM future_grants) AS defaults,
   (SELECT count(*) = 4 AND bool_and(relowner = $1::oid AND relpersistence = 'p'
-    AND NOT (relrowsecurity OR relhasrules OR relispartition OR relhassubclass)
+    AND NOT (relrowsecurity OR relhasrules OR relispartition)
+    AND NOT EXISTS (SELECT FROM pg_inherits WHERE o.oid IN (inhrelid, inhparent))
     AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = o.oid))
     FROM objects o)
     AND EXISTS (SELECT FROM objects WHERE relkind = 'S' AND relname = 'migration_history_id_seq')
     AND (SELECT count(*) = 3 FROM expected e JOIN tables t ON t.relname = e.relation
+      -- Keep this 002 shape aligned with migration-runner.ts inspect().
       WHERE t.relnatts = cardinality(e.fields)
+        AND (SELECT count(*) FROM pg_index WHERE indrelid = t.oid) = 1
+        AND EXISTS (SELECT FROM pg_index WHERE indrelid = t.oid AND indisprimary AND indisvalid)
+        AND e.constraints = ARRAY(SELECT pg_get_constraintdef(oid) FROM pg_constraint
+          WHERE conrelid = t.oid ORDER BY contype)
+        AND NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = t.oid AND NOT convalidated)
         AND e.fields = ARRAY(SELECT a.attname || ':' || format_type(a.atttypid, a.atttypmod)
+            || ':' || a.attidentity::text
           FROM columns a WHERE a.attrelid = t.oid AND a.attnotnull AND NOT a.attisdropped
             AND a.attgenerated = '' AND NOT a.atthasdef AND a.attacl IS NULL
-            AND a.attidentity = CASE WHEN a.attname = 'id' THEN 'a' ELSE '' END
-          ORDER BY a.attnum)
-        AND EXISTS (SELECT FROM pg_index WHERE indrelid = t.oid AND indisprimary AND indisvalid
-          AND indnkeyatts = 1 AND indkey[0] = 1))
-    AND EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'public.schema_migrations'::regclass
-      AND convalidated AND pg_get_constraintdef(oid) = 'CHECK ((version = 1))') AS structure,
+            AND a.attcollation IN (0, 'pg_catalog.default'::regcollation)
+          ORDER BY a.attnum)) AS structure,
   NOT EXISTS (SELECT FROM objects o, aclexplode(o.relacl) a
     WHERE a.grantee <> o.relowner AND NOT (a.grantee = $2::oid AND a.privilege_type = 'SELECT'
       AND NOT a.is_grantable AND o.relname IN ('schema_migrations','synthetic_records')))
