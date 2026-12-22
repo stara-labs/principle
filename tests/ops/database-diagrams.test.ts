@@ -35,6 +35,15 @@ test('regeneration preserves editorial notes around a view', () =>
 test('the summary reports the installed schema version independently of the onboarding profile', () =>
   assert.match(render(template, { ...snapshot(), version: 9 }), /\*\*Schema through 009\*\*/));
 
+test('regeneration enables native SVG labels at the top level for ERDs', () =>
+  assert.match(render(template, snapshot()), /^ {2}htmlLabels: false$/m));
+
+test('regeneration adapts relationship text to the color scheme', () =>
+  assert.match(render(template, snapshot()), /\.edgeLabel \.label .*light-dark\(/));
+
+test('regeneration adapts relationship backgrounds to the color scheme', () =>
+  assert.match(render(template, snapshot()), /\.edgeLabel rect\.background .*light-dark\(/));
+
 test('physical catalog order does not affect the authored layout', () => {
   const catalog = snapshot();
   const original = render(template, catalog);

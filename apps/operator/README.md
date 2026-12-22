@@ -8,12 +8,26 @@ Its staging profile supports synthetic delivery only. The customer application
 does not host these pages.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart LR
     Browser["Operator browser"] -->|Protected HTTPS| Service["Node service"]
     Service -->|Page and assets| UI["Built React panel"]
     UI -->|Same-origin requests| Service
     Service -->|Named login| Work["Assignments and firm decisions"]
     Service -->|Observer login| Sink["Synthetic delivery and evidence"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Browser entry
 ```
 
 | Path | Responsibility |

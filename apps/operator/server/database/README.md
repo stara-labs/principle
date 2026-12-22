@@ -13,12 +13,25 @@ it checks.
 | [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` reads both files in parallel and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart LR
     Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
     Principal --> Binding["operator_binding reads operators and pg_roles"]
     Principal --> Catalog["Role, relation and privilege checks"]
     Load --> Observer["observer.sql"]
     Observer --> Execute["Function privilege checks only"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Load entry
 ```
 
 The principal query uses PostgreSQL catalogs to check privileges. This view lists
@@ -28,6 +41,15 @@ against `pg_auth_members` and the `pg_roles` view. These are catalog
 lookups, so the diagram adds no application foreign keys.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     pg_auth_members {
         oid member
@@ -55,10 +77,23 @@ erDiagram
 ## Calls after startup
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart LR
     Named["operatorAccess"] --> Issue["isBound, queue, issue"]
     Named --> Feature["features, setFeature"]
     Delivery["deliveryAccess"] --> Evidence["receive, observe"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Named,Delivery entry
 ```
 
 ## Tables behind the calls
@@ -68,6 +103,18 @@ belong to `firm_access` except for `operator_test.receipts`. The synthetic
 sink matches an attempt in the function body. Its table has no foreign key.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     approvals ||--o| initial_checks : "approval_id"
     approvals ||..o| invitations : "approval_id"
@@ -83,6 +130,16 @@ Feature settings require a separate assignment. A valid operator session
 alone does not authorize changes for any firm.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     operators ||..o{ operator_sessions : "actor_id"
     operators ||--o{ feature_operators : "actor_id"

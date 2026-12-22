@@ -17,6 +17,16 @@ outcomes.
 | [database/](database/README.md) | Repositories compile record reads, call protected database functions and validate returned rows. |
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart LR
     Get["GET request"] --> Router["createApiServer"]
     Router -->|"GET /health"| Live["200, no database read"]
@@ -26,6 +36,10 @@ flowchart LR
     Sample --> Ledger
     Sample --> Record["Record or 404 if unseeded"]
     Router -->|"web root configured"| Web["Static file or 404"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Get entry
 ```
 
 A missing database, missing version row or failed read produces 503 on the two
@@ -41,6 +55,16 @@ entry off, the factory registers no feature routes. With it on, missing
 required adapters or reused pools stop startup.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
     Host["onboarding(candidate)"] --> Settings["resolveFeatures"]
     Settings -->|"organization enabled"| Register["Register feature handlers"]
@@ -55,6 +79,10 @@ flowchart TD
     Offers --> Repos
     Changes --> Repos
     Repos --> DB["PostgreSQL authorization and protected actions"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Host entry
 ```
 
 | File | Responsibility |

@@ -10,16 +10,39 @@ by importing a repository.
 ## Follow a call
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
     Read["Readiness or sample"] --> Records["createRecordRepository"]
     Records -->|"Compiled Kysely statement"| Adapter["db.ts readOne"]
     Adapter -->|"Read-only transaction"| Public["public schema"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Read entry
 ```
 
 The protected paths use separate operations for the acting user and the
 delivery observer.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 400
+---
 flowchart LR
     Identity["Fresh identity proof"] --> Activation["activationAccess or signIn"]
     Session["Session digest and target"] --> Access["organizationAccess or session operations"]
@@ -30,6 +53,10 @@ flowchart LR
     Actions --> Firm
     Evidence --> Firm
     Evidence --> Audit["protected_audit.observe_membership_notice"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Identity,Session,Admin,Observer entry
 ```
 
 | File | API and result |
@@ -55,6 +82,16 @@ and [staff](../../../../docs/engineering/database.md#staff-invitations) diagrams
 shows actual foreign keys. Labels identify the child columns.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
 erDiagram
     organizations ||..o{ identities : "organization_id"
     organizations ||..o{ invitations : "organization_id"

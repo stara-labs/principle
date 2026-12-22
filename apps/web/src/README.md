@@ -9,6 +9,16 @@ A React branch alone cannot make a path available on the server.
 ## Sample and previews
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
   App["App reads pathname"] -->|Home| Record["SampleRecordView"]
   App -->|CPA preview| CPA["ShellPreview with sample child"]
@@ -20,6 +30,10 @@ flowchart TD
   API -->|Valid record| Fields["Key and label"]
   API -->|Recognized missing record| Empty["Empty state"]
   API -->|Other failure| Alert["Error alert"]
+
+  classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+  classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+  class App entry
 ```
 
 The sample view inside [App.tsx](App.tsx) accepts only a record with string
@@ -39,6 +53,16 @@ does not register them. The server checks each request even when a button
 is visible.
 
 ```mermaid
+---
+config:
+  themeCSS: |
+    .node .label-container { filter: none; }
+    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 240
+---
 flowchart TD
   Invite["/activate or /join"] --> Setup["InitialActivation"]
   Return["/sign-in"] --> SignIn["SignIn"]
@@ -54,6 +78,10 @@ flowchart TD
   Scope -->|Own profile| Profile["POST /api/organization/profile"]
   Scope -->|Invite members| Offers["Invitations"]
   Scope -->|Manage members| Staff["StaffAccess"]
+
+  classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+  classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+  class Invite,Return entry
 ```
 
 | Module | Input, action and outcome |
