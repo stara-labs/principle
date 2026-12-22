@@ -15,6 +15,8 @@ it checks.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -26,6 +28,10 @@ flowchart LR
     Principal --> Catalog["Role, relation and privilege checks"]
     Load --> Observer["observer.sql"]
     Observer --> Execute["Function privilege checks only"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Load entry
 ```
 
 The principal query uses PostgreSQL catalogs to check privileges. This view lists
@@ -37,6 +43,9 @@ lookups, so the diagram adds no application foreign keys.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -70,6 +79,8 @@ erDiagram
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -79,6 +90,10 @@ flowchart LR
     Named["operatorAccess"] --> Issue["isBound, queue, issue"]
     Named --> Feature["features, setFeature"]
     Delivery["deliveryAccess"] --> Evidence["receive, observe"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Named,Delivery entry
 ```
 
 ## Tables behind the calls
@@ -90,6 +105,12 @@ sink matches an attempt in the function body. Its table has no foreign key.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node path[stroke="none"] { fill: #9a9aa414; }
+    .node path[fill="none"] { stroke: #80808f; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -111,6 +132,10 @@ alone does not authorize changes for any firm.
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
+    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
