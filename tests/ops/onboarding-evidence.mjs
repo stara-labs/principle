@@ -20,18 +20,57 @@ const keys = (value, fields) => value && typeof value === 'object' && !Array.isA
 const reference = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 const artifacts = ['customer', 'operator', 'tools'];
 
+// These are the three deliveries in the two-firm PRI-32 walkthrough.
+// The colleague reuses a mailbox across firms, never the same invitation.
+const deliveries = ['northAdministrator', 'northMember', 'southMember'];
+
+function validOffer(offer) {
+  return keys(offer, ['mailbox', 'invitation', 'lifetimeMinutes'])
+    && reference(offer.mailbox) && reference(offer.invitation)
+    && Number.isInteger(offer.lifetimeMinutes)
+    && offer.lifetimeMinutes >= 5 && offer.lifetimeMinutes <= 60;
+}
+
+function validMailPlan(plan) {
+  if (!keys(plan, ['profile', 'setupOwner', ...deliveries])) return false;
+  if (!reference(plan.profile) || !reference(plan.setupOwner)) return false;
+  if (!deliveries.every(name => validOffer(plan[name]))) return false;
+  return plan.northAdministrator.mailbox !== plan.northMember.mailbox
+    && plan.northMember.mailbox === plan.southMember.mailbox
+    && new Set(deliveries.map(name => plan[name].invitation)).size === deliveries.length;
+}
+
 function validCandidate(candidate) {
-  if (!keys(candidate, ['revision', 'target', 'builder', ...artifacts])) return false;
+  if (!keys(candidate, ['revision', 'target', 'builder', 'mail', ...artifacts])) return false;
   if (candidate.target !== 'protected-staging' || !reference(candidate.builder)) return false;
   if (typeof candidate.revision !== 'string' || !/^[0-9a-f]{40}$/.test(candidate.revision)) return false;
 
+  if (!validMailPlan(candidate.mail)) return false;
   const digests = artifacts.map(name => candidate[name]);
   return digests.every(value => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value))
     && new Set(digests).size === artifacts.length;
 }
 
-function passed(observation) {
-  return keys(observation, ['result', 'record']) && observation.result === 'pass' && reference(observation.record);
+function timelyInvitation(offer, observed) {
+  if (!keys(observed, ['message', 'channel', 'mailbox', 'invitation', 'issueToReceiptMs', 'issueToCompletionMs'])) {
+    return false;
+  }
+  if (observed.message !== 'principle-invitation' || observed.channel !== 'non-google-work-mailbox') return false;
+  if (observed.mailbox !== offer.mailbox || observed.invitation !== offer.invitation) return false;
+
+  // Both elapsed times start at issue, even if delivery was retried.
+  const { issueToReceiptMs, issueToCompletionMs } = observed;
+  return Number.isSafeInteger(issueToReceiptMs) && Number.isSafeInteger(issueToCompletionMs)
+    && issueToReceiptMs >= 0 && issueToReceiptMs <= issueToCompletionMs
+    && issueToCompletionMs < offer.lifetimeMinutes * 60_000;
+}
+
+function passed(check, observation, mail) {
+  if (observation?.result !== 'pass' || !reference(observation.record)) return false;
+  if (check !== 'fresh-non-google-mail') return keys(observation, ['result', 'record']);
+  return keys(observation, ['result', 'record', 'profile', ...deliveries])
+    && observation.profile === mail.profile
+    && deliveries.every(name => timelyInvitation(mail[name], observation[name]));
 }
 
 function complete(candidate, packet) {
@@ -46,7 +85,7 @@ function complete(candidate, packet) {
     if (!reference(review.reviewer) || participants.has(review.reviewer)) return false;
     participants.add(review.reviewer);
     if (!keys(review.observations, checks)) return false;
-    if (!checks.every(check => passed(review.observations[check]))) return false;
+    if (!checks.every(check => passed(check, review.observations[check], candidate.mail))) return false;
   }
   return true;
 }
