@@ -4,6 +4,7 @@ import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import { snapshotFixture } from '../fixtures/access/stale-restore.ts';
+import { checkFirmRestoration } from './firm-restoration.ts';
 import { checkFirmFeatures } from './firm-features.ts';
 import { checkLifecycle } from './membership-lifecycle.ts';
 import { checkMemberData } from './member-data.ts';
@@ -297,6 +298,7 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     await checkPanel(t, db, onboarding);
     await checkInviteApi(t, db, home, other, delivery);
     await checkFirmFeatures(t, db, roles, logins, onboarding);
+    await checkFirmRestoration(t, db, roles, logins, onboarding);
   } finally {
     await Promise.all(pools.map(pool => pool.end()));
   }

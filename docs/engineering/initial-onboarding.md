@@ -78,9 +78,13 @@ The [candidate server](../../apps/api/src/onboarding.ts) binds the
 activation pool, an independent entry pool, staff invitation dependencies
 and [Google Identity Platform](../../apps/api/src/managed-identity.ts).
 The host supplies the fixed project, a restricted public browser API key and
-a short-lived OAuth token source limited to scoped account lookup. Neither
-a service credential nor a user token belongs in the URL. Customer startup
-does not install these routes. The default Docker image omits this server.
+a short-lived OAuth token source limited to scoped account lookup. Token
+acquisition and lookup share one three-second account deadline. The host
+must pass the supplied abort signal through to the token request and stop
+work on cancellation. Verify this with the actual provider before enablement.
+
+Keep service credentials and user tokens out of URLs. Customer startup does
+not install these routes. The default Docker image omits this server.
 
 The upstream identity owner must pre-provision the intended account, verify
 mailbox ownership and support password setup. Disable public signup and use

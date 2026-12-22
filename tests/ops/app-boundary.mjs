@@ -75,7 +75,7 @@ if (process.argv[3]) {
     ...base, ...parts.map(name => '003-staff-invitations/' + name + '.sql'),
     '004-initial-delivery.sql', '005-initial-confirmation.sql', '006-organization-entry.sql',
     '007-return.sql', '008-invitation-rollout.sql', '009-members.sql',
-    '010-membership-lifecycle.sql', '011-firm-features.sql',
+    '010-membership-lifecycle.sql', '011-firm-features.sql', '012-firm-restoration.sql',
   ];
   assert.deepEqual(migrations(tools), expected.sort(), 'database tools contain only reviewed migrations');
   assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
