@@ -367,7 +367,7 @@ SQL
   echo 'A follow-on release and customer rollback must preserve the feature ledger'
   release_job
   verify_customer
-  [[ $(ledger) == "$features" ]]
+  [[ $(ledger) == "$features" ]] || exit 1
   # Exercise the same owner cleanup and bootstrap on the 011 profile.
   source tests/ops/onboarding-scripts.sh
   copy_onboarding_scripts "$cid"
@@ -376,15 +376,16 @@ SQL
   owner_inputs=(-v expected_owner_oid="$owner_oid" -v expected_database_oid="$database_oid")
   owner_sql "${owner_inputs[@]}" -f /tmp/staging-app/retire-onboarding-grants.sql
   owner_sql "${owner_inputs[@]}" -f /tmp/staging-admin/bootstrap.sql
+  # Make each named grant check stop on Bash 3.2 as well as the CI shell.
   echo 'Temporary operator bootstrap role switching is retired'
-  [[ $(owner_sql -c "SELECT pg_has_role(current_user,'principle_access_owner','SET')") == f ]]
+  [[ $(owner_sql -c "SELECT pg_has_role(current_user,'principle_access_owner','SET')") == f ]] || exit 1
   echo 'Temporary operator bootstrap schema usage is retired'
-  [[ $(owner_sql -c "SELECT has_schema_privilege(current_user,'firm_access','USAGE')") == f ]]
+  [[ $(owner_sql -c "SELECT has_schema_privilege(current_user,'firm_access','USAGE')") == f ]] || exit 1
   for role in principle_access_owner principle_audit_owner; do
     echo "Migration login cannot switch into $role after setup"
-    [[ $(sql -c "SELECT pg_has_role('principle_staging_migrator','$role','SET')") == f ]]
+    [[ $(sql -c "SELECT pg_has_role('principle_staging_migrator','$role','SET')") == f ]] || exit 1
     echo "$role no longer has database CREATE"
-    [[ $(sql -c "SELECT has_database_privilege('$role',current_database(),'CREATE')") == f ]]
+    [[ $(sql -c "SELECT has_database_privilege('$role',current_database(),'CREATE')") == f ]] || exit 1
   done
   echo 'Ordinary release remains compatible after setup grants are retired'
   release_job

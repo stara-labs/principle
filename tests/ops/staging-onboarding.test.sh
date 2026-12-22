@@ -13,11 +13,17 @@ sql() {
 
 fixture_sql() { sql -U postgres -c "$1"; }
 
+# Bash 3.2 can continue after a failed [[ ... ]] even with errexit.
+fail_check() {
+  printf 'Onboarding check failed: %s\n' "$1" >&2
+  exit 1
+}
+
 expect() {
   local label=$1 query=$2 expected=$3 actual
   echo "$label"
   actual=$(fixture_sql "$query")
-  [[ "$actual" == "$expected" ]]
+  [[ "$actual" == "$expected" ]] || fail_check "$label"
 }
 
 owner_script() {
@@ -143,9 +149,9 @@ failed_upgrade() (
     echo 'Unexpected onboarding success' >&2
     exit 1
   fi
-  [[ "$failure" == *'Database migrate-onboarding failed.'* ]]
+  [[ "$failure" == *'Database migrate-onboarding failed.'* ]] || fail_check 'Missing onboarding migration rejection'
   echo 'Failed migration preserves the 002 history'
-  [[ $(ledger) == "$baseline" ]]
+  [[ $(ledger) == "$baseline" ]] || fail_check 'Failed migration changed the 002 ledger'
   expect 'Failed migration leaves no firm schema' "SELECT to_regnamespace('firm_access') IS NULL" t
   owner_script staging-app/retire-onboarding-grants.sql
   check_retirement
@@ -190,11 +196,11 @@ successful_upgrade() (
   migration migrate
   migration seed
   echo 'Follow-on release preserves the 008 ledger'
-  [[ $(ledger) == "$upgraded" ]]
+  [[ $(ledger) == "$upgraded" ]] || fail_check 'Follow-on release changed the 008 ledger'
   echo 'Customer runtime can still read the sample'
   local sample
   sample=$(sql -U principle_staging_runtime -c "SELECT label FROM public.synthetic_records WHERE key='sample-return'")
-  [[ $sample == 'Sample return' ]]
+  [[ $sample == 'Sample return' ]] || fail_check 'Customer sample did not match'
   sql -U postgres < tests/ops/operator-sink.sql
 )
 
