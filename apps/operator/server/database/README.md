@@ -16,11 +16,11 @@ it checks.
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart LR
     Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
@@ -44,6 +44,7 @@ lookups, so the diagram adds no application foreign keys.
 ---
 config:
   themeCSS: |
+    .node, .node *, .actor { filter: none !important; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
   htmlLabels: false
@@ -80,11 +81,11 @@ erDiagram
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart LR
     Named["operatorAccess"] --> Issue["isBound, queue, issue"]
@@ -106,11 +107,12 @@ sink matches an attempt in the function body. Its table has no foreign key.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -133,9 +135,10 @@ alone does not authorize changes for any firm.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false

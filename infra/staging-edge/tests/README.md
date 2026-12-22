@@ -9,11 +9,11 @@ grant in the [edge root](../main.tf).
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart TD
     Endpoint["Mock endpoint"] --> Checks["Route checks"]

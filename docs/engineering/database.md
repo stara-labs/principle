@@ -42,11 +42,12 @@ suspension requires authentication after `reactivated_at`.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -139,11 +140,12 @@ receipts live in [a separate schema](#protected-audit).
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -191,11 +193,12 @@ uncancelled initial invitation per organization.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -246,11 +249,12 @@ references the parent's `(organization_id, id)`.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -387,11 +391,12 @@ for the checks required on each request.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -430,11 +435,12 @@ independently.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -513,11 +519,12 @@ index limits expiry receipts to one per invitation.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -562,11 +569,12 @@ of an assignment. Core holds and the two-year retention period apply.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -606,11 +614,12 @@ cannot hold or purge them. A claimed firm must never determine custody.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -661,11 +670,12 @@ holds synthetic records. These tables have no foreign keys.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -695,11 +705,12 @@ against the pending invitation. The table has no foreign key.
 ---
 config:
   themeCSS: |
-    .node .label-container { fill: #9a9aa414; stroke: #80808f; filter: none; }
+    .node, .node *, .actor { filter: none !important; }
+    .node .label-container { fill: #9a9aa414; stroke: #80808f; }
     .node path[stroke="none"] { fill: #9a9aa414; }
     .node path[fill="none"] { stroke: #80808f; }
-    .edgeLabel .label { color-scheme: light dark; fill: #17171b; fill: light-dark(#17171b, #f4f4f6); }
-    .edgeLabel rect.background { fill: #e9e9f8; fill: light-dark(#e9e9f8, #292840); rx: 4px; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
   htmlLabels: false
   flowchart:
     htmlLabels: false

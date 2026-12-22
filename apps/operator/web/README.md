@@ -9,12 +9,14 @@ a view from the path after the server has checked access.
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
-    .edgeLabel rect.background { opacity: 1; filter: contrast(1.25); rx: 4px; }
+    .node, .node *, .actor { filter: none !important; }
+    .edgeLabel text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
+    .edgeLabels text { font-size: 14px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart TD
     Onboard["GET /internal/onboarding"] --> Server["Protected server read"]

@@ -13,11 +13,11 @@ directory. OpenTofu discovers both files here and plans
 ---
 config:
   themeCSS: |
-    .node .label-container { filter: none; }
+    .node, .node *, .actor { filter: none !important; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
-    wrappingWidth: 240
+    wrappingWidth: 400
 ---
 flowchart TD
     Inputs["Network and release inputs"] --> Plan["Mock app plan"]
