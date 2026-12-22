@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { resolveFeatures, type FeatureSettings } from './features.ts';
 import { invitationRoutes, type Invitations } from './invitations.ts';
 import { activationRoutes, initialActivation, memberRoutes, type ActivationEvent } from './initial-activation.ts';
-import { managedAccounts } from './managed-identity.ts';
+import { managedAccounts, type AccessTokenSource } from './managed-identity.ts';
 import { memberLifecycle, type Lifecycle, type LifecycleEvent } from './memberships.ts';
 import { organization, organizationRoutes, type OrganizationEvent } from './organization.ts';
 import { createApiServer } from './server.ts';
@@ -12,7 +12,7 @@ type Candidate = {
   origin: string;
   project: string;
   browserKey: string;
-  accessToken: () => Promise<string>;
+  accessToken: AccessTokenSource;
   verifier: Pool;
   home: Pool;
   staff?: Omit<Invitations, 'origin' | 'memberEntry' | 'endIfCutOff'>;
