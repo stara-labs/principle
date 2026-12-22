@@ -56,6 +56,16 @@ change receive a server-defined rollout. Only the separate observer records
 a notification outcome after commit. No handler receives table access or
 chooses a firm from user input.
 
+### PRI-53 firm restoration
+
+The [activation repository](../../apps/api/src/database/activation.repository.ts)
+still has six call sites. The existing initial context read identifies the
+installed activation signature. The final write passes signed authentication
+time on 012 without a new round trip. Both activation signatures and both
+return paths enforce the [firm cutoff](../engineering/firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53)
+on that profile. The [deployment check](../../deploy/database/src/restoration-profile.ts)
+uses two catalog query sites and reads no firm rows.
+
 ## Original audit of main
 
 [Baseline b51e118](https://github.com/stara-labs/principle/tree/b51e118501197f692e7268a8860c93dd920f0aa2)

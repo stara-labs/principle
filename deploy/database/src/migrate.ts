@@ -10,6 +10,7 @@ function parseAction(action: string | undefined) {
     case 'migrate-members': return 'members';
     case 'migrate-lifecycle': return 'lifecycle';
     case 'migrate-features': return 'features';
+    case 'migrate-restoration': return 'restoration';
     case 'seed': return 'seed';
   }
 }

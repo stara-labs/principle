@@ -368,7 +368,21 @@ SQL
   release_job
   verify_customer
   [[ $(ledger) == "$features" ]] || exit 1
-  # Exercise the same owner cleanup and bootstrap on the 011 profile.
+  echo 'The explicit restoration profile preserves the 011 ledger'
+  job "$DATABASE_TOOLS_IMAGE" migrate-restoration
+  [[ $(sql -c 'SELECT id, name, run_on FROM public.migration_history ORDER BY id LIMIT 11') == "$features" ]] || exit 1
+  echo 'The twelfth migration has the reviewed restoration digest'
+  [[ $(sql -c 'SELECT name FROM public.migration_history ORDER BY id OFFSET 11') == \
+    012-firm-restoration-14de56363b10fdaa1bbd5bc391d0ab4e0a2f0ed0696332c040a028be05847f70 ]] || exit 1
+  restoration=$(ledger)
+  job "$DATABASE_TOOLS_IMAGE" migrate-restoration
+  job "$DATABASE_TOOLS_IMAGE" migrate-features
+  reject
+  echo 'Customer rollback and ordinary releases must preserve the authentication barrier'
+  release_job
+  verify_customer
+  [[ $(ledger) == "$restoration" ]] || exit 1
+  # Exercise the same owner cleanup and bootstrap on the 012 profile.
   source tests/ops/onboarding-scripts.sh
   copy_onboarding_scripts "$cid"
   owner_oid=$(sql -c "SELECT 'bootstrap_owner'::regrole::oid")

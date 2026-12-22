@@ -53,3 +53,4 @@ bash "$(dirname "$0")/verify-staging-edge.sh" || exit 1
 [[ "$(gcloud run jobs describe "$smoke" "${flags[@]}" --format='value(spec.template.spec.template.spec.containers[0].image)')" == "$DIGEST" ]] || exit 1
 gcloud run jobs execute "$smoke" "${flags[@]}" --update-env-vars "APP_ORIGIN=$audience,APP_AUDIENCE=$audience,APP_TARGET=serving" --wait >/dev/null
 promotion_status='Exact revision and digest observed at 100%; private serving smoke and anonymous IAP redirects passed. Human Google sign-in is separate.'
+printf 'verified_revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
