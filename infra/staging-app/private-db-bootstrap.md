@@ -94,6 +94,55 @@ are approved and verified. Never use disposable fixture SQL on a live instance.
    private restore rehearsal before proceeding. A catalog mismatch or
    an owner that cannot manage the logins stops the upgrade.
 
+## Prepare the onboarding upgrade
+
+Only use this procedure for the [approved onboarding window](../staging-admin/README.md#ordered-qualification-gates).
+Rehearse on an isolated restore first. Keep automated and manual releases,
+traffic to the panel and operator access paused. Retain a separate working
+owner connection for cleanup. Stop on an unexplained difference.
+
+1. Match the private target, owner login, owner OID and database OID with the
+   independently reviewed baseline. Supply the approved OIDs to each owner
+   script. A name or OID alone cannot distinguish a restore from its source.
+   Have the separate migration login verify the exact 002 ledger with the
+   qualified database tools. The owner has no ledger read grant.
+2. From the repository root use a fresh owner connection and the approved
+   private tunnel. Supply the connection through the protected PostgreSQL
+   client configuration. Never put credentials on the command line.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v expected_owner_oid="$owner_oid" \
+     -v expected_database_oid="$database_oid" -f infra/staging-app/prepare-onboarding.sql
+   ```
+
+   Preparation is atomic. It creates two non-login schema owners, three
+   passwordless staff principals without staging CONNECT, and temporary
+   migration rights. Never reuse existing role names. On an ambiguous
+   result inspect the catalog before proceeding. Never drop existing roles.
+3. After successful preparation, use the migration login for the separately
+   approved `migrate-onboarding` job through 008. Whether the job succeeds,
+   fails or stops, drain its sessions and run the same owner command with
+   `-f infra/staging-app/retire-onboarding-grants.sql`. Confirm the migration
+   login has no membership in either schema owner and neither owner has
+   database CREATE. Repeat cleanup after an interrupted attempt. This removes
+   temporary rights and preserves created roles and installation history.
+4. Stop on failure. Reconcile actual ledger, roles and grants before any
+   recovery. Repeating preparation after a committed setup is unsupported.
+   On success have the migration login verify 008, rerun ordinary migration
+   and seed, and verify the customer sample with its own role.
+5. After separate approval, run the same owner command with
+   `-f infra/staging-admin/bootstrap.sql`. Its transaction briefly allows
+   switching to the access owner and creating the receipt schema. It removes
+   both rights before commit. The database owner needs no direct schema
+   USAGE. Verify on a fresh connection after success or failure that no
+   temporary authority remains. All new operator roles must be NOLOGIN.
+   Keep synthetic delivery and panel access off until separately qualified.
+
+Use files from one reviewed checkout. The scripts include their shared owner
+check relative to the SQL file, so use `psql -f` and preserve the directory layout.
+The [disposable rehearsal](../../tests/ops/staging-onboarding.test.sh) checks
+the 008 path. No test fixture belongs on a staging or production database.
+
 ## Abort and cleanup
 
 - If a privilege check fails or credential publication is incomplete, stop
