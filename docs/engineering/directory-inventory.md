@@ -142,7 +142,6 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`.terraform.lock.hcl`](../../infra/staging-edge/.terraform.lock.hcl)
 - [`app.tf`](../../infra/staging-edge/app.tf)
-- [`imports.tf`](../../infra/staging-edge/imports.tf)
 - [`main.tf`](../../infra/staging-edge/main.tf)
 
 ## [`infra/staging-edge-ip`](../../infra/staging-edge-ip/README.md)

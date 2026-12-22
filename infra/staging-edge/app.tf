@@ -1,4 +1,4 @@
-# Reject a missing or unsafe live target before planning adoption.
+# Reject a missing or unsafe live target before planning changes.
 data "google_compute_region_network_endpoint_group" "app" {
   name   = "principle-staging-app-neg"
   region = "us-central1"
@@ -39,7 +39,7 @@ data "google_cloud_run_v2_service_iam_policy" "app" {
   }
 }
 
-# Adopt only the verified endpoint and a single member, never the whole policy.
+# Keep the endpoint and one invocation grant under edge ownership.
 resource "google_compute_region_network_endpoint_group" "app" {
   name                  = data.google_compute_region_network_endpoint_group.app.name
   region                = "us-central1"

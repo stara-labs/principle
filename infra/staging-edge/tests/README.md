@@ -8,6 +8,8 @@ grant in the [edge root](../main.tf).
 ```mermaid
 ---
 config:
+  themeCSS: |
+    .node .label-container { filter: none; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -18,6 +20,10 @@ flowchart TD
     Policy["Mock service policy"] --> Checks
     Checks --> Valid["Protected app route"]
     Checks --> Invalid["Expected plan error"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Endpoint,Policy entry
 ```
 
 Negative cases include a marker target, revision tag, URL mask, missing
