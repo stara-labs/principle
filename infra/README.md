@@ -11,9 +11,12 @@ destination or deployment path.
 ## How the staging roots connect
 
 Thicker indigo borders mark starting points. Arrows show dependencies
-between configured resources. The customer app root retains the serving
-database during the Prisma rebuild. The [database root](staging-database/)
-owns the separate replacement. The protected route excludes the marker.
+between configured resources. The [database root](staging-database/) owns
+the Prisma instance used by the customer service and migration job. The
+[customer app root](staging-app/) can propose deletion of the former
+instance while it remains in state. Follow the [separate retirement
+approvals](staging-app/private-db-bootstrap.md#retire-the-previous-cluster).
+The protected route excludes the marker.
 The [modules directory](modules/) contains the standalone destination check.
 None of these roots imports it.
 
@@ -31,11 +34,13 @@ flowchart TD
     Config["staging-edge-ip/main.tf"] --> Address["Customer IPv4"]
     Address --> Edge["Customer HTTPS and IAP"]
     Edge --> App["Customer service"]
-    Admin["Gated operator service"] --> Prisma["Prisma replacement"]
-    App --> SQL["Serving PostgreSQL"]
+    Admin["Gated operator service"] --> Prisma["Private Prisma database"]
+    App --> Prisma
+    Migration["Migration job"] --> Prisma
     Network --> Prisma
     Network["Private network"] --> App
     Network --> Admin
+    Network --> Migration
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
@@ -65,8 +70,8 @@ The proposed directories are relative to `infra/environments/staging/`.
 | Current owner | Bucket and prefix | Proposed directory | Responsibility |
 | --- | --- | --- | --- |
 | [Network](staging-app-network/) | app · `network/bootstrap` | `network/` | API enablement, VPC, subnet, private service range and peering |
-| [Customer app](staging-app/) | app · `cloud-run/app` | `application/` | Registry, private PostgreSQL, service, migration and smoke jobs, their identities and scoped grants |
-| [Prisma database](staging-database/) | app · `cloud-sql/prisma` | Outside the five-root move | Private PostgreSQL replacement and empty database only |
+| [Customer app](staging-app/) | app · `cloud-run/app` | `application/` | Registry, service, migration and smoke jobs, scoped identities and grants. Retires the original instance if still tracked |
+| [Prisma database](staging-database/) | app · `cloud-sql/prisma` | Outside the five-root move | Serving PostgreSQL instance and database. Migrations own the schema |
 | [Customer address](staging-edge-ip/) | edge · `staging-edge-ip` | `address/` | Only `google_compute_global_address.staging`, at its existing root address |
 | [Customer HTTPS](staging-edge/) | edge · `staging-edge` | `edge/` | Forwarding, proxy, certificate, TLS policy, URL map, backend, IAP reviewer binding and verified app attachment |
 | [Operator](staging-admin/) | app · `cloud-run/operator` | `operator/` | Separate address, HTTPS and IAP, registry, secret container, identities and gated service, grants and federation |

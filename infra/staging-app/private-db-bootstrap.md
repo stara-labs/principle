@@ -5,6 +5,9 @@ private PostgreSQL 17 cluster for synthetic development. This is a database
 release procedure. Provisioning operators use the web panel. Keep public IPv4
 and the Cloud SQL Data API disabled.
 
+For [retirement](#retire-the-previous-cluster), skip installation. Never
+rerun bootstrap, migration or seed to validate retirement.
+
 ## Approve the development rebuild
 
 1. Record the approved project, region, source and destination instance IDs,
@@ -28,24 +31,18 @@ and the Cloud SQL Data API disabled.
 Roles belong to a **cluster**. Recreating only the database can leave old
 login names and grants behind. Stop on an existing role, schema or ledger.
 Do not adopt, copy, reset or replay the prior database. The
-[app root](main.tf) protects the serving instance `principle-staging-app`.
-The [database root](../staging-database/) creates `principle-staging-prisma`
-in separate state on the same private network. Only the new cluster may
-receive the fresh baseline. The [admin root](../staging-admin/main.tf)
-and [operator service](../../docs/engineering/operator-service.md) require the
-replacement when enabled.
+[database root](../staging-database/) owns `principle-staging-prisma`
+in separate state on the same private network. Only a fresh, empty cluster
+may receive the baseline. The [admin root](../staging-admin/main.tf) and
+[operator service](../../docs/engineering/operator-service.md) require
+the Prisma instance when enabled.
 
-Keep the current app release configured. Clearing `app_release` would remove
-workloads. The [migration job transition](README.md#independent-migration-image-pri-84)
-leaves the customer service on its original instance. Preserve the serving
-revision, scoped access, credentials and original database together until
-the approved interruption. For a [no-overlap cutover](README.md#customer-database-transition),
-verify the old grants are gone and the original instance is stopped before
-granting replacement access. Keep traffic pinned to the old revision while
-preparing a zero-traffic revision with the compatible app
-digest, replacement connection and new credential version together. Never
-change just the connection on the old image. The normal candidate workflow
-expects the target already configured. Require the private receipt below
+Keep the existing [app release](README.md#files-and-workload-boundaries)
+configured. Both workloads must use Prisma with their own identities.
+The [one-time customer transition](README.md#customer-database-transition)
+requires a separately approved interruption. Never point a pre-Prisma
+image at the Prisma database. The normal candidate workflow expects the
+target already configured. Require the [private receipt](#one-private-cutover-receipt)
 before promotion.
 
 ## Verify the administration path before applying
@@ -78,12 +75,11 @@ connections and ports for the source and replacement.
 
 ## Apply and verify
 
-1. For the **existing staging rebuild**, use only the [database root](../staging-database/)
+1. For first provisioning only, use the [database root](../staging-database/)
    and review the saved plan against its two expected creates. Stop on
-   any other action. Read back the project, instance, database, private
-   network, encryption and protection settings before opening a connection.
-   Only a [new environment](README.md#first-release-sequence) starts with
-   `app_release = null`. Never clear an existing release.
+   any other action or an existing target. Read back the project, instance,
+   database, private network, encryption and protection settings before
+   opening a connection. The [app root](main.tf) cannot bootstrap a database.
 2. Confirm the fresh database is empty. Independently approve and record the
    destination database and owner OIDs. Use a fresh connection as the
    dedicated non-superuser owner of `principle_staging` with LOGIN and
@@ -180,15 +176,84 @@ disposable PostgreSQL. Never run a test fixture against staging.
 
 ## Retire the previous cluster
 
-Before any removal verify the new customer route, job, admin dependencies
-and recovery path. Confirm no serving revision, required fallback, login or
-job still needs the old target. Record the owner's explicit clearance for
-data, holds and audit evidence. Review the exact retirement plan and release
-deletion protection separately. A synthetic target without recovery points
-is rebuild-only. After a rebuild repeat affected operator, approval and
-receipt qualification before reuse.
+This procedure applies only to the stopped original instance
+`principle-staging-app`. Both clusters use the name `principle_staging`
+for their database. Match the full project, region, instance and database
+IDs in each plan and in independent readback. The customer service also
+shares the original instance's name. Never change it during retirement.
+
+### Prerequisites
+
+- Pause automatic and manual releases, drain runs and freeze other writers.
+  Verify the [customer transition](README.md#customer-database-transition)
+  and [private receipt](#one-private-cutover-receipt), including signed-in
+  sample confirmation. Check the jobs, operator dependencies and effective
+  access. Confirm no serving revision, recovery path, login or job still
+  requires the original instance. Stop on missing evidence.
+- Obtain explicit owner clearance that no data or audit evidence must be
+  preserved and no retention obligation or hold applies to the original.
+  Record actual recovery points and
+  the approved recovery path. Destructive changes require a verified backup
+  and [isolated restore rehearsal](../../docs/engineering/preproduction.md#back-up-and-restore).
+  Without that evidence, stop before releasing protection. For this disposable
+  staging source, explicitly resolve any exception with the accountable owner
+  and record its scope. A rebuild-only target, a decision against a rollback
+  hold and clearance of retention needs do not demonstrate restore capability.
+  After any rebuild repeat affected operator, approval and receipt qualification.
+- Use only the full [app root](main.tf), default workspace and
+  `cloud-run/app` prefix in its private versioned bucket. Verify the state
+  lineage and serial. Leave the Prisma root at `cloud-sql/prisma` alone.
+  For each step refresh state and review a new locked plan with the pinned
+  tools and [observed release](README.md#reconcile-an-existing-release).
+  Keep plans and state private. Reject drift, unknown critical fields,
+  targeted plans, skipped refresh or any unexpected action.
+
+### 1. Release protection only
+
+Use the [preparation commit `38d40cbd`](https://github.com/stara-labs/principle/commit/38d40cbd8356098b23d27b84fe16c1486e9853e5)
+with `app_release.runtime_transition = "prisma"`, the original
+`runtime_db_secret_version` and both Prisma pins. Leave the top-level
+`release_original_protection` at its default `false` for the baseline.
+Require zero actions, both protections on and activation policy `NEVER`.
+The Prisma runtime secret reference preserves the observed project number
+to avoid creating a new service revision. Stop on a template change.
+
+With `release_original_protection = true`, expect one in-place update to
+`google_sql_database_instance.app`. Only `deletion_protection` and
+`settings[0].deletion_protection_enabled` may change to false. Obtain
+approval for this exact saved plan before applying it. Wait for successful
+completion. Verify the OpenTofu flag in state, the Cloud SQL flag on the
+instance and the stopped target with `NEVER` still set. Confirm the old
+grants remain absent. This step grants no deletion authority.
+
+### 2. Delete the stopped original
+
+Use the reviewed final revision with the [Prisma-only inputs](README.md#files-and-workload-boundaries).
+Recheck all prerequisites and both protection flags. Obtain **separate
+owner approval** for the exact saved plan with only these two actions.
+
+| Address | Allowed action |
+| --- | --- |
+| `google_sql_database.app` | Forget the child in state using `removed` with `destroy = false`. No separate database drop or restart. |
+| `google_sql_database_instance.app` | Delete the stopped original instance and its contents. This is irreversible. |
+
+No service, job, credential, IAM, network or Prisma resource may change.
+Stop if either step needs a restart. After applying the approved plan,
+verify operation success and the original instance's absence independently
+of state. Verify both addresses are gone, require a second plan with zero
+changes and recheck Prisma protections, workload digests, traffic, pins
+and access. Record the results before any separately authorized resumption.
+
+**If interrupted**, keep releases paused. Reconcile the operation and
+current state before any further action. A forgotten child alone proves
+nothing about deletion. If the original remains unprotected, escalate for
+prompt approved re-protection while stopped. Never restore old grants,
+restart the instance, edit state by hand or replay a previous plan.
 
 ## Abort and cleanup
+
+The following cleanup applies to installation only. For interrupted
+retirement, use the [retirement procedure](#retire-the-previous-cluster).
 
 - Hold release and promotion on failure. Preserve evidence and the source.
   Retire any temporary migration authority before closing the owner path.
