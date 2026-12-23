@@ -109,7 +109,10 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
 
 1. **Database.** Use compatible tools for the [Prisma migration](../../deploy/database/prisma/migrations/20261223040000_operator_identity/migration.sql).
    Existing installations need the approved migration-owner window and a
-   fresh catalog check. Retire temporary privileges. The earlier tools
+   fresh catalog check. On an existing baseline, authorize only temporary
+   SET without INHERIT on the two schema owners for the migrator. Do not
+   recreate roles or repeat the initial bootstrap. Retire temporary privileges
+   even on failure. Verify the ledger, readiness and protected sample again. The earlier tools
    reject the longer ledger. Never point them back at an upgraded database.
    After the disabled panel bootstrap, [issuer setup](../../infra/staging-admin/operator-issuer.sql)
    separately creates a passwordless NOLOGIN role with usage and execute on
@@ -143,9 +146,14 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    sign out. The five-minute limit starts at authentication. A lost response
    requires fresh sign-in. The browser never refreshes a token. Verify that
    a revoked session cannot reopen the panel. Account standing is checked at
-   issuance. For immediate withdrawal also revoke the database session and
+   issuance. Sign-in proof must postdate both the previous MFA and any
+   subsequent sign-out. The same second is ambiguous and fails closed.
+   For immediate withdrawal also revoke the database session and
    remove IAP access. Confirm protected receipt retention and recovery before
-   enablement. No assignment or firm approval is created by signing in.
+   enablement. The transaction records decisions after actor binding.
+   Pre-binding and provider denials and rolled-back writes have no durable
+   receipt here. Qualify independent failure monitoring before release.
+   No assignment or firm approval is created by signing in.
 
 To roll back, stop issuer routing and revoke sessions and issuer access before
 withdrawing the image. Preserve the ledger and audit evidence. Requalify

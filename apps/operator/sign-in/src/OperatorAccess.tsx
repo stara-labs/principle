@@ -107,7 +107,10 @@ function SignOut({ page }: AccessProps) {
       {state === 'idle' && <a href="/internal/onboarding">Cancel</a>}
     </div>
     <div role="status">{state === 'busy' && 'Signing out…'}</div>
-    {state === 'failed' && <p role="alert">We couldn’t confirm sign-out. Try again.</p>}
+    {state === 'failed' && <>
+      <p role="alert">We couldn’t confirm sign-out. Your session may still be active.</p>
+      <a href="/internal/sign-in">Return to sign-in</a>
+    </>}
   </>;
 }
 

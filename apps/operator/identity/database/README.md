@@ -9,7 +9,7 @@ or an unexpected reply leaves the change unconfirmed.
 | Entry point | Statement and effect |
 | --- | --- |
 | `verifyIssuer(pool)` | [verify.sql](verify.sql) checks the dedicated issuer login and its execution privileges before the listener starts. |
-| `issuerAccess(pool).issue` | [issue.sql](issue.sql) requires a strictly newer MFA time. The deadline is at most 300 seconds from that time. A successful insert revokes the actor’s previous sessions. |
+| `issuerAccess(pool).issue` | [issue.sql](issue.sql) requires MFA after all previous sign-ins and revocations, excluding the same second. The deadline is at most 300 seconds from that time. A successful insert revokes the actor’s previous sessions. |
 | `issuerAccess(pool).revoke` | [revoke.sql](revoke.sql) revokes only the matching actor and digest. The row stays in the replay check after sign-out. |
 
 ```mermaid

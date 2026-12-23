@@ -115,8 +115,10 @@ BEGIN
   ELSE
     sampled := extract(epoch FROM clock_timestamp());
     IF authenticated <= sampled AND deadline > sampled AND deadline <= authenticated::numeric + 300
+      -- A proof from before sign-out may arrive late, even if it was
+      -- never used. Require a later second than either event.
       AND NOT EXISTS (SELECT FROM firm_access.operator_sessions
-        WHERE actor_id = actor AND mfa_at >= to_timestamp(authenticated)) THEN
+        WHERE actor_id = actor AND greatest(mfa_at, revoked_at) >= to_timestamp(authenticated)) THEN
       INSERT INTO firm_access.operator_sessions(digest, actor_id, mfa_at, expires_at)
         VALUES (key, actor, to_timestamp(authenticated), to_timestamp(deadline))
         ON CONFLICT DO NOTHING;

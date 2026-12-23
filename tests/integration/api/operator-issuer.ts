@@ -145,6 +145,28 @@ async function rotation(t: TestContext, { admin, sessions, panel }: Fixture) {
   });
 }
 
+async function afterSignOut(t: TestContext, { admin, sessions }: Fixture) {
+  const binding = await registerOperator(t, admin);
+  const now = Math.floor(Date.now() / 1000);
+  const prior = digest();
+  if (!await sessions.issue(binding, prior, now - 60, now + 240)) throw new Error('Initial session missing');
+  if (!await sessions.revoke(binding, prior)) throw new Error('Initial sign-out failed');
+  // Set a deterministic past sign-out in the disposable fixture, so both
+  // the delayed proof and a later, genuinely fresh proof are in the past.
+  const previous = await admin.query(`UPDATE firm_access.operator_sessions SET revoked_at = to_timestamp($1)
+    WHERE digest = $2 AND revoked_at IS NOT NULL`, [now - 10, prior]);
+  if (previous.rowCount !== 1) throw new Error('Expected one revoked session');
+  for (const [label, authenticated] of [
+    ['unused proof predating sign-out', now - 20],
+    ['same-second proof', now - 10],
+  ] as const) {
+    await t.test(label + ' cannot restore access', async () =>
+      assert.equal(await sessions.issue(binding, digest(), authenticated, authenticated + 300), false));
+  }
+  await t.test('a fresh sign-in after revocation is accepted', async () =>
+    assert.equal(await sessions.issue(binding, digest(), now - 1, now + 299), true));
+}
+
 async function concurrentProof(t: TestContext, { admin, sessions }: Fixture) {
   const binding = await registerOperator(t, admin);
   const now = Math.floor(Date.now() / 1000);
@@ -219,6 +241,7 @@ async function verifySessions(t: TestContext, admin: pg.Pool, checkBrowser: Brow
   await t.test('operator disabled while waiting cannot receive a session', child => disableWhileWaiting(child, fixture));
   await t.test('issuer rejects invalid sessions', child => deniedSessions(child, fixture));
   await t.test('session rotation and sign-out', child => rotation(child, fixture));
+  await t.test('proof ordering at sign-out', child => afterSignOut(child, fixture));
   await t.test('concurrent requests for the same proof', child => concurrentProof(child, fixture));
   await t.test('audit failure rolls back rotation', child => receiptFailure(child, fixture));
   await t.test('operator sign-in and revocation in Chromium', child => checkBrowser(child, fixture));

@@ -37,6 +37,9 @@ const inspection = run('--entrypoint', 'node', image, '--input-type=module', '-e
   }
   const assets = list('sign-in/assets');
   const html = readFileSync('sign-in/index.html', 'utf8');
+  const fonts = assets.filter(name => name.endsWith('.woff2'));
+  const styles = assets.filter(name => name.endsWith('.css')).map(name =>
+    readFileSync('sign-in/assets/' + name, 'utf8')).join('');
   const scripts = assets.filter(name => name.endsWith('.js'));
   const code = scripts.map(name => readFileSync('sign-in/assets/' + name, 'utf8')).join('');
   const unexpectedPackages = ['prisma', '@prisma/client', '.prisma', 'kysely']
@@ -50,7 +53,8 @@ const inspection = run('--entrypoint', 'node', image, '--input-type=module', '-e
     unexpectedPackages,
     web: list('sign-in'),
     assets,
-    linked: assets.filter(name => html.includes('/internal/sign-in/assets/' + name)),
+    fonts,
+    linked: assets.filter(name => (html + styles).includes('/internal/sign-in/assets/' + name)),
     signInTitle: html.includes('Operator sign-in'),
     signInCode: code.includes('/internal/sign-in/config'),
     panelCode: code.includes('/internal/api/onboarding') || code.includes('/internal/api/features'),
@@ -85,7 +89,11 @@ test('sign-in ships only the entry page, assets and font license', () =>
 test('the entry page identifies operator sign-in', () => assert.equal(snapshot.signInTitle, true));
 test('the entry page loads the packaged assets from the sign-in path', () =>
   assert.deepEqual(snapshot.linked, snapshot.assets));
-test('only a script and stylesheet are packaged for sign-in', () =>
-  assert.deepEqual(snapshot.assets.map(name => name.split('.').at(-1)).sort(), ['css', 'js']));
+test('the CSS references a local Inter font', () =>
+  assert.ok(snapshot.fonts.some(name => name.startsWith('inter-latin-wght-normal-'))));
+test('non-font assets are one script and one stylesheet', () => {
+  const entries = snapshot.assets.filter(name => !snapshot.fonts.includes(name));
+  assert.deepEqual(entries.map(name => name.split('.').at(-1)).sort(), ['css', 'js']);
+});
 test('the browser loads the bound operator configuration', () => assert.equal(snapshot.signInCode, true));
 test('the browser bundle excludes both panel APIs', () => assert.equal(snapshot.panelCode, false));

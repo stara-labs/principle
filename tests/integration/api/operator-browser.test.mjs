@@ -9,6 +9,7 @@ async function snapshot(page, state) {
   const root = 'docs/engineering/evidence/pri-84/';
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
+    await page.evaluate(() => globalThis.document.fonts.ready);
     await page.screenshot({ path: root + state + '-' + colorScheme + '.jpg', quality: 88, fullPage: true });
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -18,6 +19,14 @@ async function signIn(t, page) {
   await page.goto(origin + '/internal/sign-in');
   const password = page.getByLabel('Password');
   await password.waitFor();
+  await t.test('sign-in loads the local Inter typeface', async () => {
+    const loaded = await page.evaluate(async () => {
+      const fonts = globalThis.document.fonts;
+      await fonts.ready;
+      return Array.from(fonts).some(font => font.family.includes('Inter Variable') && font.status === 'loaded');
+    });
+    assert.equal(loaded, true);
+  });
   await snapshot(page, 'operator-sign-in');
   await password.fill('fixture');
   await password.press('Enter');
@@ -63,6 +72,19 @@ async function checkBrowser(t, fixture) {
   await confirm.click();
   await page.getByLabel('Password').waitFor();
   await t.test('logout clears the browser cookie', async () => assert.equal((await context.cookies()).length, 0));
+  await context.clearCookies();
+  // A second tab can still have the confirmation open when the cookie expires.
+  await page.goto(origin + '/internal/sign-in/logout');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  const alert = page.getByRole('alert');
+  await alert.waitFor();
+  await t.test('absent cookie never confirms sign-out', async () =>
+    assert.match(await alert.textContent(), /couldn’t confirm sign-out/));
+  await snapshot(page, 'operator-recovery');
+  await page.getByRole('link', { name: 'Return to sign-in' }).press('Enter');
+  await page.getByLabel('Password').waitFor();
+  await t.test('unconfirmed sign-out offers keyboard recovery', () =>
+    assert.equal(page.url(), origin + '/internal/sign-in'));
   await context.addCookies([session]);
   const ended = await page.goto(origin + '/internal/onboarding');
   await t.test('recorded revocation denies the previous session', () => assert.equal(ended.status(), 403));

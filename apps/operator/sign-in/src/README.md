@@ -41,7 +41,8 @@ exchanges a password-only token.
 
 Failures show a short recovery message. Starting over reads the current IAP
 binding again. There is no automatic request replay. Sign-out uses
-`POST /internal/sign-in/logout` and returns to sign-in only on HTTP 204.
+`POST /internal/sign-in/logout` and redirects only on HTTP 204. If sign-out is
+unconfirmed, the operator can retry or follow a link back to sign-in.
 
 [Offline browser request tests](../../../../tests/unit/operator/browser-challenges.test.ts)
 exercise malformed configuration, challenge denials and session responses.

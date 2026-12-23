@@ -22,7 +22,9 @@ config:
 ---
 flowchart LR
     Browser["Operator browser"] -->|Signed IAP| Issuer["Operator sign-in"]
-    Issuer -->|Verify password and code| Tenant["Separate operator tenant"]
+    Browser -->|Password and code| Tenant["Separate operator tenant"]
+    Tenant -->|ID token| Browser
+    Issuer -->|Verify token and current account| Tenant
     Issuer -->|Set short-lived cookie| Browser
     Browser -->|Signed IAP and cookie| Service["Panel service"]
     Service -->|Page and assets| UI["Built React panel"]
