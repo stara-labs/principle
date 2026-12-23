@@ -78,6 +78,17 @@ then repeat status and the app checks. Operator access and credentials need
 separate authorization. Do not retire the original target until recovery and
 the replacement have been verified.
 
+### Updating Prisma
+
+Upgrade the client, adapter and CLI together. Prisma 7.10.1 pins two
+dependencies below their patched releases. The [workspace](../../package.json)
+limits overrides to this CLI and config version for
+[effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw) and
+[mysql2](https://github.com/advisories/GHSA-f763-mv98-7rv9). PostgreSQL
+is the only application database. Remove each override when upstream
+ships a fixed version. Recheck the lockfile, isolated service install,
+client generation, migration creation and packaged deploy on upgrade.
+
 ## Changes and recovery
 
 Once this history is in use, ship forward repairs in new migrations. Expand

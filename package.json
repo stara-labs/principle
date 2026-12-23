@@ -25,6 +25,10 @@
     "db:erd:check": "bash tests/ops/database-diagrams.sh --check",
     "coverage": "node scripts/ci/coverage.mjs"
   },
+  "overrides": {
+    "@prisma/config@7.10.1": { "effect": "3.22.6" },
+    "prisma@7.10.1": { "mysql2": "3.27.0" }
+  },
   "devDependencies": {
     "@bcoe/v8-coverage": "1.0.2",
     "@eslint/js": "10.0.1",
