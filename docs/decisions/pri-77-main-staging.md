@@ -60,7 +60,9 @@ to the protected candidate job. The job verifies the immutable registry tag
 for that run attempt and rechecks current main before mutation. An attempt
 tag mismatch stops the run. The service and smoke job use the new app digest.
 Migration and seed use the [independently pinned image](../../infra/staging-app/README.md#independent-migration-image-pri-84).
-The job must match the approved Prisma tools digest in `STAGING_PRISMA_DIGEST`.
+The job and execution must match the approved Prisma tools digest in
+`STAGING_PRISMA_DIGEST`, replacement in `STAGING_PRISMA_INSTANCE` and migration
+credential version in `STAGING_PRISMA_MIGRATION_SECRET_VERSION`.
 Missing or stale pins stop the release before database execution. Keep
 automatic releases paused until the private database cutover is verified.
 

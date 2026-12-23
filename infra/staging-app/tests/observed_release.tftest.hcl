@@ -4,10 +4,10 @@ variables {
   network_name = "principle-staging-test"
   subnet_name  = "principle-staging-test-central"
   app_release = {
-    image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    runtime_db_secret_version   = "1"
-    migration_db_secret_version = "2"
+    image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    runtime_db_secret_version       = "1"
+    prisma_migration_secret_version = "2"
     observed_release = {
       revision                 = "principle-staging-app-123-1"
       service_gcloud_version   = "100.0.1"
@@ -53,10 +53,10 @@ run "reject_an_unqualified_revision" {
   command = plan
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      runtime_db_secret_version   = "1"
-      migration_db_secret_version = "2"
+      image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version       = "1"
+      prisma_migration_secret_version = "2"
       observed_release = {
         revision                 = "latest"
         service_gcloud_version   = "100.0.1"
@@ -72,10 +72,10 @@ run "reject_a_missing_client_version" {
   command = plan
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      runtime_db_secret_version   = "1"
-      migration_db_secret_version = "2"
+      image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version       = "1"
+      prisma_migration_secret_version = "2"
       observed_release = {
         revision                 = "principle-staging-app-123-1"
         service_gcloud_version   = "100.0.1"

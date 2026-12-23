@@ -34,10 +34,10 @@ run "release_keeps_app_private_and_migration_separate" {
 
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      runtime_db_secret_version   = "1"
-      migration_db_secret_version = "2"
+      image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version       = "1"
+      prisma_migration_secret_version = "2"
     }
   }
 
@@ -59,11 +59,34 @@ run "release_keeps_app_private_and_migration_separate" {
   }
 
   assert {
-    condition = alltrue([
-      for binding in google_project_iam_member.app_cloudsql_client :
-      binding.condition[0].expression == "resource.name == 'projects/principle-staging-202611/instances/principle-staging-app'"
-    ])
-    error_message = "Each database client binding must be restricted to the staging instance."
+    condition     = google_project_iam_member.app_cloudsql_client["runtime"].condition[0].expression == "resource.name == 'projects/principle-staging-202611/instances/principle-staging-app'"
+    error_message = "Keep the original runtime bound only to the serving cluster."
+  }
+
+  assert {
+    condition     = google_project_iam_member.app_cloudsql_client["migration"].condition[0].expression == "resource.name == 'projects/principle-staging-202611/instances/principle-staging-prisma'"
+    error_message = "Connect the migrator only to the Prisma replacement."
+  }
+
+  assert {
+    condition = one([
+      for item in google_cloud_run_v2_job.migration[0].template[0].template[0].containers[0].env :
+      item.value if item.name == "CLOUD_SQL_INSTANCE"
+    ]) == "principle-staging-202611:us-central1:principle-staging-prisma"
+    error_message = "Run Prisma against the replacement cluster only."
+  }
+
+  assert {
+    condition     = google_secret_manager_secret_iam_member.migration_database[0].secret_id == "principle-staging-prisma-migration-database-url"
+    error_message = "The migration identity must use a separate secret without legacy versions."
+  }
+
+  assert {
+    condition = one([
+      for item in google_cloud_run_v2_job.migration[0].template[0].template[0].containers[0].env :
+      item.value_source[0].secret_key_ref[0].version if item.name == "DATABASE_URL"
+    ]) == "2"
+    error_message = "Use the reviewed Prisma migration credential version."
   }
 
   assert {
@@ -100,10 +123,10 @@ run "rejects_mutable_image" {
 
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:latest"
-      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      runtime_db_secret_version   = "1"
-      migration_db_secret_version = "2"
+      image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:latest"
+      migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version       = "1"
+      prisma_migration_secret_version = "2"
     }
   }
 
@@ -115,10 +138,10 @@ run "rejects_serving_image_for_migration" {
 
   variables {
     app_release = {
-      image                       = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      migration_image             = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      runtime_db_secret_version   = "1"
-      migration_db_secret_version = "2"
+      image                           = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      migration_image                 = "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      runtime_db_secret_version       = "1"
+      prisma_migration_secret_version = "2"
     }
   }
 

@@ -16,6 +16,9 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 export FIXTURE="$tmp" PATH="$tmp:$PATH"
+cp "$root/tests/ops/staging-app-gcloud.sh" "$tmp/gcloud"
+chmod 700 "$tmp/gcloud"
+[[ "$(command -v gcloud)" == "$tmp/gcloud" ]] || { echo 'Expected local gcloud fixture' >&2; exit 1; }
 export GITHUB_REPOSITORY=stara-labs/principle GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main
 export GITHUB_SHA EXPECTED_SHA
 GITHUB_SHA="$(git -C "$root" rev-parse HEAD)"
@@ -60,6 +63,11 @@ grep -Fq 'github-staging-main/providers/principle-main' <<<"$candidate"
 grep -Fq 'stage-main-release@principle-staging-202611.iam.gserviceaccount.com' <<<"$candidate"
 expect_rejection 'customer gate must exclude candidate identities' grep -Eq 'STAGING_APP_WIF_PROVIDER|github-staging-app/providers|stage-app-(release|publish)@' <<<"$candidate"
 grep -Fq 'vars.STAGING_APP_WIF_PROVIDER' .github/workflows/staging-app.yml
+secret_pin='MIGRATION_DB_SECRET_VERSION: ${{ vars.STAGING_PRISMA_MIGRATION_SECRET_VERSION }}'
+echo 'Automatic candidates receive the migration credential version pin'
+grep -Fxq "      $secret_pin" <<<"$candidate"
+echo 'Manual candidates receive the same migration credential version pin'
+grep -Fxq "  $secret_pin" .github/workflows/staging-app.yml
 echo 'Manual preflight and candidate receive the same operation input'
 sed -n '/^env:$/,/^jobs:$/p' .github/workflows/staging-app.yml | grep -Fxq '  OPERATION: ${{ inputs.operation }}'
 
@@ -127,80 +135,8 @@ export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITH
 export DIGEST="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:$(printf '%064d' 0)"
 export MIGRATION_DIGEST="${DIGEST%/*}/database-tools@sha256:$(printf '%064d' 1)"
 export FIXTURE_JOB_IMAGE="$MIGRATION_DIGEST"
-export MIGRATION_INSTANCE="$PROJECT:$REGION:synthetic-fixture"
-cat > "$tmp/gcloud" <<'MOCK'
-#!/usr/bin/env bash
-set -eu
-printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
-if [[ "${FIXTURE_NOISY:-}" == yes ]]; then
-  echo 'sensitive-cloud-error https://example.invalid/ Authorization: Bearer private-token' >&2
-  if [[ "$3" == execute && "$4" == *-smoke ]]; then echo 'sensitive-cloud-response'; fi
-fi
-case "$2 $3 $4" in
-  "url-maps describe principle-staging-edge") printf '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/%s/global/backendServices/principle-staging-edge"}]}\n' "${FIXTURE_EDGE_PROJECT:-principle-staging-202611}" ;;
-  "backend-services describe principle-staging-edge")
-    [[ " $* " == *" --format=json(iap.enabled,backends[].group) "* ]] || exit 98
-    [[ "${FIXTURE_EDGE_READ:-pass}" == pass ]] || exit 1
-    printf '{"iap":{"enabled":%s},"backends":[{"group":"https://www.googleapis.com/compute/v1/projects/principle-staging-202611/regions/us-central1/networkEndpointGroups/principle-staging-app-neg"}]}\n' "${FIXTURE_IAP_ENABLED:-true}";;
-  "network-endpoint-groups describe principle-staging-app-neg") printf '{"cloudRun":{"service":"%s","tag":"%s","urlMask":"%s"}}\n' "${FIXTURE_NEG_TARGET:-principle-staging-app}" "${FIXTURE_NEG_TAG:-}" "${FIXTURE_NEG_MASK:-}";;
-  "services update-traffic principle-staging-app")
-    [[ " $* " == *" --to-revisions=principle-staging-app-42-1=100 "* ]] || exit 99
-    touch "$FIXTURE/promoted";;
-  "docker images describe")
-    [[ "$5" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app:$EXPECTED_SHA-42-1" ]] || exit 99
-    [[ " $* " == *" --format=value(image_summary.digest) "* ]]
-    printf '%s\n' "${FIXTURE_REGISTRY_DIGEST:-${DIGEST##*@}}";;
-  "services describe principle-staging-app")
-    if [[ -e "$FIXTURE/promoted" ]]; then
-      printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"%s","percent":100}]}}\n' "${FIXTURE_ROUTED_REVISION:-principle-staging-app-42-1}"
-    elif [[ -e "$FIXTURE/deployed" ]]; then
-      pct="${FIXTURE_PERCENT:-100}"
-      printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":%s},{"revisionName":"principle-staging-app-42-1","tag":"candidate","url":"https://candidate---app-hash-uc.a.run.app"}]}}\n' "$pct"
-    else
-      jq -n --arg target "${FIXTURE_SERVICE_TARGET-$MIGRATION_INSTANCE}" '
-        {metadata:{annotations:{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},
-          spec:{template:{spec:{containers:[{env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}},
-          status:{url:"https://app-hash-uc.a.run.app",traffic:[{revisionName:"old",percent:100}]}}'
-    fi;;
-  "jobs describe principle-staging-app-migration")
-    if [[ " $* " == *" --format=json "* ]]; then
-      [[ "${FIXTURE_READ:-ok}" == ok ]] || exit 1
-      jq -n --arg target "${FIXTURE_JOB_TARGET-$MIGRATION_INSTANCE}" --arg image "$FIXTURE_JOB_IMAGE" --arg action "${FIXTURE_ACTION:-migrate}" '
-        {spec:{template:{spec:{template:{spec:{
-          serviceAccountName:"stage-app-migration@principle-staging-202611.iam.gserviceaccount.com",
-          containers:[{image:$image,env:[{name:"CLOUD_SQL_INSTANCE",value:$target}],command:["sh","-c"],args:[("node src/migrate.ts " + $action + " && node src/migrate.ts seed")]}]
-        }}}}}}'
-    else echo "$4"; fi;;
-  "jobs describe principle-staging-app-smoke")
-    if [[ " $* " == *" --format=value(spec.template.spec.template.spec.containers[0].image) "* ]]; then
-      echo "${FIXTURE_SMOKE_DIGEST:-$DIGEST}"
-    else echo "$4"; fi;;
-  "jobs update principle-staging-app-smoke") :;;
-  "jobs execute principle-staging-app-migration")
-    [[ "${FIXTURE_MIGRATE:-pass}" == pass ]] || exit 1
-    jq -n --arg target "${FIXTURE_EXECUTION_TARGET-$MIGRATION_INSTANCE}" --arg image "$FIXTURE_JOB_IMAGE" '
-      {spec:{template:{spec:{containers:[{image:$image,env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}}}';;
-  "services update principle-staging-app")
-    [[ " $* " == *" --no-traffic "* && " $* " == *" --tag candidate "* ]]
-    touch "$FIXTURE/deployed";;
-  "revisions describe principle-staging-app-42-1")
-    if [[ " $* " == *" --format=json "* ]]; then
-      jq -n --arg target "${FIXTURE_COLD_TARGET-$MIGRATION_INSTANCE}" --arg digest "${FIXTURE_DIGEST:-$DIGEST}" '
-        {status:{imageDigest:$digest},spec:{containers:[{env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}'
-    else echo "${FIXTURE_DIGEST:-$DIGEST}"; fi;;
-  "jobs execute principle-staging-app-smoke")
-    if [[ -e "$FIXTURE/promoted" ]]; then
-      [[ " $* " == *"APP_ORIGIN=https://app-hash-uc.a.run.app,APP_AUDIENCE=https://app-hash-uc.a.run.app,APP_TARGET=serving"* ]] || exit 99
-      touch "$FIXTURE/serving-smoked"
-      [[ "${FIXTURE_SERVING_SMOKE:-pass}" == pass ]]
-    else
-      if [[ "${FIXTURE_SMOKE:-pass}" == fail ]]; then exit 37; fi
-      [[ " $* " == *" --wait "* && " $* " == *"APP_ORIGIN=https://candidate---app-hash-uc.a.run.app,"* ]]
-    fi;;
-  *) exit 99;;
-esac
-MOCK
-chmod 700 "$tmp/gcloud"
+export MIGRATION_INSTANCE="$PROJECT:$REGION:principle-staging-prisma"
+export MIGRATION_DB_SECRET_VERSION=27
 bash scripts/ci/staging-image-handoff.sh
 FIXTURE_REGISTRY_DIGEST=unexpected expect_rejection 'unexpected registry digest' bash scripts/ci/staging-image-handoff.sh
 DIGEST="example.invalid/app@${DIGEST##*@}" expect_rejection 'foreign image' bash scripts/ci/staging-image-handoff.sh
@@ -224,7 +160,7 @@ rm "$tmp/deployed"
 : > "$tmp/calls"
 check_candidate 1 configuration none unconfirmed DIGEST=invalid
 # Both paths execute the job without ever replacing its image.
-for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_IMAGE="$DIGEST" \
+for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_IMAGE="$DIGEST" FIXTURE_JOB_DRIFT=account \
     MIGRATION_DIGEST= MIGRATION_DIGEST="$DIGEST" FIXTURE_JOB_IMAGE="${MIGRATION_DIGEST%:*}:$(printf '%064d' 2)"; do
   : > "$tmp/calls"
   echo "Reject migration drift: $fixture"
@@ -235,16 +171,38 @@ done
 : > "$tmp/calls"
 check_candidate 1 migration-image job-preflight unconfirmed MIGRATION_DIGEST= FIXTURE_JOB_IMAGE="$DIGEST"
 expect_rejection 'legacy app cannot run migrations' grep -q '^jobs execute' "$tmp/calls"
-: > "$tmp/calls"
-for drift in MIGRATION_INSTANCE= FIXTURE_SERVICE_TARGET=another FIXTURE_JOB_TARGET=another FIXTURE_JOB_TARGET=; do
+reject_target() {
+  local label=$1
+  shift
   : > "$tmp/calls"
-  echo "Reject unbound target: $drift"
-  check_candidate 1 database-target migration-image unconfirmed "$drift"
-  expect_rejection 'target mismatch before execution' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
+  echo "Reject before migration: $label"
+  check_candidate 1 database-target migration-image unconfirmed "$@"
+  expect_rejection "workload write after $label" grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
+}
+
+# Both mock workloads default to the supplied pin, including a stale pin.
+old_instance="$PROJECT:$REGION:principle-staging-app"
+reject_target 'all three targets agree on the old cluster' MIGRATION_INSTANCE="$old_instance"
+reject_target 'service still uses the original' FIXTURE_SERVICE_TARGET="$old_instance"
+reject_target 'missing migration secret version' MIGRATION_DB_SECRET_VERSION=
+reject_target 'floating migration secret version' MIGRATION_DB_SECRET_VERSION=latest
+reject_target 'wrong secret project' FIXTURE_SECRET_PROJECT=another
+for drift in MIGRATION_INSTANCE= FIXTURE_SERVICE_TARGET=another FIXTURE_JOB_TARGET=another FIXTURE_JOB_TARGET=; do
+  reject_target "$drift" "$drift"
+done
+target_drift=(task-count parallelism retries network egress duplicate-target missing-url duplicate-url alias secret version)
+for drift in "${target_drift[@]}"; do
+  reject_target "$drift" FIXTURE_JOB_DRIFT="$drift"
 done
 check_candidate 1 migration database-target unconfirmed FIXTURE_MIGRATE=fail
 check_candidate 1 execution-target migration unconfirmed FIXTURE_EXECUTION_TARGET=another
 [[ ! -e "$tmp/deployed" ]]
+for drift in account command image "${target_drift[@]}"; do
+  : > "$tmp/calls"
+  echo "Reject completed execution drift: $drift"
+  check_candidate 1 execution-target migration unconfirmed FIXTURE_EXECUTION_DRIFT="$drift"
+  expect_rejection "service or smoke write after $drift" grep -Eq '^(services update|jobs update|jobs execute .*smoke)' "$tmp/calls"
+done
 check_candidate 1 revision-digest candidate-update confirmed FIXTURE_DIGEST=wrong
 expect_rejection 'smoke ran after digest mismatch' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 rm "$tmp/deployed"
@@ -277,7 +235,7 @@ done
 : > "$tmp/calls"
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"
-check_candidate 0 candidate-smoke candidate-smoke confirmed
+check_candidate 0 candidate-smoke candidate-smoke confirmed FIXTURE_SECRET_PROJECT=819610010044
 expect_rejection 'automatic release must preserve the migration job' grep -q '^jobs update principle-staging-app-migration' "$tmp/calls"
 grep -q '^jobs execute principle-staging-app-migration$' "$tmp/calls"
 export GITHUB_OUTPUT="$tmp/promotion-output"
