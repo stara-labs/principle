@@ -4,13 +4,14 @@
 
 | Path | API and responsibility |
 | --- | --- |
+| [iap.ts](iap.ts) | Both services call `identity` to verify a signed assertion for their own IAP audience and find the exact named subject and email. |
 | [service.ts](service.ts) | The process entry point. `settings` validates the profile, `principal` matches the signed IAP identity to an individual database login, and `syntheticSink` adapts observer access to a `Sender`. |
 | [operator-panel.ts](operator-panel.ts) | `createOperatorServer(host)` returns a Node HTTP server. `Host` supplies identity resolution, the web root, denial reporting and delivery dependencies. `Sender` takes a `Dispatch` and abort signal and returns an observation or no evidence. |
 | [database/](database/README.md) | Loads startup checks and exposes separate interfaces for operator work and delivery observations. |
 
 Startup checks each configured login and the observer before listening.
 For a protected request, the host verifies the signed Google Identity-Aware
-Proxy (IAP) assertion. An upstream service must already have issued the operator
+Proxy (IAP) assertion. The separate [identity service](../identity/README.md) must already have issued the operator
 session. Database routines check its digest and MFA window.
 
 ```mermaid

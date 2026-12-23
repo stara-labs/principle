@@ -211,6 +211,17 @@ model Membership {
   @@schema("firm_access")
 }
 
+model OperatorSessionEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String
+  succeeded  Boolean
+
+  @@map("operator_session_events")
+  @@schema("protected_audit")
+}
+
 model OperatorSession {
   digest    Bytes     @id
   actorId   String    @map("actor_id") @db.Uuid

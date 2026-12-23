@@ -237,9 +237,9 @@ npm run coverage -- smoke
 
 | Suite | Measured source | Existing runner |
 | --- | --- | --- |
-| Web | TS and TSX under `apps/operator/web/src` and `apps/web`, including private components | Vitest with Istanbul via `npm test --workspace apps/web` |
-| API unit | TS under `apps/api`, `apps/operator/server` and `deploy/database/src` | Node with V8 via `env -u API_HOST npm test` |
-| PostgreSQL integration | Same server source, measured independently | Node with V8 via `npm run test:integration` |
+| Web | TS and TSX under `apps/operator/web/src`, `apps/operator/sign-in/src` and `apps/web`, including private components | Vitest with Istanbul via `npm test --workspace apps/web` |
+| API and operator unit | TS under `apps/api`, `apps/operator/server`, `apps/operator/identity` and `deploy/database/src`, plus the sign-in client `authentication.ts` | Node with V8 via `env -u API_HOST npm test` |
+| PostgreSQL integration | Same server source excluding the sign-in client, measured independently | Node with V8 via `npm run test:integration` |
 | Staging verifier | MJS under `deploy/staging-smoke` | Node with V8 over the two [offline tests](#release-checks) |
 
 The [collector](../../scripts/ci/coverage.mjs) includes unexecuted source files.

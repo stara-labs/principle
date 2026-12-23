@@ -74,8 +74,24 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`Dockerfile.dockerignore`](../../apps/operator/Dockerfile.dockerignore)
 - [`package.json`](../../apps/operator/package.json)
 
+## [`apps/operator/identity`](../../apps/operator/identity/README.md)
+
+- [`account.ts`](../../apps/operator/identity/account.ts) — `lookupAccount`, `matchesCurrentAccount`, `type AccountLookup`, `type OperatorTenant`
+- [`profile.ts`](../../apps/operator/identity/profile.ts) — `issuerSettings`, `type OperatorBinding`, `type Profile`
+- [`proof.ts`](../../apps/operator/identity/proof.ts) — `type ProofDependencies`, `verifyOperatorProof`
+- [`server.ts`](../../apps/operator/identity/server.ts) — `createIdentityServer`
+- [`service.ts`](../../apps/operator/identity/service.ts)
+
+## [`apps/operator/identity/database`](../../apps/operator/identity/database/README.md)
+
+- [`issue.sql`](../../apps/operator/identity/database/issue.sql) — `firm_access.change_operator_session`
+- [`issuer.repository.ts`](../../apps/operator/identity/database/issuer.repository.ts) — `issuerAccess`, `verifyIssuer`
+- [`revoke.sql`](../../apps/operator/identity/database/revoke.sql) — `firm_access.change_operator_session`
+- [`verify.sql`](../../apps/operator/identity/database/verify.sql) — `firm_access.change_operator_session`, `firm_access.restricted_operator_login`, `firm_access.valid_operator_issuer`
+
 ## [`apps/operator/server`](../../apps/operator/server/README.md)
 
+- [`iap.ts`](../../apps/operator/server/iap.ts) — `identity`, `type JWTVerifyGetKey`
 - [`operator-panel.ts`](../../apps/operator/server/operator-panel.ts) — `createOperatorServer`, `type Dispatch`, `type Host`, `type Sender`
 - [`service.ts`](../../apps/operator/server/service.ts) — `principal`, `settings`, `syntheticSink`
 
@@ -91,6 +107,17 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`queue.sql`](../../apps/operator/server/database/queue.sql) — `firm_access.operator_queue`
 - [`receive.sql`](../../apps/operator/server/database/receive.sql) — `operator_test.receive`
 - [`set-feature.sql`](../../apps/operator/server/database/set-feature.sql) — `firm_access.panel_set_feature`
+
+## [`apps/operator/sign-in`](../../apps/operator/sign-in/README.md)
+
+- [`index.html`](../../apps/operator/sign-in/index.html)
+
+## [`apps/operator/sign-in/src`](../../apps/operator/sign-in/src/README.md)
+
+- [`OperatorAccess.module.css`](../../apps/operator/sign-in/src/OperatorAccess.module.css)
+- [`OperatorAccess.tsx`](../../apps/operator/sign-in/src/OperatorAccess.tsx) — `SignIn`, `SignOut`
+- [`authentication.ts`](../../apps/operator/sign-in/src/authentication.ts) — `loadOperator`, `requestChallenge`, `signIn`, `signOut`, `type Challenge`, `type Operator`
+- [`main.tsx`](../../apps/operator/sign-in/src/main.tsx)
 
 ## [`apps/operator/web`](../../apps/operator/web/README.md)
 
@@ -150,6 +177,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`edge.tf`](../../infra/staging-admin/edge.tf)
 - [`federation.tf`](../../infra/staging-admin/federation.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
+- [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
 
 ## [`infra/staging-admin/tests`](../../infra/staging-admin/tests/README.md)
 

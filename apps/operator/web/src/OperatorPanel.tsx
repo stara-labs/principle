@@ -183,7 +183,9 @@ function OperatorPanel() {
   const { busy, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
     <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
-    <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/features">Firm features</a></nav>
+    <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/features">Firm features</a>
+      <a href="/internal/sign-in/logout">Sign out</a>
+    </nav>
     <h1>First administrator invitations</h1>
     <p>Use only verified assignments. If details change, request a new approval through the existing onboarding contact.</p>
     <p ref={status} tabIndex={-1} role="status" aria-atomic="true">{message}</p>

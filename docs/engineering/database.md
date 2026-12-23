@@ -7,8 +7,8 @@ The [migration history](../../deploy/database/prisma/migrations/) also enforces 
 constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**After 20 Prisma migrations** the database includes 32 tables and 30 foreign keys, including the baseline.
-<!-- erd:rules 34c151aac5f151ace8aff7eb1f094436ff7ce1a41e8dd25f25ebb5efa50fd630 -->
+**After 21 Prisma migrations** the database includes 33 tables and 30 foreign keys, including the baseline.
+<!-- erd:rules b87d49fc3621cdb73c29037b0f08c1be9cfea21eef9884152f2bc3039f5e701e -->
 
 Use `npm run db:status` against an approved target to check the installed history.
 
@@ -587,7 +587,12 @@ decision for one firm and feature, including the reason and previous
 and resulting values. Its event-time identity survives the removal
 of an assignment. Core holds and the two-year retention period apply.
 
-<!-- erd:tables protected_audit feature_events -->
+Operator sign-in and sign-out decisions have no firm. Their separate
+`operator_session_events` rows retain the actor ID, time, operation and
+outcome without an email, cookie or digest. They have no foreign key and
+no firm-based purge path. Confirm retention and hold handling before enabling access.
+
+<!-- erd:tables protected_audit feature_events operator_session_events -->
 ```mermaid
 ---
 config:
@@ -617,6 +622,13 @@ erDiagram
         boolean enabled
         text reason
         text outcome
+    }
+    operator_session_events {
+        uuid id PK
+        timestamptz occurred_at
+        uuid actor_id
+        text action
+        boolean succeeded
     }
     organizations ||..o{ feature_events : "organization_id"
 ```

@@ -95,3 +95,63 @@ database, roles, secret versions, provider, audit and release authority.
 Never grant staging identities access. Qualify production delivery, MFA
 issuance, revocation and controls before adding that profile. A staging
 handoff proves only synthetic receipt. It does not satisfy mailbox qualification.
+
+## Operator sign-in
+
+The [identity service](../../apps/operator/identity/README.md) is a separate
+build and listener. The current release does not deploy it. The panel build
+remains the default. Build and verify the second image independently.
+
+```sh
+docker build -f apps/operator/Dockerfile --target operator-identity -t principle-identity:review .
+node tests/ops/operator-identity-runtime.mjs principle-identity:review
+```
+
+1. **Database.** Use compatible tools for the [Prisma migration](../../deploy/database/prisma/migrations/20261223040000_operator_identity/migration.sql).
+   Existing installations need the approved migration-owner window and a
+   fresh catalog check. Retire temporary privileges. The earlier tools
+   reject the longer ledger. Never point them back at an upgraded database.
+   After the disabled panel bootstrap, [issuer setup](../../infra/staging-admin/operator-issuer.sql)
+   separately creates a passwordless NOLOGIN role with usage and execute on
+   just the two entry points. Check both grants before activating any login.
+2. **Named identities.** Use a dedicated staging Identity Platform tenant with
+   password and mandatory TOTP. Pre-enroll one approved operator with verified
+   email and one authenticator. Keep self-service registration, customer
+   accounts and the backup operator out of this path. Verify the signed UID,
+   tenant, factor ID, current enrollment and account revocation response
+   against the [tenant account lookup](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/projects.tenants.accounts/lookup).
+   Validate the scope of `firebaseauth.users.get` on the issuer identity
+   before granting it. If access would extend beyond the approved population,
+   resolve that boundary before deployment. The panel needs no such permission.
+3. **Configuration.** Use a separate service account and pin a separate
+   secret version at `/var/run/operator-identity/config.json`. With
+   `OPERATOR_ENV=staging`, set the same environment, origin, project, instance
+   and database as the panel. Use the sign-in backend's own IAP `audience`,
+   dedicated `tenantId`, browser `apiKey` restricted to Identity Toolkit and
+   the admin origin, and only the `issuerPassword`. Each entry in `operators`
+   contains the panel's exact `subject`, `email`, `actor` and `user`, plus its
+   bound tenant `uid`. The browser gets only its own email, tenant ID and
+   public client key. The issuer cannot read the panel's secret.
+4. **Protected routing.** Route exactly `/internal/sign-in` and its descendants
+   to the issuer behind IAP on the same admin origin. Keep the panel on its
+   own protected backend. Check both signed audiences, the same approved IAP
+   subject and email, private connectivity, no direct ingress and no alternate
+   host before opening access. Never log assertions, tokens, bodies, cookies
+   or request URLs containing credentials. Use a TCP startup probe.
+5. **Walkthrough.** At `/internal/sign-in`, verify the named address, enter the
+   password and then the authenticator code. Check the approved queue and
+   sign out. The five-minute limit starts at authentication. A lost response
+   requires fresh sign-in. The browser never refreshes a token. Verify that
+   a revoked session cannot reopen the panel. Account standing is checked at
+   issuance. For immediate withdrawal also revoke the database session and
+   remove IAP access. Confirm protected receipt retention and recovery before
+   enablement. No assignment or firm approval is created by signing in.
+
+To roll back, stop issuer routing and revoke sessions and issuer access before
+withdrawing the image. Preserve the ledger and audit evidence. Requalify
+the compatible image, configuration, credentials and schema together.
+
+The [disposable browser check](../../tests/ops/operator-identity.sh) pairs two
+loopback servers and a fresh PostgreSQL 17 cluster with intercepted Google
+responses and locally signed assertions. It cannot qualify the live tenant,
+enrollment, IAM, IAP routing, or human acceptance.

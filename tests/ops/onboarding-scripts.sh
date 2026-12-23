@@ -74,7 +74,13 @@ cleanup_fixture() {
 }
 
 start_owner_fixture() {
-  cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17)
+  if [[ ${1:-} == browser ]]; then
+    # The host browser needs loopback only. The external connection requires SCRAM.
+    fixture_password=$(openssl rand -hex 32)
+    cid=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$fixture_password" postgres:17)
+  else
+    cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17)
+  fi
   trap cleanup_fixture EXIT
   for ((i=0; i<45; i++)); do
     if docker exec "$cid" pg_isready -q -h 127.0.0.1 -U postgres -d postgres; then break; fi
@@ -91,7 +97,7 @@ SQL
 }
 
 start_fixture() {
-  start_owner_fixture
+  start_owner_fixture "$@"
   owner_script staging-app/bootstrap-roles.sql
   sql -U bootstrap_owner <<'SQL'
 ALTER ROLE principle_staging_migrator LOGIN;
