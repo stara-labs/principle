@@ -81,6 +81,13 @@ jobs:
           tofu init -backend=false -input=false -lockfile=readonly
           tofu validate
           tofu test
+      - name: Validate the private Prisma database without cloud credentials
+        working-directory: infra/staging-database
+        run: |
+          tofu fmt -check -recursive
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+          tofu test
       - name: Validate isolated admin deployment without credentials
         run: |
           tofu -chdir=infra/staging-admin fmt -check -recursive

@@ -33,6 +33,14 @@ run "protected" {
     operators = ["user:example@stara.co"]
   }
   assert {
+    condition     = google_project_iam_member.sql[0].role == "roles/cloudsql.client"
+    error_message = "Limit the operator runtime to the connector role."
+  }
+  assert {
+    condition     = google_project_iam_member.sql[0].condition[0].expression == "resource.name == 'projects/principle-staging-202611/instances/principle-staging-prisma'"
+    error_message = "Scope the connector to the replacement instance only."
+  }
+  assert {
     condition     = google_cloud_run_v2_service.admin[0].default_uri_disabled
     error_message = "Disable the default URL."
   }

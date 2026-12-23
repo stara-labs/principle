@@ -3,15 +3,17 @@
 [PRI-96](https://linear.app/principle-tax/issue/PRI-96) proposes sharing
 resource definitions while keeping a separate state and deployment identity
 for each environment and responsibility. **This is a migration plan.** The
-five staging roots below still own their configuration. Only the
-[offline destination check](#check-destinations-offline) is new. No current
-root calls it. Production has no configured destination or deployment path.
+six staging roots below own their configuration. The
+[offline destination check](#check-destinations-offline) covers the five
+original roots. No current root calls it. Production has no configured
+destination or deployment path.
 
 ## How the staging roots connect
 
 Thicker indigo borders mark starting points. Arrows show dependencies
-between configured resources. The customer
-app root owns the database. The protected route excludes the marker.
+between configured resources. The customer app root retains the serving
+database during the Prisma rebuild. The [database root](staging-database/)
+owns the separate replacement. The protected route excludes the marker.
 The [modules directory](modules/) contains the standalone destination check.
 None of these roots imports it.
 
@@ -29,8 +31,9 @@ flowchart TD
     Config["staging-edge-ip/main.tf"] --> Address["Customer IPv4"]
     Address --> Edge["Customer HTTPS and IAP"]
     Edge --> App["Customer service"]
-    Admin["Operator edge and service"] --> SQL["Private PostgreSQL"]
-    App --> SQL
+    Admin["Gated operator service"] --> Prisma["Prisma replacement"]
+    App --> SQL["Serving PostgreSQL"]
+    Network --> Prisma
     Network["Private network"] --> App
     Network --> Admin
 
@@ -63,6 +66,7 @@ The proposed directories are relative to `infra/environments/staging/`.
 | --- | --- | --- | --- |
 | [Network](staging-app-network/) | app · `network/bootstrap` | `network/` | API enablement, VPC, subnet, private service range and peering |
 | [Customer app](staging-app/) | app · `cloud-run/app` | `application/` | Registry, private PostgreSQL, service, migration and smoke jobs, their identities and scoped grants |
+| [Prisma database](staging-database/) | app · `cloud-sql/prisma` | Outside the five-root move | Private PostgreSQL replacement and empty database only |
 | [Customer address](staging-edge-ip/) | edge · `staging-edge-ip` | `address/` | Only `google_compute_global_address.staging`, at its existing root address |
 | [Customer HTTPS](staging-edge/) | edge · `staging-edge` | `edge/` | Forwarding, proxy, certificate, TLS policy, URL map, backend, IAP reviewer binding and verified app attachment |
 | [Operator](staging-admin/) | app · `cloud-run/operator` | `operator/` | Separate address, HTTPS and IAP, registry, secret container, identities and gated service, grants and federation |

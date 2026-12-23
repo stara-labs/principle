@@ -80,8 +80,9 @@ tofu test
 ## Before approving an apply or release
 
 - Confirm the approved staging subnet and private services access. Review the
-  Cloud SQL tier, ongoing cost, and applicable backup policy. Use an approved
-  database-only plan with `app_release = null` for initial provisioning. Create
+  Cloud SQL tier, ongoing cost, and applicable backup policy. For the existing
+  staging rebuild, review the [separate database plan](../staging-database/).
+  Only a new environment starts with `app_release = null`. Create
   distinct migration and read-only runtime roles, then provision the two
   encrypted connection strings outside OpenTofu before supplying a reviewed
   `app_release` object. Never clear that object on an existing release as a
@@ -258,6 +259,9 @@ require no planned change to the service, smoke job or their access. Review any 
 3. **Review the exact plan.** Follow the [Prisma rebuild decision](../../docs/decisions/pri-98-prisma.md)
    and [private owner procedure](private-db-bootstrap.md). Confirm the fresh
    private target, recovery path and separate approvals before installing.
+   The [current customer root](main.tf) pins the original instance. Changing
+   only the image would still target that instance. Require a separately
+   reviewed workload transition before using the replacement.
    Set `app_release.migration_image` to the approved full
    `us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:…`
    reference. Preserve the migration identity, scoped private connection,
