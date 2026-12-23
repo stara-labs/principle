@@ -128,7 +128,7 @@ run "prisma_original_activation_policy" {
   }
 }
 
-run "stopping_does_not_restore_runtime_access" {
+run "stopping_does_not_restore_a_runtime_connector" {
   command = plan
   variables {
     app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "stopped" })
@@ -136,6 +136,13 @@ run "stopping_does_not_restore_runtime_access" {
   assert {
     condition     = toset(keys(google_project_iam_member.app_cloudsql_client)) == toset(["migration"])
     error_message = "Keep only the migrator connector while stopping the old instance."
+  }
+}
+
+run "stopping_does_not_restore_a_runtime_secret" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "stopped" })
   }
   assert {
     condition     = length(google_secret_manager_secret_iam_member.runtime_database) + length(google_secret_manager_secret_iam_member.prisma_runtime) == 0

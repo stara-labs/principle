@@ -258,8 +258,10 @@ plan changes a workload, the migration identity, a network or a database.
 Revoking IAM alone cannot terminate a warm database connection. Before
 `bound`, require the original Cloud SQL stop operation to finish without
 errors, read back `NEVER` and verify the original target is quiescent. Check
-the runtime denials again. Stay disconnected if the stop or denial is
-uncertain. Do not restart the old instance during or after the cutover.
+the runtime denials again. If the stop or denial is uncertain, keep both runtime
+grants absent and inspect the actual state. After attempting `stopped`,
+never reapply `disconnected` or `original`. Either would restart the old
+instance.
 
 Between `bound` and `prisma`, make one approved Cloud Run revision with the
 verified app digest, replacement instance and new numbered credential

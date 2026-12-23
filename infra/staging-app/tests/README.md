@@ -34,7 +34,8 @@ flowchart TD
 ```
 
 Each plan starts independently. `disconnected` removes both original runtime
-grants. `bound` grants access only to the replacement and keeps the original
+grants. `stopped` keeps those grants absent and stops the original database.
+`bound` grants access only to the replacement and keeps the original
 service template. Only `prisma` reconciles the new revision’s instance and
 credential reference. The plans cannot establish that an operator applied
 them in order or that revocations took effect.
