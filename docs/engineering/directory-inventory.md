@@ -201,7 +201,9 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`infra/staging-app/tests`](../../infra/staging-app/tests/README.md)
 
+- [`observed-release.json`](../../infra/staging-app/tests/observed-release.json)
 - [`observed_release.tftest.hcl`](../../infra/staging-app/tests/observed_release.tftest.hcl)
+- [`runtime_transition.tftest.hcl`](../../infra/staging-app/tests/runtime_transition.tftest.hcl)
 - [`staging_app.tftest.hcl`](../../infra/staging-app/tests/staging_app.tftest.hcl)
 
 ## [`infra/staging-database`](../../infra/staging-database/README.md)

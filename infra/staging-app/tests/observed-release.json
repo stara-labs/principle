@@ -1,0 +1,12 @@
+{
+  "image": "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "migration_image": "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "runtime_db_secret_version": "3",
+  "prisma_migration_secret_version": "5",
+  "observed_release": {
+    "revision": "principle-staging-app-123-1",
+    "service_gcloud_version": "100.0.1",
+    "migration_gcloud_version": "99.1.2",
+    "smoke_gcloud_version": "100.0.2"
+  }
+}

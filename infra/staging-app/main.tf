@@ -38,6 +38,8 @@ variable "app_release" {
     image                           = string
     runtime_db_secret_version       = string
     prisma_migration_secret_version = string
+    runtime_transition              = optional(string, "original")
+    prisma_runtime_secret_version   = optional(string)
   })
   default = null
 
@@ -49,6 +51,19 @@ variable "app_release" {
       can(regex("^[1-9][0-9]*$", var.app_release.prisma_migration_secret_version))
     )
     error_message = "Use dedicated staging app and database-tools digests and two numeric database secret version references."
+  }
+
+  # Access changes precede the atomic image, instance and secret update.
+  # Existing workload metadata is mandatory throughout the transition.
+  validation {
+    condition = var.app_release == null ? true : (
+      contains(["original", "disconnected", "bound", "prisma"], var.app_release.runtime_transition) &&
+      (var.app_release.runtime_transition == "original" || var.app_release.observed_release != null) &&
+      (contains(["bound", "prisma"], var.app_release.runtime_transition) ?
+        can(regex("^[1-9][0-9]*$", var.app_release.prisma_runtime_secret_version)) :
+      var.app_release.prisma_runtime_secret_version == null)
+    )
+    error_message = "Use a reviewed runtime transition with observed metadata and a numeric replacement version only for bound or prisma."
   }
 
   validation {
@@ -168,14 +183,14 @@ resource "google_cloud_run_v2_service" "app" {
       }
       env {
         name  = "CLOUD_SQL_INSTANCE"
-        value = google_sql_database_instance.app.connection_name
+        value = local.runtime_target.instance
       }
       env {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
-            secret  = google_secret_manager_secret_iam_member.runtime_database[0].secret_id
-            version = var.app_release.runtime_db_secret_version
+            secret  = "projects/${local.project}/secrets/${local.runtime_target.secret}"
+            version = local.runtime_target.version
           }
         }
       }
@@ -204,7 +219,12 @@ resource "google_cloud_run_v2_service" "app" {
     ignore_changes = [template[0].containers[0].image]
   }
 
-  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.runtime_database, google_project_iam_member.app_cloudsql_client]
+  depends_on = [
+    google_sql_database.app,
+    google_secret_manager_secret_iam_member.runtime_database,
+    google_secret_manager_secret_iam_member.prisma_runtime,
+    google_project_iam_member.app_cloudsql_client
+  ]
 }
 
 resource "google_cloud_run_v2_job" "migration" {
