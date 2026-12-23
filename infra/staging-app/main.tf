@@ -15,7 +15,7 @@ terraform {
 locals {
   project = "principle-staging-202611"
   region  = "us-central1"
-  # Never infer the Prisma target from the pre-cutover customer workload.
+  # The staging-database root owns this private instance.
   prisma_instance = "principle-staging-prisma"
 }
 
@@ -25,53 +25,39 @@ provider "google" {
 }
 
 variable "app_release" {
-  description = "Null for database bootstrap; otherwise a reviewed app image and database credential versions."
+  description = "The current staging release with its observed revision, clients and separate credential pins."
   type = object({
-    # Leave unset for a new service. Existing releases supply verified metadata.
-    observed_release = optional(object({
+    observed_release = object({
       revision                 = string
       service_gcloud_version   = string
       migration_gcloud_version = string
       smoke_gcloud_version     = string
-    }))
-    migration_image                 = string
+    })
     image                           = string
-    runtime_db_secret_version       = string
+    migration_image                 = string
+    prisma_runtime_secret_version   = string
     prisma_migration_secret_version = string
-    runtime_transition              = optional(string, "original")
-    prisma_runtime_secret_version   = optional(string)
+    # Reject old transition plans instead of silently dropping this input.
+    runtime_transition = optional(string, "prisma")
   })
-  default = null
 
   validation {
-    condition = var.app_release == null ? true : (
+    condition = (
       can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
       can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$", var.app_release.migration_image)) &&
-      can(regex("^[1-9][0-9]*$", var.app_release.runtime_db_secret_version)) &&
+      can(regex("^[1-9][0-9]*$", var.app_release.prisma_runtime_secret_version)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.prisma_migration_secret_version))
     )
     error_message = "Use dedicated staging app and database-tools digests and two numeric database secret version references."
   }
 
-  # Access changes precede the atomic image, instance and secret update.
-  # Existing workload metadata is mandatory throughout the transition.
   validation {
-    condition = var.app_release == null ? true : (
-      contains(["original", "disconnected", "stopped", "bound", "prisma"], var.app_release.runtime_transition) &&
-      (var.app_release.runtime_transition == "original" || var.app_release.observed_release != null)
-    )
-    error_message = "Use a reviewed runtime transition with observed workload metadata."
+    condition     = try(var.app_release.runtime_transition, null) == "prisma"
+    error_message = "The original database and intermediate runtime phases are retired."
   }
 
   validation {
-    condition = contains(["bound", "prisma"], try(var.app_release.runtime_transition, "bootstrap")) ? (
-      can(regex("^[1-9][0-9]*$", var.app_release.prisma_runtime_secret_version))
-    ) : try(var.app_release.prisma_runtime_secret_version, null) == null
-    error_message = "Supply a numeric replacement secret version only for bound or prisma."
-  }
-
-  validation {
-    condition = try(var.app_release.observed_release, null) == null ? true : (
+    condition = (
       can(regex("^principle-staging-app-[1-9][0-9]*-[1-9][0-9]*$", var.app_release.observed_release.revision)) &&
       alltrue([
         for version in [
@@ -86,9 +72,7 @@ variable "app_release" {
 }
 
 locals {
-  # Keep release metadata visible in plans for the bootstrapped workloads.
-  observed       = try(var.app_release.observed_release, null)
-  release_client = local.observed == null ? null : "gcloud"
+  observed = var.app_release.observed_release
 }
 
 variable "network_name" {
@@ -128,57 +112,28 @@ resource "google_service_account" "migration" {
   display_name = "Principle staging app migration"
 }
 
-variable "release_original_protection" {
-  type        = bool
-  default     = false
-  nullable    = false
-  description = "Separate owner approval to release only the stopped source protections, after the verified Prisma switch."
-}
-
-resource "google_sql_database_instance" "app" {
-  name                = "principle-staging-app"
-  region              = local.region
-  database_version    = "POSTGRES_17"
-  deletion_protection = !var.release_original_protection
-
+# Retire the logical database with its stopped parent. A separate DROP
+# would require the original server to accept connections again.
+removed {
+  from = google_sql_database.app
   lifecycle {
-    precondition {
-      condition     = !var.release_original_protection || local.runtime_phase == "prisma"
-      error_message = "The original instance can be unprotected only after a verified Prisma transition."
-    }
-  }
-
-  settings {
-    edition                     = "ENTERPRISE"
-    tier                        = "db-custom-1-3840"
-    activation_policy           = local.original_stopped ? "NEVER" : "ALWAYS"
-    disk_autoresize             = true
-    deletion_protection_enabled = !var.release_original_protection
-    ip_configuration {
-      ipv4_enabled    = false
-      private_network = "projects/${local.project}/global/networks/${var.network_name}"
-      ssl_mode        = "ENCRYPTED_ONLY"
-    }
+    destroy = false
   }
 }
 
-resource "google_sql_database" "app" {
-  name     = "principle_staging"
-  instance = google_sql_database_instance.app.name
-}
-
+# Preserve the existing indexed workload addresses throughout retirement.
 resource "google_cloud_run_v2_service" "app" {
-  count = var.app_release == null ? 0 : 1
+  count = 1
 
   name                = "principle-staging-app"
   location            = local.region
   ingress             = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
-  client              = local.release_client
-  client_version      = try(local.observed.service_gcloud_version, null)
+  client              = "gcloud"
+  client_version      = local.observed.service_gcloud_version
   deletion_protection = true
 
   template {
-    revision        = try(local.observed.revision, null)
+    revision        = local.observed.revision
     service_account = google_service_account.runtime.email
     timeout         = "15s"
 
@@ -202,14 +157,14 @@ resource "google_cloud_run_v2_service" "app" {
       }
       env {
         name  = "CLOUD_SQL_INSTANCE"
-        value = local.runtime_target.instance
+        value = local.prisma_connection
       }
       env {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
-            secret  = local.runtime_target.secret
-            version = local.runtime_target.version
+            secret  = "projects/819610010044/secrets/${local.prisma_runtime_secret}"
+            version = var.app_release.prisma_runtime_secret_version
           }
         }
       }
@@ -239,20 +194,18 @@ resource "google_cloud_run_v2_service" "app" {
   }
 
   depends_on = [
-    google_sql_database.app,
-    google_secret_manager_secret_iam_member.runtime_database,
     google_secret_manager_secret_iam_member.prisma_runtime,
     google_project_iam_member.app_cloudsql_client
   ]
 }
 
 resource "google_cloud_run_v2_job" "migration" {
-  count = var.app_release == null ? 0 : 1
+  count = 1
 
   name                = "principle-staging-app-migration"
   location            = local.region
-  client              = local.release_client
-  client_version      = try(local.observed.migration_gcloud_version, null)
+  client              = "gcloud"
+  client_version      = local.observed.migration_gcloud_version
   deletion_protection = true
 
   template {
@@ -277,7 +230,7 @@ resource "google_cloud_run_v2_job" "migration" {
         args    = ["node src/migrate.ts migrate && node src/migrate.ts seed"]
         env {
           name  = "CLOUD_SQL_INSTANCE"
-          value = "${local.project}:${local.region}:${local.prisma_instance}"
+          value = local.prisma_connection
         }
         env {
           name = "DATABASE_URL"
@@ -302,7 +255,7 @@ resource "google_service_account" "smoke" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "smoke_invoker" {
-  count = var.app_release == null ? 0 : 1
+  count = 1
 
   location = local.region
   name     = google_cloud_run_v2_service.app[0].name
@@ -311,12 +264,12 @@ resource "google_cloud_run_v2_service_iam_member" "smoke_invoker" {
 }
 
 resource "google_cloud_run_v2_job" "smoke" {
-  count = var.app_release == null ? 0 : 1
+  count = 1
 
   name                = "principle-staging-app-smoke"
   location            = local.region
-  client              = local.release_client
-  client_version      = try(local.observed.smoke_gcloud_version, null)
+  client              = "gcloud"
+  client_version      = local.observed.smoke_gcloud_version
   deletion_protection = true
 
   template {
