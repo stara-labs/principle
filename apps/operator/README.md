@@ -21,7 +21,12 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
-    Browser["Operator browser"] -->|Protected HTTPS| Service["Node service"]
+    Browser["Operator browser"] -->|Signed IAP| Issuer["Operator sign-in"]
+    Browser -->|Password and code| Tenant["Separate operator tenant"]
+    Tenant -->|ID token| Browser
+    Issuer -->|Verify token and current account| Tenant
+    Issuer -->|Set short-lived cookie| Browser
+    Browser -->|Signed IAP and cookie| Service["Panel service"]
     Service -->|Page and assets| UI["Built React panel"]
     UI -->|Same-origin requests| Service
     Service -->|Named login| Work["Assignments and firm decisions"]
@@ -34,10 +39,12 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
+| [identity/](identity/README.md) | Verifies a separate tenant proof and creates or revokes a short-lived operator session. |
+| [sign-in/](sign-in/README.md) | Builds the operator password, authenticator and sign-out screens. |
 | [server/](server/README.md) | Starts the listener, verifies identity and routes requests to the appropriate database login. |
 | [web/](web/README.md) | Builds both operator pages from one HTML entry point. |
 | [package.json](package.json) | Declares the private workspace and server dependencies for private database connectivity, PostgreSQL and signed assertions. |
-| [Dockerfile](Dockerfile) | Builds the panel, collects the server and SQL files, then starts `server/service.ts` as a non-root user. |
+| [Dockerfile](Dockerfile) | Builds the panel by default. Select `operator-identity` for a separate non-root sign-in image. |
 | [Dockerfile.dockerignore](Dockerfile.dockerignore) | Limits the repository build context to named inputs, including the shared theme and font license. |
 
 When adding a module, check the build context and artifact copies together.

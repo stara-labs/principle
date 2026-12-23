@@ -98,7 +98,9 @@ function FirmFeatures() {
   const revision = JSON.stringify(selected);
   return <main className={styles.panel}>
     <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
-    <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/onboarding">First administrator invitations</a></nav>
+    <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/onboarding">First administrator invitations</a>
+      <a href="/internal/sign-in/logout">Sign out</a>
+    </nav>
     <h1>Firm features</h1>
     <p>Choose an assigned firm to manage its released features. Members still need the appropriate role and permissions.</p>
     <p ref={status} tabIndex={-1} role="status" aria-atomic="true">{message}</p>

@@ -127,6 +127,15 @@ jobs:
           docker build -f apps/operator/Dockerfile -t principle-operator:pr .
           node tests/ops/operator-runtime.mjs principle-operator:pr
           echo "OPERATOR_WEB_ROOT=$out/web" >> "$GITHUB_ENV"
+      - name: Verify the separate operator identity image
+        run: |
+          docker build -f apps/operator/Dockerfile --target operator-identity -t principle-identity:pr .
+          node tests/ops/operator-identity-runtime.mjs principle-identity:pr
+          out="$(mktemp -d "$RUNNER_TEMP/identity.XXXXXX")"
+          container=$(docker create principle-identity:pr)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/operator/sign-in/." "$out/"
+          echo "IDENTITY_WEB_ROOT=$out" >> "$GITHUB_ENV"
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10
@@ -146,7 +155,9 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="$smoke_dir/browsers"
           ./node_modules/.bin/playwright install --with-deps chromium
           cd "$GITHUB_WORKSPACE"
-          INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs" bash tests/ops/onboarding-rehearsal.sh "$GITHUB_SHA"
+          export INVITE_BROWSER="file://$smoke_dir/node_modules/playwright/index.mjs"
+          DATABASE_TOOLS_IMAGE="principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}-tools" bash tests/ops/operator-identity.sh
+          bash tests/ops/onboarding-rehearsal.sh "$GITHUB_SHA"
           PRI20_APP_IMAGE="principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}" node --test "$smoke_dir/local-stack.test.mjs"
           node --test "$smoke_dir/local-stack.test.mjs"
       - name: Capture local stack diagnostics

@@ -15,3 +15,5 @@ node_modules/
 # Local web build
 /apps/web/dist/
 /apps/operator/web/dist/
+
+/apps/operator/sign-in/dist/

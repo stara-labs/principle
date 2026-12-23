@@ -11,7 +11,7 @@ WITH namespaces AS (
 ), routines AS (
   SELECT p.*, n.nspowner FROM namespaces n JOIN pg_proc p ON n.oid = p.pronamespace
 ), audit_writers AS (
-  SELECT oid FROM routines WHERE proname IN ('record_entry','record_activation','record_return',
+  SELECT oid FROM routines WHERE proname IN ('record_operator_session','record_entry','record_activation','record_return',
     'record_feature','record_membership','record_staff_issue','record_staff_acceptance','staff_failure')
 ), grants AS (
   SELECT r.*, a.grantee, a.is_grantable FROM routines r,
@@ -29,7 +29,9 @@ SELECT (SELECT count(*) = 2 FROM namespaces)
   )
   AND NOT EXISTS (
     SELECT FROM grants g WHERE g.is_grantable OR g.grantee = to_regrole('principle_staging_runtime')
-      OR g.proname IN ('provision','seal_restoration','await_restoration_commit','rotate_session','member_included',
+      OR (g.proname IN ('valid_operator_issuer','change_operator_session')
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_issuer'))
+      OR g.proname IN ('restricted_operator_login','provision','seal_restoration','await_restoration_commit','rotate_session','member_included',
         'feature_enabled','feature_session','assigned_firms','included_feature','member_directory',
         'membership_ended','change_membership','refresh_access_version','fresh_membership_proof',
         'retire_member_offers','observe_membership_notice')

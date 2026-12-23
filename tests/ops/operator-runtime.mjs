@@ -21,7 +21,7 @@ const contents = run('--entrypoint', 'node', image, '-e', `
   if (fs.existsSync('/var/run/operator/config.json')) throw Error('configuration embedded');
   const files = fs.readdirSync('/operator').sort();
   if (files.join(',') !== 'node_modules,package.json,server,web') throw Error('unexpected top-level files');
-  if (fs.readdirSync('server').sort().join(',') !== 'database,operator-panel.ts,service.ts') throw Error('unexpected server files');
+  if (fs.readdirSync('server').sort().join(',') !== 'database,iap.ts,operator-panel.ts,service.ts') throw Error('unexpected server files');
   const expected = ['operator.repository.ts', ...${JSON.stringify(resources)}].sort();
   if (fs.readdirSync('server/database').sort().join(',') !== expected.join(',')) throw Error('unexpected server files');
   if (!fs.readFileSync('web/index.html','utf8').includes('First administrator invitations')) throw Error('operator title missing');

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Connector, IpAddressTypes } from '@google-cloud/cloud-sql-connector';
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { identity, type JWTVerifyGetKey } from './iap.ts';
 import pg from 'pg';
 import { deliveryAccess, loadPrivilegeChecks, operatorAccess, type DeliveryAccess, type OperatorAccess } from './database/operator.repository.ts';
 import { createOperatorServer, type Sender } from './operator-panel.ts';
@@ -43,17 +43,6 @@ function settings(environment: string | undefined, input: string): Settings {
     unique(item.password, /^[!-~]{24,256}$/);
   }
   return config;
-}
-
-const keys = createRemoteJWKSet(new URL('https://www.gstatic.com/iap/verify/public_key-jwk'), { timeoutDuration: 4000 });
-
-async function identity(config: Settings, assertion: string, key: JWTVerifyGetKey = keys) {
-  const { payload } = await jwtVerify(assertion, key, {
-    algorithms: ['ES256'], issuer: 'https://cloud.google.com/iap', audience: config.audience,
-    requiredClaims: ['sub', 'email', 'iat', 'exp'], maxTokenAge: '11m',
-  });
-  return config.operators.find(item => item.subject === payload.sub && item.email === payload.email &&
-    payload.aud === config.audience);
 }
 
 // A test envelope is accepted only after the restricted staging sink commits.

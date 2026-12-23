@@ -6,8 +6,9 @@
     "node": "24.x"
   },
   "scripts": {
-    "test": "npm test --workspace apps/api",
+    "test": "npm test --workspace apps/api && node --test tests/unit/operator/*.test.ts",
     "test:integration": "node --test tests/integration/api/postgres.test.ts",
+    "build:operator-identity": "vite build apps/operator/sign-in --base=/internal/sign-in/",
     "build:operator": "vite build apps/operator/web",
     "check": "eslint --max-warnings 0 . && tsc --noEmit",
     "check:readability": "node scripts/ci/readability.mjs",

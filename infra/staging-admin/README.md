@@ -14,6 +14,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [edge.tf](edge.tf) | Separate IP, TLS frontend, IAP backend, named access and the service attachment. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
@@ -75,13 +76,16 @@ flowchart TD
     Org["organizations"] --> Verify["Check firm and approval"]
     Approval["approvals"] --> Verify
     DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
+    Identity["operator-issuer.sql"] -->|Grant execution only| Role["Disabled issuer"]
+    Role -->|After separate enablement| Change["change_operator_session"]
+    Change -->|Commit together| Session["Session and audit event"]
     Match --> Receive
     Verify --> Receive
     Receive -->|Record once| Receipt["operator_test.receipts"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Handoff,Invite,Org,Approval,DDL entry
+    class Handoff,Invite,Org,Approval,DDL,Identity entry
 ```
 
 The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
@@ -112,6 +116,13 @@ erDiagram
         timestamptz received_at
     }
 ```
+
+The [identity service](../../apps/operator/identity/README.md) requires a separate
+deployment decision. After the [session migration](../../deploy/database/prisma/migrations/20261223040000_operator_identity/migration.sql)
+and disabled panel bootstrap, review the exact database and owner OIDs before
+running `operator-issuer.sql` as that owner. It adds no password, actor or
+table grant. See the [release gates](../../docs/engineering/operator-service.md#operator-sign-in).
+The current infrastructure does not route or deploy that service.
 
 ## Check without a cloud account
 

@@ -1,0 +1,121 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { extname, join } from 'node:path';
+import { identity, type JWTVerifyGetKey } from '../server/iap.ts';
+import { verifyOperatorProof, type ProofDependencies } from './proof.ts';
+import type { issuerAccess } from './database/issuer.repository.ts';
+import type { OperatorBinding, Profile } from './profile.ts';
+
+type Host = {
+  profile: Profile;
+  sessions: ReturnType<typeof issuerAccess>;
+  webRoot: string;
+  iapKey?: JWTVerifyGetKey;
+  provider?: ProofDependencies;
+};
+
+const cookieName = '__Host-operator';
+const cookieFlags = 'Path=/; Secure; HttpOnly; SameSite=Strict';
+const contentTypes = new Map([['.js', 'text/javascript'], ['.css', 'text/css'], ['.woff2', 'font/woff2']]);
+
+function protect(response: ServerResponse) {
+  response.setHeader('Cache-Control', 'private, no-store');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Security-Policy', [
+    "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
+    "connect-src 'self' https://identitytoolkit.googleapis.com", "frame-ancestors 'none'",
+    "base-uri 'none'", "form-action 'none'",
+  ].join('; '));
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
+async function readPage(host: Host, operator: OperatorBinding, path: string, response: ServerResponse) {
+  if (path === '/internal/sign-in/config') {
+    const { apiKey, tenantId } = host.profile;
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ email: operator.email, apiKey, tenantId }));
+    return;
+  }
+  const asset = /^\/internal\/sign-in\/(assets\/[\w-]+\.(?:js|css|woff2))$/.exec(path);
+  const page = path === '/internal/sign-in' || path === '/internal/sign-in/logout';
+  if (!page && !asset) return response.writeHead(404).end();
+  const file = asset?.[1] ?? 'index.html';
+  const type = contentTypes.get(extname(file)) ?? 'text/html; charset=utf-8';
+  const bytes = await readFile(join(host.webRoot, file));
+  response.writeHead(200, { 'Content-Type': type }).end(bytes);
+}
+
+async function readSubmission(request: IncomingMessage, origin: string) {
+  if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json') return null;
+  if (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin') return null;
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > 16384) return null;
+    chunks.push(chunk);
+  }
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (!body || Array.isArray(body) || typeof body !== 'object') return null;
+  return body as Record<string, unknown>;
+}
+
+function digest(token: string) {
+  return createHash('sha256').update(token).digest();
+}
+
+async function createSession(host: Host, operator: OperatorBinding, body: Record<string, unknown>) {
+  if (Object.keys(body).length !== 1 || typeof body.idToken !== 'string') return null;
+  const proof = await verifyOperatorProof(body.idToken, operator, host.profile, host.provider);
+  if (!proof) return null;
+  const token = randomBytes(32).toString('base64url');
+  const saved = await host.sessions.issue(operator, digest(token), proof.authTime, proof.expiresAt);
+  const remaining = Math.floor(proof.expiresAt - Date.now() / 1000);
+  if (!saved || remaining <= 0) return null;
+  return cookieName + '=' + token + '; ' + cookieFlags + '; Max-Age=' + remaining;
+}
+
+async function endSession(host: Host, operator: OperatorBinding, request: IncomingMessage, body: Record<string, unknown>) {
+  if (Object.keys(body).length !== 0) return null;
+  const prefix = cookieName + '=';
+  const cookies = request.headers.cookie?.split(';').map(item => item.trim()).filter(item => item.startsWith(prefix));
+  if (cookies?.length !== 1) return null;
+  const token = cookies[0].slice(prefix.length);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  if (!await host.sessions.revoke(operator, digest(token))) return null;
+  return cookieName + '=; ' + cookieFlags + '; Max-Age=0';
+}
+
+async function submit(host: Host, operator: OperatorBinding, request: IncomingMessage) {
+  const body = await readSubmission(request, host.profile.origin);
+  if (!body) return null;
+  if (request.url === '/internal/sign-in/session') return createSession(host, operator, body);
+  if (request.url === '/internal/sign-in/logout') return endSession(host, operator, request, body);
+  return null;
+}
+
+async function handle(host: Host, request: IncomingMessage, response: ServerResponse) {
+  protect(response);
+  if (request.headers.host !== new URL(host.profile.origin).host) return response.writeHead(403).end();
+  const assertion = request.headers['x-goog-iap-jwt-assertion'];
+  if (typeof assertion !== 'string') return response.writeHead(403).end();
+  const operator = await identity(host.profile, assertion, host.iapKey);
+  if (!operator) return response.writeHead(403).end();
+  if (request.method === 'GET') return readPage(host, operator, request.url ?? '', response);
+  if (request.method !== 'POST') return response.writeHead(405).end();
+  const cookie = await submit(host, operator, request);
+  if (!cookie) return response.writeHead(403).end();
+  response.writeHead(204, { 'Set-Cookie': cookie }).end();
+}
+
+function createIdentityServer(host: Host) {
+  return createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (request, response) => {
+    handle(host, request, response).catch(() => {
+      // No raw assertion, token, database diagnostics or ambiguous success in the response.
+      if (!response.headersSent) response.writeHead(403).end();
+    });
+  });
+}
+
+export { createIdentityServer };
