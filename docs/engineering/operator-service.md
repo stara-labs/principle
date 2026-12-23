@@ -158,9 +158,15 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    receipt here. Qualify independent failure monitoring before release.
    No assignment or firm approval is created by signing in.
 
-To roll back, stop issuer routing and revoke sessions and issuer access before
-withdrawing the image. Preserve the ledger and audit evidence. Requalify
-the compatible image, configuration, credentials and schema together.
+To isolate an incident, pause panel releases, keep issuer bootstrap and
+both releases configured, and set `operators = []`. Confirm effective
+denial on both IAP backends, including inherited access, and revoke
+operator sessions. Preserve the ledger and audit evidence. While isolated,
+pin a known-good issuer image and a compatible, still-valid configuration
+version. Never restore suspect credentials. Requalify both services before
+admitting anyone. Withdrawing the route itself requires a separate reviewed
+routing change. Clearing a release or disabling bootstrap can plan resource
+deletion, including a protected service.
 
 The [disposable browser check](../../tests/ops/operator-identity.sh) pairs two
 loopback servers and a fresh PostgreSQL 17 cluster with intercepted Google
