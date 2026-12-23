@@ -1,7 +1,6 @@
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 function auditFixture(db: pg.Pool, connectionString: string) {
@@ -24,7 +23,7 @@ function auditFixture(db: pg.Pool, connectionString: string) {
   };
   const issue = async (id: string) =>
     (await operator.pool.query('SELECT * FROM firm_access.provision($1)', [id])).rows[0];
-  const history = async () => (await db.query('SELECT * FROM protected_audit.events')).rows;
+  const history = async () => (await db.query('SELECT * FROM protected_audit.events WHERE actor_id = $1', [actor])).rows;
   const failure = async (id: string) => assert.rejects(issue(id), (error: pg.DatabaseError) => {
     assert.equal(error.message, 'protected audit write failed');
     assert.equal(error.detail, undefined);
@@ -38,21 +37,7 @@ type AuditFixture = ReturnType<typeof auditFixture>;
 
 async function checkCreation(t: TestContext, fixture: AuditFixture) {
   const { db, actor, email, operator, admin, approve, issue, history } = fixture;
-  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/audit.sql', import.meta.url), 'utf8');
   await db.query(`
-    CREATE ROLE audit_owner NOLOGIN;
-    GRANT CREATE ON DATABASE principle_integration TO audit_owner;
-    GRANT USAGE ON SCHEMA firm_access TO audit_owner;
-    GRANT TRIGGER, SELECT (outcome) ON firm_access.events TO audit_owner;
-    GRANT REFERENCES (id), SELECT (id, partner_id) ON firm_access.organizations TO audit_owner;
-    GRANT SELECT (id, organization_id, approval_id, cancelled_at) ON firm_access.invitations TO audit_owner;
-    GRANT SELECT (id, partner_id, retired, replaces) ON firm_access.approvals TO audit_owner;
-    GRANT SELECT (login_oid, login_name, actor_id, verified_email) ON firm_access.operators TO audit_owner;
-    SET ROLE audit_owner;
-    ${migration}
-    RESET ROLE;
-    REVOKE TRIGGER, SELECT (outcome) ON firm_access.events FROM audit_owner;
-    REVOKE CREATE ON DATABASE principle_integration FROM audit_owner;
     CREATE ROLE audit_operator LOGIN PASSWORD '${operator.password}';
     CREATE ROLE firm_admin LOGIN PASSWORD '${admin.password}';
     GRANT USAGE ON SCHEMA firm_access TO audit_operator;
@@ -82,7 +67,7 @@ type Creation = Awaited<ReturnType<typeof checkCreation>>;
 
 async function checkAuditPermissions({ db, admin, operator }: AuditFixture) {
   // Even with schema visibility, neither application login can modify or read evidence.
-  await db.query('GRANT USAGE ON SCHEMA protected_audit TO firm_admin, audit_operator, access_owner');
+  await db.query('GRANT USAGE ON SCHEMA protected_audit TO firm_admin, audit_operator, principle_access_owner');
   for (const client of [admin.pool, operator.pool]) {
     for (const sql of [
       'SELECT * FROM protected_audit.events',
@@ -92,11 +77,11 @@ async function checkAuditPermissions({ db, admin, operator }: AuditFixture) {
       'TRUNCATE protected_audit.events',
       'SELECT protected_audit.record_provisioning()',
       'INSERT INTO firm_access.events DEFAULT VALUES',
-      'SET ROLE audit_owner',
+      'SET ROLE principle_audit_owner',
     ]) await assert.rejects(client.query(sql), { code: '42501' });
   }
   assert.equal((await db.query(`SELECT has_table_privilege(
-    'access_owner', 'protected_audit.events', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE') AS allowed`)).rows[0].allowed, false);
+    'principle_access_owner', 'protected_audit.events', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE') AS allowed`)).rows[0].allowed, false);
 }
 
 async function checkReceiptRollback(fixture: AuditFixture, { created, event }: Creation) {
@@ -161,7 +146,6 @@ async function checkReplacementAndReplay(t: TestContext, fixture: AuditFixture, 
   await t.test('audit / second firm evidence', () => assert.equal(events.find(row => row.organization_id === other.organization_id).invitation_id, other.invitation_id));
 }
 
-// Runs after the private firm-access migration in the disposable cluster.
 async function checkAudit(t: TestContext, db: pg.Pool, connectionString: string) {
   const fixture = auditFixture(db, connectionString);
   try {

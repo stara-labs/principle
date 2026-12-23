@@ -1,7 +1,6 @@
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 function retentionScenario(db: pg.Pool, client: pg.PoolClient) {
@@ -35,11 +34,7 @@ type Scenario = ReturnType<typeof retentionScenario>;
 
 async function seedReceipts(scenario: Scenario) {
   const { query, firm, other, actor, releaseActor, first, second, core, detail, old, foreign } = scenario;
-  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/retention.sql', import.meta.url), 'utf8');
   await query(`
-    SET ROLE audit_owner;
-    ${migration}
-    RESET ROLE;
     CREATE ROLE keeper LOGIN;
     CREATE ROLE releaser LOGIN;
     GRANT USAGE ON SCHEMA protected_audit TO keeper, releaser;

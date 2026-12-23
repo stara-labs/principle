@@ -36,9 +36,10 @@ it or the response was lost, refresh before making a new decision.
 | Member sign-in | Controls staff acceptance, member sign-in and profile access. Administrator entry stays available. |
 | Membership management | Controls the directory and membership changes independently of member sign-in. Existing suspensions stay in force. |
 
-The [managed profile](../../deploy/database/migrations/011-firm-features.sql)
-uses an environment-specific database. The dedicated tools command
-`migrate-features` installs 011 with all releases off and no assignments.
+The [feature routines](../../deploy/database/prisma/migrations/20261222120000_firm_features/migration.sql)
+run against the environment’s own database. The Prisma baseline starts
+with releases off and no operator assignments. Installing it does not
+authorize the panel or make protected routes available.
 Engineering must align the protected host's `managed: true` settings and
 registered routes with the environment's approved `feature_releases`.
 Withdrawal masks saved choices. Check them before releasing again.
@@ -75,12 +76,15 @@ expiry, then set the random 32-byte base64url `__Host-operator` cookie
 digest. IAP alone never creates this session. Only the upstream service may
 issue it. The app has no test login, shared operator or shell fallback.
 
-Require a compatible database-tools release through 004, protected audit,
-operator role bootstrap and the staging-only test sink before activation.
-Do not upgrade the shared staging database while the installed shared job
-supports only 001–002. Retain the compatible migration runner through
-rollback. Disable exposure first and restore the last approved immutable
-service digest and pinned configuration. Preserve evidence and data.
+Require the [Prisma baseline](../decisions/pri-98-prisma.md), protected
+audit, operator role bootstrap and the staging-only test sink before
+activation. The first [staging cutover](../../infra/staging-app/private-db-bootstrap.md)
+requires separate operator approval of the exact development target.
+Do not apply this baseline over the previous database or copy its data.
+
+For recovery, disable exposure first. Preserve evidence and data. Keep the
+compatible tools digest pinned. Restore only an approved service digest
+verified with the current schema and still-valid pinned credentials.
 
 ## Production hold
 

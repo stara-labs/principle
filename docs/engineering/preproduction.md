@@ -27,7 +27,7 @@ Record these results separately. A successful backup leaves recovery unverified.
   ledger, role bindings, backup settings, existing recovery points and any holds.
   If the staging schedule is already enabled, stop and reconcile with the
   owner before changing anything. Agree on a cleanup owner, time limit and cost.
-  At 002, capture the [source baseline](../../infra/staging-app/private-db-bootstrap.md#compare-the-002-restore-before-migration) before backup.
+  Capture the [approved source and target](../../infra/staging-app/private-db-bootstrap.md#approve-the-development-rebuild) before backup.
 - [ ] **Temporary backup.** Leave scheduled backups off on ephemeral staging.
   Use an approved [on-demand backup](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/backups)
   and record the exact ID, region, recovery point, duration and successful
@@ -39,11 +39,10 @@ Record these results separately. A successful backup leaves recovery unverified.
   time and data loss against agreed targets. Compare the ledger, sample read,
   role names and OIDs, effective permissions, protected receipts and hold
   counts with the source. Record which controls exist at that schema version.
-  At 002, require a separately approved custodian to rotate the inherited
-  passwords on the isolated copy
-  before using the restored logins. Run the [read-only comparison](../../infra/staging-app/private-db-bootstrap.md#compare-the-002-restore-before-migration)
-  before any migration, seed or grant change. A 002 rehearsal cannot prove
-  recovery of onboarding data.
+  Have an approved custodian rotate inherited passwords on the isolated
+  copy before using restored logins. Compare the original migration names
+  and checksums, triggers, restricted grants and protected data before any
+  migration, seed or application access. A clean install cannot prove restore.
 - [ ] **Stale restore.** Follow [PRI-68](https://linear.app/principle-tax/issue/PRI-68)
   on a disposable copy predating Firm A's freeze, session cutoff and invite
   cancellation. Keep traffic, delivery and purge stopped until consumed and
@@ -80,26 +79,21 @@ Record these results separately. A successful backup leaves recovery unverified.
 ## Rehearse change and rollback
 
 - [ ] Follow the [migration cutover](../../infra/staging-app/README.md#independent-migration-image-pri-84).
-  Pause and drain releases. Verify the tools digest and saved image-only
-  plan. Match the job and release pins. Prove ordinary migration preserves
-  002 before separately approving the upgrade. Verify the intended ledger,
-  follow-on customer release and rollback to a compatible image without
-  replacing the migration job or downgrading data.
-  Resume releases only after the relevant gate passes.
-- [ ] **Before onboarding migration.** On a fresh, isolated PostgreSQL 17
-  target, rehearse [database owner setup](../../infra/staging-app/private-db-bootstrap.md#apply-and-verify)
-  under the intended non-superuser owner, then migrate to 002. Verify role
-  memberships in both directions. For staging, verify the [owner-only ADMIN
-  rule](../../infra/staging-app/private-db-bootstrap.md#staff-login-administration)
-  for all three staff logins, including rejection of SET and INHERIT.
-  Keep the upgrade on hold until role creation,
-  rotation, emergency disablement and retirement work under the approved
-  authority. Verify ordinary migration and role isolation again after
-  temporary grants are removed. Verify that a failed upgrade from 002
-  leaves its ledger intact and ordinary migration still works.
-- [ ] Rehearse failures in an approved disposable environment. Before a
-  traffic change, verify the prior revision still works with the migrated
-  schema. Separately simulate [failed serving smoke after the switch](../decisions/pri-77-main-staging.md).
+  Pause and drain releases. Check the exact private target, cutover plan,
+  dedicated Prisma tools pin and approved compatible app revision. Hold
+  releases on mismatch. Keep an intact recovery target during transition.
+- [ ] **Before onboarding migration.** Rehearse on an empty PostgreSQL 17
+  instance with a dedicated non-superuser owner. Check catalog and owner
+  identity, role memberships, temporary privileges and bootstrap preconditions.
+  Verify the Prisma deploy, repeat status, isolated seed and denial contracts.
+  Retire all temporary authority even after failure. Prove a broken migration
+  rolls back its transaction, blocks reuse and leaves prior work intact.
+  Verify the private job, runtime and operator grants again after retirement.
+- [ ] Rehearse failures in an approved disposable environment. For the first
+  rebuild, qualify the old revision, its original database and still-valid
+  credentials together. It cannot serve the replacement. For subsequent
+  compatible schema changes, verify the prior revision with the migrated
+  schema before a traffic change. Separately simulate [failed serving smoke after the switch](../decisions/pri-77-main-staging.md).
   Read back actual traffic and contain access. Verify the recovered revision,
   digest, traffic, serving smoke and two-firm isolation before reopening.
   A failed workflow can leave the new revision serving.

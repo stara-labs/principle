@@ -6,13 +6,13 @@ import type pg from 'pg';
 import { ciToleranceMs, expectJson, sharedDeadlineMs, unavailable } from '../fixtures/postgres/api.ts';
 
 // Identify actual blocked reads regardless of how a query builder quotes names.
-const ledgerWaiters = `FROM pg_stat_activity a
+const readinessWaiters = `FROM pg_stat_activity a
   WHERE a.datname = current_database() AND $1::integer = ANY(pg_blocking_pids(a.pid))
     AND EXISTS (SELECT FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'relation'
-      AND l.relation = 'public.schema_migrations'::regclass
+      AND l.relation = 'public.database_readiness'::regclass
       AND l.mode = 'AccessShareLock' AND NOT l.granted)`;
 
-// Keep the ledger locked until every request and observer has settled.
+// Keep the readiness table locked until every request and observer has settled.
 async function joinRequests(requests: Promise<void>[]) {
   for (const result of await Promise.allSettled(requests)) {
     if (result.status === 'rejected') throw result.reason;
@@ -25,7 +25,7 @@ async function checkDisconnectedReads(pool: pg.Pool, origin: string) {
   try {
     await locker.query('BEGIN');
     const { rows: [blocker] } = await locker.query('SELECT pg_backend_pid() AS pid');
-    await locker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
+    await locker.query('LOCK TABLE public.database_readiness IN ACCESS EXCLUSIVE MODE');
     const started = performance.now();
     await joinRequests([
       expectJson(origin, '/health/ready', 503, unavailable),
@@ -49,7 +49,7 @@ async function disconnectWaiters(pool: pg.Pool, blocker: number, started: number
   const terminated = new Set<number>();
   while (terminated.size < 2 && performance.now() - started < sharedDeadlineMs) {
     const { rows } = await pool.query<{ pid: number; stopped: boolean }>(`
-      SELECT pid, pg_terminate_backend(pid) AS stopped ${ledgerWaiters}`, [blocker]);
+      SELECT pid, pg_terminate_backend(pid) AS stopped ${readinessWaiters}`, [blocker]);
     for (const row of rows) {
       if (row.stopped) terminated.add(row.pid);
     }
@@ -99,10 +99,10 @@ async function checkSharedDeadline(t: TestContext, pool: pg.Pool, origin: string
   let discardLocker = true;
   try {
     await locker.query('BEGIN');
-    await locker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
+    await locker.query('LOCK TABLE public.database_readiness IN ACCESS EXCLUSIVE MODE');
     const { rows: [blocker] } = await locker.query('SELECT pg_backend_pid() AS pid');
     const blockedQueries = async () => {
-      const { rows } = await pool.query<{ pid: number }>(`SELECT pid ${ledgerWaiters}`, [blocker.pid]);
+      const { rows } = await pool.query<{ pid: number }>(`SELECT pid ${readinessWaiters}`, [blocker.pid]);
       return rows;
     };
     const started = performance.now();
@@ -130,20 +130,20 @@ async function checkSharedDeadline(t: TestContext, pool: pg.Pool, origin: string
   }
 }
 
-// The observer must release the ledger lock before the four HTTP reads finish.
+// The observer must release the readiness table lock before the four HTTP reads finish.
 async function checkPoolRecovery(pool: pg.Pool, origin: string) {
   const recoveryLocker = await pool.connect();
   let discardRecoveryLocker = true;
   try {
     await recoveryLocker.query('BEGIN');
     const { rows: [blocker] } = await recoveryLocker.query('SELECT pg_backend_pid() AS pid');
-    await recoveryLocker.query('LOCK TABLE public.schema_migrations IN ACCESS EXCLUSIVE MODE');
+    await recoveryLocker.query('LOCK TABLE public.database_readiness IN ACCESS EXCLUSIVE MODE');
     const started = performance.now();
     const observeRecovery = async () => {
       try {
         while (performance.now() - started < 600) {
           const { rowCount } = await pool.query(`
-            SELECT DISTINCT pid ${ledgerWaiters}`, [blocker.pid]);
+            SELECT DISTINCT pid ${readinessWaiters}`, [blocker.pid]);
           if (rowCount === 4) return;
           await delay(10);
         }

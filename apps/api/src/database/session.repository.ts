@@ -1,19 +1,21 @@
 import type { Pool, PoolClient } from 'pg';
 import { identifier } from './identifier.ts';
+import { loadStatements } from './statements.ts';
+
+const statements = await loadStatements(
+  'session-time', 'continue-session', 'request-context',
+);
 
 type SessionTime = Readonly<{ remainingMs: number; deadline: 'idle' | 'absolute' }>;
 type ReadCapability = 'read-own-profile' | 'read-staff-directory';
 type FirmScope = Readonly<{ organizationId: string; membershipId: string }>;
 type ScopedRead<T> = (client: Pick<PoolClient, 'query'>, scope: FirmScope) => Promise<T | null>;
 
-const readTime = 'SELECT remaining_ms, deadline FROM firm_access.session_time($1, $2)';
-const extendIdle = 'SELECT remaining_ms, deadline FROM firm_access.continue_session($1, $2)';
-
 // A single autocommit statement. An uncertain continuation is never replayed.
 async function measure(pool: Pool, digest: Buffer, membership: string,
-  statement: typeof readTime | typeof extendIdle): Promise<SessionTime | null> {
+  operation: 'session-time' | 'continue-session'): Promise<SessionTime | null> {
   try {
-    const { rows } = await pool.query<Record<string, unknown>>(statement, [digest, membership]);
+    const { rows } = await pool.query<Record<string, unknown>>(statements[operation], [digest, membership]);
     if (rows.length !== 1) return null;
     const { remaining_ms: remainingMs, deadline } = rows[0];
     if (typeof remainingMs !== 'number' || !Number.isInteger(remainingMs) || remainingMs <= 0 ||
@@ -25,11 +27,11 @@ async function measure(pool: Pool, digest: Buffer, membership: string,
 }
 
 function readSessionTime(pool: Pool, digest: Buffer, membership: string) {
-  return measure(pool, digest, membership, readTime);
+  return measure(pool, digest, membership, 'session-time');
 }
 
 function continueIdleSession(pool: Pool, digest: Buffer, membership: string) {
-  return measure(pool, digest, membership, extendIdle);
+  return measure(pool, digest, membership, 'continue-session');
 }
 
 function verifiedScope(rows: Record<string, unknown>[], capability: ReadCapability, target: string) {
@@ -54,7 +56,7 @@ async function runScopedRead<T>(pool: Pool, digest: Buffer, capability: ReadCapa
     client.on('error', onError);
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     const { rows } = await client.query<Record<string, unknown>>(
-      'SELECT organization_id, membership_id FROM firm_access.request_context($1, $2, $3)',
+      statements['request-context'],
       [digest, capability, target]);
     const scope = verifiedScope(rows, capability, target);
     if (!scope) {

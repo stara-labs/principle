@@ -115,7 +115,7 @@ Follow the [staging decision](../decisions/pri-77-main-staging.md) and
   when required. A signed-out redirect alone cannot prove it.
 - Migration can commit against shared staging before promotion. On failure, record
   the last confirmed step and first failure. Check actual serving state before
-  recovery. Follow the [rollback guidance](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+  recovery. Follow the [rollback guidance](../decisions/pri-98-prisma.md#changes-and-recovery).
   Never assume automatic rollback or retry a live operation without authority.
 - Update Linear with the PR, review and CI links, merge SHA, sanitized staging
   receipt, acceptance evidence and gaps with owners. Distinguish build completion,

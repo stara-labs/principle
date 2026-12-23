@@ -2,6 +2,11 @@ import type { Pool } from 'pg';
 import type { verifiedAccount } from '../identity.ts';
 import { rolloutFirms, type FirmEntitlement } from '../features.ts';
 import { identifier } from './identifier.ts';
+import { loadStatements } from './statements.ts';
+
+const statements = await loadStatements(
+  'membership-ended', 'member-directory', 'change-membership', 'observe-membership-notice',
+);
 
 type Role = 'administrator' | 'member';
 type Operation = 'suspend' | 'reactivate' | 'remove';
@@ -44,13 +49,13 @@ function memberships(manager: Pool, available: FirmEntitlement) {
   return {
     async ended(digest: Buffer) {
       const { rows } = await manager.query<{ ended: unknown }>(
-        'SELECT firm_access.membership_ended($1) AS ended', [digest]);
+        statements['membership-ended'], [digest]);
       return rows.length === 1 && rows[0].ended === true;
     },
 
     async directory(digest: Buffer, actor: string) {
       const { rows } = await manager.query<Row>(
-        'SELECT tenant, member, label, email, member_role, standing, version FROM firm_access.member_directory($1,$2,$3)',
+        statements['member-directory'],
         [digest, actor, included]);
       if (!rows.length) return null;
       const tenant = rows[0].tenant;
@@ -72,7 +77,7 @@ function memberships(manager: Pool, available: FirmEntitlement) {
     async change(digest: Buffer, actor: string, command: Change, proof: Awaited<ReturnType<typeof verifiedAccount>>) {
       const { operation, role, target, requestId, version } = command;
       const { rows } = await manager.query<Row>(
-        'SELECT outcome, notice, firm FROM firm_access.change_membership($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
+        statements['change-membership'],
         [digest, actor, target, version, role, requestId, operation,
           proof?.issuer, proof?.tenant, proof?.subject, proof?.email, proof?.authenticatedAt, proof?.exp, included]);
       return confirmedChange(rows, operation, role);
@@ -82,7 +87,7 @@ function memberships(manager: Pool, available: FirmEntitlement) {
 
 async function observeNotice(observer: Pool, reference: string, outcome: Observation) {
   const { rows } = await observer.query<{ recorded: unknown }>(
-    'SELECT protected_audit.observe_membership_notice($1,$2) AS recorded', [reference, outcome]);
+    statements['observe-membership-notice'], [reference, outcome]);
   return rows.length === 1 && rows[0].recorded === true;
 }
 

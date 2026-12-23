@@ -17,16 +17,21 @@ async function checkDeniedIssues(t: TestContext, fixture: StaffFixture) {
   await assert.rejects(app.query('SELECT FROM protected_audit.staff_issuance'), { code: '42501' });
   await assert.rejects(sink.query('SELECT FROM firm_access.staff_invitations'), { code: '42501' });
   const id = randomUUID();
-  assert.equal(await issue(id), null); // A missing protected writer must roll back creation.
-  assert.equal(await count(), 0);
-  await t.test('staff-issue / no premature send', () => assert.equal(sent.length, 0));
-  assert.equal(await issue(id, address, otherFirm.organizationId), null);
-  assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
-    AND actor_id = $1 AND organization_id = $2 AND action_id IS NULL`, [home.membershipId, firm])).rowCount, 1);
-  assert.equal(await issue(id, address, firm, 'unknown'), null);
-  assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
-    AND actor_id IS NULL AND organization_id IS NULL`)).rowCount, 1);
-  await db.query('GRANT EXECUTE ON FUNCTION protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text) TO access_owner');
+  const writer = 'protected_audit.record_staff_issue(uuid,uuid,uuid,text,text,text)';
+  await db.query('REVOKE EXECUTE ON FUNCTION ' + writer + ' FROM principle_access_owner');
+  try {
+    assert.equal(await issue(id), null); // A missing protected writer must roll back creation.
+    assert.equal(await count(), 0);
+    await t.test('staff-issue / no premature send', () => assert.equal(sent.length, 0));
+    assert.equal(await issue(id, address, otherFirm.organizationId), null);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
+      AND actor_id = $1 AND organization_id = $2 AND action_id IS NULL`, [home.membershipId, firm])).rowCount, 1);
+    assert.equal(await issue(id, address, firm, 'unknown'), null);
+    assert.equal((await db.query(`SELECT FROM protected_audit.staff_failures WHERE stage = 'denial'
+      AND actor_id IS NULL AND organization_id IS NULL`)).rowCount, 1);
+  } finally {
+    await db.query('GRANT EXECUTE ON FUNCTION ' + writer + ' TO principle_access_owner');
+  }
   for (const email of ['@firm.example', 'a@firm', ' ' + address, address + '\n', 'a@-firm.example']) {
     assert.equal(await issue(id, email), null);
   }
@@ -38,11 +43,9 @@ async function checkDeniedIssues(t: TestContext, fixture: StaffFixture) {
   assert.equal(await issue(id, address, otherFirm.organizationId), null);
   assert.equal(await issue(id, address, firm, otherFirm.sessionToken), null);
   assert.equal(await issue(id, address, firm, 'unknown'), null);
-  await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
   await db.query("UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", [home.membershipId]);
   assert.equal(await issue(id), null);
   await db.query("UPDATE firm_access.memberships SET role = 'administrator' WHERE id = $1", [home.membershipId]);
-  await db.query("ALTER TABLE firm_access.memberships ADD CONSTRAINT memberships_role_check CHECK (role = 'administrator')");
   assert.equal(await count(), 0);
   await t.test('staff-issue / no denied delivery', () => assert.equal(sent.length, 0));
   return id;

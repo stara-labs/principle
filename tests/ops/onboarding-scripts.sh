@@ -7,3 +7,68 @@ copy_onboarding_scripts() {
   done
   docker cp infra/staging-admin/bootstrap.sql "$container:/tmp/staging-admin/"
 }
+
+sql() {
+  docker exec -i "$cid" psql -XAtq -v ON_ERROR_STOP=1 -d principle_staging "$@"
+}
+
+fixture_sql() { sql -U postgres -c "$1"; }
+
+# Bash 3.2 can continue after a failed [[ ... ]] even with errexit.
+fail_check() {
+  printf 'Onboarding check failed: %s\n' "$1" >&2
+  exit 1
+}
+
+expect() {
+  local label=$1 query=$2 expected=$3 actual
+  echo "$label"
+  actual=$(fixture_sql "$query")
+  [[ "$actual" == "$expected" ]] || fail_check "$label"
+}
+
+owner_script() {
+  local file=$1 principal=${2:-bootstrap_owner} owner=${3:-$owner_oid} database=${4:-$database_oid}
+  sql -U "$principal" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/$file"
+}
+
+migrator=postgresql://principle_staging_migrator@127.0.0.1/principle_staging
+
+tools() {
+  docker run --rm --pull never --network "container:$cid" -e DATABASE_URL="$migrator" \
+    "${DATABASE_TOOLS_IMAGE:?set the packaged database tools image}" "$@"
+}
+
+migration() { tools node src/migrate.ts "$1"; }
+
+ledger() {
+  fixture_sql 'SELECT migration_name,id,checksum,started_at,finished_at,rolled_back_at
+    FROM public._prisma_migrations ORDER BY migration_name,id'
+}
+
+cleanup_fixture() {
+  if [[ -n "${app:-}" ]]; then docker rm -f "$app" >/dev/null; fi
+  docker rm -fv "$cid" >/dev/null
+}
+
+start_fixture() {
+  cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17)
+  trap cleanup_fixture EXIT
+  for ((i=0; i<45; i++)); do
+    if docker exec "$cid" pg_isready -q -h 127.0.0.1 -U postgres -d postgres; then break; fi
+    sleep 1
+  done
+  [[ $i -lt 45 ]] || { echo 'Disposable PostgreSQL failed to start.' >&2; exit 1; }
+  sql -U postgres -d postgres <<'SQL'
+CREATE ROLE bootstrap_owner LOGIN CREATEROLE NOSUPERUSER;
+CREATE DATABASE principle_staging OWNER bootstrap_owner;
+SQL
+  sql -U bootstrap_owner < infra/staging-app/bootstrap-roles.sql
+  sql -U bootstrap_owner <<'SQL'
+ALTER ROLE principle_staging_migrator LOGIN;
+ALTER ROLE principle_staging_runtime LOGIN;
+SQL
+  owner_oid=$(fixture_sql "SELECT 'bootstrap_owner'::regrole::oid")
+  database_oid=$(fixture_sql "SELECT oid FROM pg_database WHERE datname=current_database()")
+  copy_onboarding_scripts "$cid"
+}

@@ -127,13 +127,14 @@ export PROJECT=principle-staging-202611 REGION=us-central1 GITHUB_RUN_ID=42 GITH
 export DIGEST="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:$(printf '%064d' 0)"
 export MIGRATION_DIGEST="${DIGEST%/*}/database-tools@sha256:$(printf '%064d' 1)"
 export FIXTURE_JOB_IMAGE="$MIGRATION_DIGEST"
+export MIGRATION_INSTANCE="$PROJECT:$REGION:synthetic-fixture"
 cat > "$tmp/gcloud" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 printf '%s %s %s\n' "$2" "$3" "$4" >> "$FIXTURE/calls"
 if [[ "${FIXTURE_NOISY:-}" == yes ]]; then
   echo 'sensitive-cloud-error https://example.invalid/ Authorization: Bearer private-token' >&2
-  if [[ "$3" == execute ]]; then echo 'sensitive-cloud-response'; fi
+  if [[ "$3" == execute && "$4" == *-smoke ]]; then echo 'sensitive-cloud-response'; fi
 fi
 case "$2 $3 $4" in
   "url-maps describe principle-staging-edge") printf '{"hostRules":[{"hosts":["staging.principle.tax"],"pathMatcher":"staging"}],"pathMatchers":[{"name":"staging","defaultService":"https://www.googleapis.com/compute/v1/projects/%s/global/backendServices/principle-staging-edge"}]}\n' "${FIXTURE_EDGE_PROJECT:-principle-staging-202611}" ;;
@@ -156,15 +157,18 @@ case "$2 $3 $4" in
       pct="${FIXTURE_PERCENT:-100}"
       printf '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":%s},{"revisionName":"principle-staging-app-42-1","tag":"candidate","url":"https://candidate---app-hash-uc.a.run.app"}]}}\n' "$pct"
     else
-      printf '%s\n' '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://app-hash-uc.a.run.app","traffic":[{"revisionName":"old","percent":100}]}}'
+      jq -n --arg target "${FIXTURE_SERVICE_TARGET-$MIGRATION_INSTANCE}" '
+        {metadata:{annotations:{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},
+          spec:{template:{spec:{containers:[{env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}},
+          status:{url:"https://app-hash-uc.a.run.app",traffic:[{revisionName:"old",percent:100}]}}'
     fi;;
   "jobs describe principle-staging-app-migration")
     if [[ " $* " == *" --format=json "* ]]; then
       [[ "${FIXTURE_READ:-ok}" == ok ]] || exit 1
-      jq -n --arg image "$FIXTURE_JOB_IMAGE" --arg action "${FIXTURE_ACTION:-migrate}" '
+      jq -n --arg target "${FIXTURE_JOB_TARGET-$MIGRATION_INSTANCE}" --arg image "$FIXTURE_JOB_IMAGE" --arg action "${FIXTURE_ACTION:-migrate}" '
         {spec:{template:{spec:{template:{spec:{
           serviceAccountName:"stage-app-migration@principle-staging-202611.iam.gserviceaccount.com",
-          containers:[{image:$image,command:["sh","-c"],args:[("node src/migrate.ts " + $action + " && node src/migrate.ts seed")]}]
+          containers:[{image:$image,env:[{name:"CLOUD_SQL_INSTANCE",value:$target}],command:["sh","-c"],args:[("node src/migrate.ts " + $action + " && node src/migrate.ts seed")]}]
         }}}}}}'
     else echo "$4"; fi;;
   "jobs describe principle-staging-app-smoke")
@@ -172,11 +176,18 @@ case "$2 $3 $4" in
       echo "${FIXTURE_SMOKE_DIGEST:-$DIGEST}"
     else echo "$4"; fi;;
   "jobs update principle-staging-app-smoke") :;;
-  "jobs execute principle-staging-app-migration") [[ "${FIXTURE_MIGRATE:-pass}" == pass ]];;
+  "jobs execute principle-staging-app-migration")
+    [[ "${FIXTURE_MIGRATE:-pass}" == pass ]] || exit 1
+    jq -n --arg target "${FIXTURE_EXECUTION_TARGET-$MIGRATION_INSTANCE}" --arg image "$FIXTURE_JOB_IMAGE" '
+      {spec:{template:{spec:{containers:[{image:$image,env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}}}';;
   "services update principle-staging-app")
     [[ " $* " == *" --no-traffic "* && " $* " == *" --tag candidate "* ]]
     touch "$FIXTURE/deployed";;
-  "revisions describe principle-staging-app-42-1") echo "${FIXTURE_DIGEST:-$DIGEST}";;
+  "revisions describe principle-staging-app-42-1")
+    if [[ " $* " == *" --format=json "* ]]; then
+      jq -n --arg target "${FIXTURE_COLD_TARGET-$MIGRATION_INSTANCE}" --arg digest "${FIXTURE_DIGEST:-$DIGEST}" '
+        {status:{imageDigest:$digest},spec:{containers:[{env:[{name:"CLOUD_SQL_INSTANCE",value:$target}]}]}}'
+    else echo "${FIXTURE_DIGEST:-$DIGEST}"; fi;;
   "jobs execute principle-staging-app-smoke")
     if [[ -e "$FIXTURE/promoted" ]]; then
       [[ " $* " == *"APP_ORIGIN=https://app-hash-uc.a.run.app,APP_AUDIENCE=https://app-hash-uc.a.run.app,APP_TARGET=serving"* ]] || exit 99
@@ -220,19 +231,27 @@ for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_I
   check_candidate 1 migration-image job-preflight unconfirmed "$fixture"
   expect_rejection 'migration drift must stop before writes' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
 done
-# A pre-cutover customer release can still execute the frozen 002 job.
-check_candidate 1 migration-image job-preflight unconfirmed MIGRATION_DIGEST= FIXTURE_JOB_IMAGE="$DIGEST"
-expect_rejection 'unexpected legacy digest must stop before execution' grep -q '^jobs execute' "$tmp/calls"
-check_candidate 0 candidate-smoke candidate-smoke confirmed MIGRATION_DIGEST= \
-  FIXTURE_JOB_IMAGE="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:4cd8cc11fe7971b2b91d3dd1703b3f17eef8e321723dcb64b8a3297bf2fefb79"
-rm "$tmp/deployed"
+# Neither a previously frozen job nor a customer image is a Prisma tool.
 : > "$tmp/calls"
-check_candidate 1 migration migration-image unconfirmed FIXTURE_MIGRATE=fail
+check_candidate 1 migration-image job-preflight unconfirmed MIGRATION_DIGEST= FIXTURE_JOB_IMAGE="$DIGEST"
+expect_rejection 'legacy app cannot run migrations' grep -q '^jobs execute' "$tmp/calls"
+: > "$tmp/calls"
+for drift in MIGRATION_INSTANCE= FIXTURE_SERVICE_TARGET=another FIXTURE_JOB_TARGET=another FIXTURE_JOB_TARGET=; do
+  : > "$tmp/calls"
+  echo "Reject unbound target: $drift"
+  check_candidate 1 database-target migration-image unconfirmed "$drift"
+  expect_rejection 'target mismatch before execution' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
+done
+check_candidate 1 migration database-target unconfirmed FIXTURE_MIGRATE=fail
+check_candidate 1 execution-target migration unconfirmed FIXTURE_EXECUTION_TARGET=another
 [[ ! -e "$tmp/deployed" ]]
 check_candidate 1 revision-digest candidate-update confirmed FIXTURE_DIGEST=wrong
 expect_rejection 'smoke ran after digest mismatch' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 rm "$tmp/deployed"
-check_candidate 1 candidate-routing revision-digest confirmed FIXTURE_PERCENT=80
+check_candidate 1 revision-target revision-digest confirmed FIXTURE_COLD_TARGET=another
+expect_rejection 'smoke ran against another database' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
+rm "$tmp/deployed"
+check_candidate 1 candidate-routing revision-target confirmed FIXTURE_PERCENT=80
 expect_rejection 'smoke ran after routing mismatch' grep -q '^jobs execute principle-staging-app-smoke$' "$tmp/calls"
 rm "$tmp/deployed"
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail

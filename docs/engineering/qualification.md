@@ -17,6 +17,7 @@ directory. Keep this rehearsal and its browser installation together.
   root="$(pwd -P)"
   unset OPERATOR_WEB_ROOT
   npm ci --ignore-scripts
+  npm run db:generate
   npm run check
   node --test tests/ops/onboarding-evidence.test.mjs
   smoke_dir="$(mktemp -d /tmp/principle-onboarding.XXXXXX)"
@@ -108,7 +109,7 @@ them from addresses or use real invitation IDs, tokens or URLs.
 | Field | Restricted evidence |
 | --- | --- |
 | `profile`, `setupOwner` | References to the approved delivery configuration and the person responsible for setup |
-| `northAdministrator`, `northMember`, `southMember` | Each contains a `mailbox` reference, a distinct `invitation` record reference and the original `lifetimeMinutes` from the [firm policy](../../deploy/database/migrations/003-staff-invitations/firm-access.sql) (5–60 whole minutes) |
+| `northAdministrator`, `northMember`, `southMember` | Each contains a `mailbox` reference, a distinct `invitation` record reference and the original `lifetimeMinutes` from the [firm policy](../../deploy/database/prisma/migrations/20261222020000_firm_access_tables/migration.sql) (5–60 whole minutes) |
 
 Within `reviews.qa.observations`, the `fresh-non-google-mail` observation
 requires a passing `result`, `record`, the matching `profile` and the three

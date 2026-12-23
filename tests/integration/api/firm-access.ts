@@ -1,7 +1,6 @@
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
 import { checkAudit } from './audit.ts';
@@ -34,15 +33,7 @@ type FirmFixture = ReturnType<typeof firmFixture>;
 
 async function checkAuthorizationAndRollback(fixture: FirmFixture) {
   const { db, operator, password, actor, issue, rows, recipient, approve, approval, grants } = fixture;
-  const sql = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/firm-access.sql', import.meta.url), 'utf8');
-  await db.query(`
-    CREATE ROLE access_owner NOLOGIN;
-    GRANT CREATE ON DATABASE principle_integration TO access_owner;
-    CREATE ROLE individual_operator LOGIN PASSWORD '${password}';
-    SET ROLE access_owner;
-    ${sql}
-    RESET ROLE;
-  `);
+  await db.query(`CREATE ROLE individual_operator LOGIN PASSWORD '${password}'`);
   await assert.rejects(issue(), { code: '42501' });
   await db.query(`
     GRANT USAGE ON SCHEMA firm_access TO individual_operator;
@@ -108,11 +99,11 @@ async function checkReplacement(t: TestContext, fixture: FirmFixture,
   await db.query("UPDATE firm_access.invitations SET issued_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes'");
   assert.deepEqual(await issue(), denied);
   const next = randomUUID();
-  await db.query('UPDATE firm_access.approvals SET retired = true');
+  await db.query('UPDATE firm_access.approvals SET retired = true WHERE NOT retired');
   const stale = randomUUID();
   await approve(stale, 'other@work.example', randomUUID());
   assert.deepEqual(await issue(stale), denied);
-  await db.query('UPDATE firm_access.approvals SET retired = true');
+  await db.query('UPDATE firm_access.approvals SET retired = true WHERE NOT retired');
   await db.query('UPDATE firm_access.organizations SET invitation_minutes = 5');
   await approve(next, 'other@work.example', invite.id);
   assert.deepEqual(await issue(), denied);
@@ -138,9 +129,10 @@ async function checkReplacement(t: TestContext, fixture: FirmFixture,
   await t.test('firm-access / cancelled reference', () => assert.equal(replaced.cancelled_invitation_id, invite.id));
   await t.test('firm-access / replacement reference', () => assert.equal(replaced.invitation_id, active.id));
   assert.deepEqual(await grants(), []);
-  assert.deepEqual((await db.query(`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'firm_access' ORDER BY tablename
-  `)).rows.map(row => row.tablename), ['approvals', 'events', 'invitations', 'operators', 'organizations']);
+  await t.test('firm-access / provisioning creates no membership', async () =>
+    assert.equal((await rows('memberships')).length, 0));
+  await t.test('firm-access / provisioning grants no session', async () =>
+    assert.equal((await rows('sessions')).length, 0));
   assert.deepEqual(await issue(next), { ...replacement, outcome: 'replayed' });
   return { active, next };
 }

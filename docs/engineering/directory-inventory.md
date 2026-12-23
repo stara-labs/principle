@@ -14,7 +14,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`apps/api/src`](../../apps/api/src/README.md)
 
 - [`database-connection.ts`](../../apps/api/src/database-connection.ts) — `PrivateDatabaseStartupError`, `openDatabasePool`
-- [`db.ts`](../../apps/api/src/db.ts) — `createDatabase`, `databaseDeadlineMs`, `requiredSchemaVersion`, `sampleRecordKey`
+- [`db.ts`](../../apps/api/src/db.ts) — `createDatabase`, `databaseDeadlineMs`, `sampleRecordKey`
 - [`features.ts`](../../apps/api/src/features.ts) — `entryCapabilities`, `resolveFeatures`, `rolloutFirms`, `type FeatureSettings`, `type Features`, `type FirmEntitlement`, `type FirmFeatures`, `type Rollout`
 - [`identity.ts`](../../apps/api/src/identity.ts) — `activateFirstAdmin`, `activateStaff`, `returnSession`, `type AccountKey`, `type AccountReader`, `verifiedAccount`, `verifyFirstAdmin`, `verifyStaff`
 - [`initial-activation.ts`](../../apps/api/src/initial-activation.ts) — `activationRoutes`, `initialActivation`, `memberRoutes`, `type ActivationEvent`
@@ -29,13 +29,44 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/api/src/database`](../../apps/api/src/database/README.md)
 
+- [`accept-staff.sql`](../../apps/api/src/database/accept-staff.sql) — `firm_access.accept_staff`
+- [`activate.sql`](../../apps/api/src/database/activate.sql) — `firm_access.activate`
 - [`activation.repository.ts`](../../apps/api/src/database/activation.repository.ts) — `activationAccess`, `signIn`
+- [`change-membership.sql`](../../apps/api/src/database/change-membership.sql) — `firm_access.change_membership`
+- [`check-staff.sql`](../../apps/api/src/database/check-staff.sql) — `firm_access.pending_staff`
+- [`confirm-staff-send.sql`](../../apps/api/src/database/confirm-staff-send.sql) — `firm_access.finish_staff_send`
+- [`continue-session.sql`](../../apps/api/src/database/continue-session.sql) — `firm_access.continue_session`
+- [`deny-staff-action.sql`](../../apps/api/src/database/deny-staff-action.sql) — `firm_access.staff_action`
+- [`deny-staff-check.sql`](../../apps/api/src/database/deny-staff-check.sql) — `firm_access.pending_staff`
+- [`end-session.sql`](../../apps/api/src/database/end-session.sql) — `firm_access.end_session`
+- [`finish-staff-send.sql`](../../apps/api/src/database/finish-staff-send.sql) — `firm_access.finish_staff_send`
 - [`identifier.ts`](../../apps/api/src/database/identifier.ts) — `identifier`, `workEmail`
+- [`initial-context.sql`](../../apps/api/src/database/initial-context.sql) — `firm_access.initial_context`
+- [`initial-label.sql`](../../apps/api/src/database/initial-label.sql) — `firm_access.initial_label`
+- [`list-staff-for-firms.sql`](../../apps/api/src/database/list-staff-for-firms.sql) — `firm_access.pending_staff`
+- [`list-staff.sql`](../../apps/api/src/database/list-staff.sql) — `firm_access.pending_staff`
+- [`member-directory.sql`](../../apps/api/src/database/member-directory.sql) — `firm_access.member_directory`
+- [`membership-ended.sql`](../../apps/api/src/database/membership-ended.sql) — `firm_access.membership_ended`
 - [`memberships.repository.ts`](../../apps/api/src/database/memberships.repository.ts) — `memberships`, `observeNotice`, `type Change`, `type Observation`, `type Operation`
+- [`observe-membership-notice.sql`](../../apps/api/src/database/observe-membership-notice.sql) — `protected_audit.observe_membership_notice`
+- [`organization-entry-with-members.sql`](../../apps/api/src/database/organization-entry-with-members.sql) — `firm_access.organization_entry_with_members`
+- [`organization-entry.sql`](../../apps/api/src/database/organization-entry.sql) — `firm_access.organization_entry`
+- [`organization-features.sql`](../../apps/api/src/database/organization-features.sql) — `firm_access.organization_features`
 - [`organization.repository.ts`](../../apps/api/src/database/organization.repository.ts) — `organizationAccess`
-- [`records.repository.ts`](../../apps/api/src/database/records.repository.ts) — `createRecordRepository`, `requiredSchemaVersion`, `sampleRecordKey`, `type RecordsSchema`
+- [`own-profile.sql`](../../apps/api/src/database/own-profile.sql) — `firm_access.own_profile`
+- [`read-deadline.sql`](../../apps/api/src/database/read-deadline.sql)
+- [`reconcile-staff-send.sql`](../../apps/api/src/database/reconcile-staff-send.sql) — `firm_access.reconcile_staff_send`
+- [`records.repository.ts`](../../apps/api/src/database/records.repository.ts) — `createRecordRepository`, `sampleRecordKey`, `type ReadModels`
+- [`request-context.sql`](../../apps/api/src/database/request-context.sql) — `firm_access.request_context`
+- [`session-time.sql`](../../apps/api/src/database/session-time.sql) — `firm_access.session_time`
 - [`session.repository.ts`](../../apps/api/src/database/session.repository.ts) — `continueIdleSession`, `readSessionTime`, `runScopedRead`, `type ReadCapability`, `type ScopedRead`
+- [`sign-in-with-members.sql`](../../apps/api/src/database/sign-in-with-members.sql) — `firm_access.sign_in_with_members`
+- [`sign-in.sql`](../../apps/api/src/database/sign-in.sql) — `firm_access.sign_in`
+- [`staff-action.sql`](../../apps/api/src/database/staff-action.sql) — `firm_access.staff_action`
+- [`staff-context.sql`](../../apps/api/src/database/staff-context.sql) — `firm_access.staff_context`
+- [`staff-delivery.sql`](../../apps/api/src/database/staff-delivery.sql) — `firm_access.staff_delivery`
 - [`staff-invitations.repository.ts`](../../apps/api/src/database/staff-invitations.repository.ts) — `recordInvitationDenial`, `staffIssuer`, `staffObserver`, `type Delivery`, `type SendAction`, `type Status`
+- [`statements.ts`](../../apps/api/src/database/statements.ts) — `loadStatements`
 
 ## [`apps/operator`](../../apps/operator/README.md)
 
@@ -50,9 +81,16 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/operator/server/database`](../../apps/operator/server/database/README.md)
 
+- [`binding.sql`](../../apps/operator/server/database/binding.sql) — `firm_access.operator_binding`
+- [`features.sql`](../../apps/operator/server/database/features.sql) — `firm_access.panel_features`
+- [`issue.sql`](../../apps/operator/server/database/issue.sql) — `firm_access.panel_issue`
+- [`observe.sql`](../../apps/operator/server/database/observe.sql) — `firm_access.observe_initial`
 - [`observer.sql`](../../apps/operator/server/database/observer.sql) — `firm_access.observe_initial`, `operator_test.receive`
 - [`operator.repository.ts`](../../apps/operator/server/database/operator.repository.ts) — `deliveryAccess`, `featureName`, `loadPrivilegeChecks`, `operatorAccess`, `type Confirmation`, `type DeliveryAccess`, `type Dispatch`, `type FeatureChange`, `type Observation`, `type OperatorAccess`, `uuid`
 - [`principal.sql`](../../apps/operator/server/database/principal.sql) — `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.panel_issue`, `firm_access.provision`
+- [`queue.sql`](../../apps/operator/server/database/queue.sql) — `firm_access.operator_queue`
+- [`receive.sql`](../../apps/operator/server/database/receive.sql) — `operator_test.receive`
+- [`set-feature.sql`](../../apps/operator/server/database/set-feature.sql) — `firm_access.panel_set_feature`
 
 ## [`apps/operator/web`](../../apps/operator/web/README.md)
 

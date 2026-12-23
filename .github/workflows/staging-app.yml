@@ -22,7 +22,8 @@ env:
   OPERATION: ${{ inputs.operation }}
   PROJECT: principle-staging-202611
   REGION: us-central1
-  MIGRATION_DIGEST: ${{ vars.STAGING_MIGRATION_DIGEST }}
+  MIGRATION_DIGEST: ${{ vars.STAGING_PRISMA_DIGEST }}
+  MIGRATION_INSTANCE: ${{ vars.STAGING_PRISMA_INSTANCE }}
   REGISTRY: us-central1-docker.pkg.dev
   IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app
 jobs:
@@ -77,6 +78,7 @@ jobs:
       - name: Run checks on the exact main commit
         run: |
           npm ci --ignore-scripts
+          npm run db:generate
           npm test --workspace apps/api
           npm test --workspace apps/web
           npm run build --workspace apps/web

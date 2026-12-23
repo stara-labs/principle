@@ -3,27 +3,13 @@ import { randomBytes } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool } from 'pg';
-import { migrate } from '../../../deploy/database/src/migration-runner.ts';
+import { checkDrift } from '../fixtures/postgres/drift.ts';
 import type { Logins, Roles, Setup } from '../fixtures/access/firm-features.ts';
 import { issuerName, now } from '../fixtures/access/lifecycle.ts';
 import { beginRestoration, hold, seal, withRestoration, type Restoration } from '../fixtures/access/restoration.ts';
 
-async function upgrade(t: TestContext, db: Pool, runner: Pool) {
-  const ledger = async () => (await db.query('SELECT count(*)::int AS entries FROM public.migration_history')).rows[0].entries;
-  assert.equal(await ledger(), 11, 'restoration / upgrade starts with 011');
-  await db.query('ALTER DEFAULT PRIVILEGES FOR ROLE principle_access_owner GRANT EXECUTE ON FUNCTIONS TO initial_operator');
-  try {
-    await assert.rejects(migrate(runner, 'restoration'), /Unexpected migration state/,
-      'restoration / unexpected grants must abort the upgrade');
-  } finally {
-    await db.query('ALTER DEFAULT PRIVILEGES FOR ROLE principle_access_owner REVOKE EXECUTE ON FUNCTIONS FROM initial_operator');
-  }
-  assert.equal(await ledger(), 11, 'restoration / failed migration preserves the ledger');
-  await migrate(runner, 'restoration');
-  await migrate(runner, 'restoration');
-  await migrate(runner, 'features');
-  assert.equal(await ledger(), 12, 'restoration / older requests retain the installed barrier');
-  for (const [reason, change, reset] of [
+async function checkRestorationSchema(t: TestContext, db: Pool, runner: Pool) {
+  await checkDrift(t, db, runner, 'restoration', [
     ['relaxed verifier arguments',
       'ALTER FUNCTION firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea) CALLED ON NULL INPUT',
       'ALTER FUNCTION firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea) STRICT'],
@@ -33,18 +19,10 @@ async function upgrade(t: TestContext, db: Pool, runner: Pool) {
       'REVOKE UPDATE(authentication_after) ON firm_access.organizations FROM initial_operator'],
     ['operator completion', 'GRANT EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) TO initial_operator',
       'REVOKE EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) FROM initial_operator'],
-  ]) {
-    await db.query(change);
-    try {
-      await t.test('restoration / release refuses ' + reason, () => assert.rejects(migrate(runner), /Unexpected migration state/));
-    } finally {
-      await db.query(reset);
-    }
-  }
-  await migrate(runner);
+  ]);
 }
 
-async function permissions(t: TestContext, db: Pool, runner: Pool, logins: Logins, setup: Setup) {
+async function permissions(t: TestContext, db: Pool, logins: Logins, setup: Setup) {
   // Resolve the OID as the fixture owner. Some logins cannot even name
   // this schema, and PostgreSQL can fold a strict call on NULL to NULL.
   const { rows: [routine] } = await db.query("SELECT 'firm_access.seal_restoration(uuid,xid8)'::regprocedure::oid AS id");
@@ -56,11 +34,9 @@ async function permissions(t: TestContext, db: Pool, runner: Pool, logins: Login
       assert.rejects(login.query('UPDATE firm_access.organizations SET authentication_after=NULL WHERE false'), { code: '42501' }));
   }
   const timed = 'firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea)';
-  assert.equal((await logins.verifier.query("SELECT has_function_privilege($1,'EXECUTE') AS allowed",
-    [timed])).rows[0].allowed, false, 'restoration / no implicit verifier grant');
-  // Only the disposable fixture supplies this additional verifier permission.
-  await db.query('GRANT EXECUTE ON FUNCTION ' + timed + ' TO lifecycle_verifier');
-  await migrate(runner);
+  await t.test('restoration / operator has no implicit verifier grant', async () =>
+    assert.equal((await setup.operator.query("SELECT has_function_privilege($1,'EXECUTE') AS allowed",
+      [timed])).rows[0].allowed, false));
 }
 
 function entryPaths({ server, north, member, staff, initial }: Restoration) {
@@ -115,12 +91,12 @@ async function changeStanding(t: TestContext, { server, north, south }: Restorat
   }
 }
 
-async function previousVerifier(t: TestContext, { server, initial }: Restoration) {
+async function missingProofTime(t: TestContext, { server, initial }: Restoration) {
   const { firm, invitation, approval, person } = initial;
   const result = await server.logins.verifier.query(
-    'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) IS NULL AS denied',
+    'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9) IS NULL AS denied',
     [firm, invitation, approval, issuerName, person.tenant, person.subject, person.email, now() + 300, randomBytes(32)]);
-  await t.test('restoration / legacy call without auth_time cannot activate', () => assert.equal(result.rows[0].denied, true));
+  await t.test('restoration / missing auth_time cannot activate', () => assert.equal(result.rows[0].denied, true));
 }
 
 async function rejectedProofs(t: TestContext, scenario: Restoration, duringHold: number) {
@@ -128,7 +104,7 @@ async function rejectedProofs(t: TestContext, scenario: Restoration, duringHold:
   const { db, sign } = server;
   const sessions = () => db.query('SELECT FROM firm_access.sessions WHERE organization_id IN ($1,$2) AND revoked_at IS NULL',
     [north.firm, initial.firm]);
-  await previousVerifier(t, scenario);
+  await missingProofTime(t, scenario);
   const legacy = await server.logins.verifier.query(
     'SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) IS NULL AS denied',
     [issuerName, north.tenant, north.subject, north.email, duringHold, now() + 300, randomBytes(32)]);
@@ -169,13 +145,12 @@ async function freshEntries(t: TestContext, scenario: Restoration) {
 }
 
 // One ordered history keeps the original cookies, unconsumed offers and
-// provider identities across upgrade, two holds and the final fresh returns.
+// provider identities across two holds and the final fresh returns.
 async function checkFirmRestoration(t: TestContext, db: Pool, roles: Roles, logins: Logins, setup: Setup) {
   await withRestoration(db, roles, logins, setup, async scenario => {
     const { server, north, south, initial } = scenario;
-    await upgrade(t, db, roles.runner);
-    await permissions(t, db, roles.runner, logins, setup);
-    assert.equal((await server.post('organization/entry', north)).status, 200, 'restoration / upgrade preserves active session');
+    await permissions(t, db, logins, setup);
+    assert.equal((await server.post('organization/entry', north)).status, 200, 'restoration / active session before hold');
     await hold(db, north.firm);
     const previous = await beginRestoration(db, north.firm);
     await hold(db, north.firm);
@@ -197,4 +172,4 @@ async function checkFirmRestoration(t: TestContext, db: Pool, roles: Roles, logi
   });
 }
 
-export { checkFirmRestoration };
+export { checkFirmRestoration, checkRestorationSchema };

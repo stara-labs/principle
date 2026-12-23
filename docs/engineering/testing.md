@@ -15,7 +15,7 @@ and what remains unverified. Use synthetic inputs and disposable environments.
 | --- | --- | --- |
 | UI | Use the built page and keyboard through completion | Loading, empty and failure states, focus, zoom and accessible feedback |
 | API | Send a request through the server and inspect the response and stored effect | Denial, wrong scope, replay or concurrency where applicable |
-| Database or packaging | Run the packaged command against disposable PostgreSQL | Clean install, upgrade, rerun, rollback, old image and minimum grants |
+| Database or packaging | Run the packaged command against disposable PostgreSQL | Clean install, rerun, schema drift, minimum grants and a compatible recovery image. Test upgrades within Prisma history. |
 | Documentation | Start from both entry points and follow the instructions | Check links, anchors, examples and commands against current scripts |
 
 Record the revision, environment, steps, expected and observed results, and
@@ -201,8 +201,13 @@ change. Then run the same fast check used by [PR CI](../../.github/workflows/pr-
 
 ```sh
 npm ci --ignore-scripts
+npm run db:validate
+npm run db:generate
 npm run check
 ```
+
+Regenerate Prisma Client after changing [the data model](../../deploy/database/prisma/schema.prisma).
+Generation uses the local schema and needs no database connection.
 
 [ESLint](../../eslint.config.mjs) applies recommended JavaScript and typescript-eslint
 rules with zero warnings allowed. The generated web build is excluded.
@@ -276,22 +281,45 @@ bash tests/ops/staging-app-release.test.sh
 node --test tests/ops/staging-candidate.test.mjs tests/ops/staging-smoke.test.mjs
 ```
 
-Follow the [packaged migration proof](../decisions/pri-40-migration-runner.md#disposable-proof)
-to build the candidate and exercise the previous image. With both local tags
-exported, run `node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$DATABASE_TOOLS_IMAGE"`
-to check the workspace packages, both images, the tooling-only 003 inputs
-and the offline smoke configuration failure.
+Run this [packaged check](../../scripts/ci/check-staging-app-image.sh)
+from the repository root with an unused local Compose project name. It builds
+both images, checks the customer routes before and after seeding, and removes
+its temporary Compose volume. The following tests reuse the local images.
 
-Staging updates the image while preserving both job commands. The final image
-copies the verifier from `deploy/staging-smoke/` to a regular file for
-`node src/staging-smoke.mjs`. An image-only link preserves
-`node src/migrate.ts migrate && node src/migrate.ts seed` for protected synthetic
-staging. The packaged service only starts the server. Keep production jobs seed-free.
-See the [deployment boundary](../decisions/pri-40-migration-runner.md#tooling-and-deployment-boundary).
+```sh
+(
+  set -eu
+  export COMPOSE_PROJECT_NAME="principle-review-$$"
+  export PRI20_APP_IMAGE="principle-app:review-$$"
+  export DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools"
+  bash scripts/ci/check-staging-app-image.sh
+  bash tests/ops/migration-runner.test.sh
+  bash tests/ops/staging-onboarding.test.sh
+  node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$DATABASE_TOOLS_IMAGE"
+)
+```
+
+The [migration test](../../tests/ops/migration-runner.test.sh) checks concurrent
+installation, reruns, privilege and catalog drift, migration history and the
+serving role. Set `ROLLBACK_APP_IMAGE` only to a locally available, Prisma-compatible
+candidate to exercise recovery. The pre-transition service cannot read the new
+schema. The [owner rehearsal](../../tests/ops/staging-onboarding.test.sh)
+checks temporary owner access and retirement on disposable clusters.
+
+Only the tools image runs migrations. The customer image starts the API or
+runs `node src/staging-smoke.mjs` in the verification job. Keep production
+jobs seed-free. See the [Prisma decision](../decisions/pri-98-prisma.md)
+and [private staging runbook](../../infra/staging-app/private-db-bootstrap.md)
+before any cutover.
 
 ## Local stack
 
-See the [local stack decision](../decisions/pri-19-local-stack.md) for networking and startup.
+The [Compose definition](../../compose.yaml) starts PostgreSQL 17 on a
+private network. Use a fresh local volume for the Prisma baseline. On first
+initialization PostgreSQL runs [local-roles.sql](../../deploy/database/local-roles.sql).
+The one-shot `migrate` service uses the `database-tools` target and runs
+`node src/migrate.ts migrate && node src/migrate.ts seed`. The API waits for
+that service to exit successfully. The web proxy waits for API readiness.
 
 Use a running Docker daemon, Docker Compose v2 with `up --wait` support, access to
 public image and npm registries, and a free host port 8080. Clone into a uniquely
@@ -308,7 +336,7 @@ docker compose up --build --wait --wait-timeout 120
 ```
 
 Open <http://127.0.0.1:8080/> and look for the heading **Sample record**, key
-`sample-return`, and label `Sample return`. The API runs migration and seed at startup.
+`sample-return`, and label `Sample return`. Starting the API alone never installs or seeds a database.
 Both probes should return HTTP 200 with the JSON shown below.
 
 ```sh
@@ -360,28 +388,42 @@ docker volume ls --quiet --filter "$filter"
 
 ## Synthetic API database
 
-Follow the [release migration decision](../decisions/pri-40-migration-runner.md).
-Append versioned SQL and its SHA-256 manifest entry. Keep applied versions immutable,
-test upgrade and previous-image compatibility, and repair committed schema forward.
-Destructive changes require a verified backup and a successful isolated restore
-rehearsal before approval. Stop promotion on migration failure. If later smoke
-fails, keep or restore the last compatible image.
+For a local run outside Compose, use a new disposable PostgreSQL 17 cluster.
+Follow [repository setup](#repository-checks), then set `DATABASE_URL` to the
+local test database using its disposable owner. Leave `CLOUD_SQL_INSTANCE`
+and `CLOUD_RUN_JOB` unset. Install the test roles once, only on that empty
+local cluster. Do not reuse these credentials or roles outside the fixture.
 
-With `CLOUD_SQL_INSTANCE` unset, set `DATABASE_URL` to the URL of your disposable
-PostgreSQL 17 database. Run
-`npm run migrate --workspace deploy/database` and then `npm run seed --workspace deploy/database`.
-Start the API with `npm start --workspace apps/api`. The migration commits the schema
-and version together. The seed can run again without inserting a duplicate sample.
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f deploy/database/local-roles.sql
+npm run db:migrate
+npm run db:status
+npm run db:seed
+npm start --workspace apps/api
+```
 
-After a migration error, correct the cause and retry. If the schema or version table of
-a disposable database was modified manually and its state is uncertain, recreate that
-fixture and run migration and seed again. If an interrupted integration run leaves a
-container behind, remove only the `principle-api-test-*` container belonging to that run.
+`db:migrate` runs Prisma Migrate through the release wrapper. It does not
+seed the sample. `db:status` reports pending migrations or a failed schema
+check with a nonzero exit. `db:seed` can run again without duplicating the
+sample. Never use the migration login for a deployed API.
 
-`GET /health` reports API liveness. `GET /health/ready` checks the required migration
-version without reading the sample table. Both readiness and sample retrieval share
-a 750 ms per-request
-budget for acquiring a database connection and querying it. The PRI-17 `bootstrap-required`
+The [Prisma baseline](../decisions/pri-98-prisma.md) starts fresh without
+converting the former database. Its initial staging cutover is limited to
+pre-release development and requires separate operator approval of the exact
+target. Keep applied Prisma migrations immutable. Repair committed schema
+forward. Destructive changes require a verified backup and isolated restore
+rehearsal before approval. Stop promotion on failure and preserve evidence.
+Use only an image verified against the installed schema for recovery.
+
+If an interrupted local run leaves uncertain fixture state, recreate only
+that disposable fixture. For an orphaned integration container, identify
+the `principle-api-test-*` container belonging to the interrupted run first.
+
+`GET /health` reports API liveness. `GET /health/ready` checks the singleton
+`database_readiness` row with Prisma Client without reading the sample or
+migration history. The sample endpoint checks readiness and the sample key
+in one read-only snapshot. Both routes have a 750 ms per-request budget that
+includes waiting for a connection, running queries and committing. The PRI-17 `bootstrap-required`
 run `48464638228` for revision `8c1f1a9aab475589892ef5155089e061bb400a7e`
 measured 751.2 ms for the queued and blocked HTTP request and 3.5 ms for the outage
 batch. Set PRI-19's HTTP and Compose probe budgets above the 950 ms integration

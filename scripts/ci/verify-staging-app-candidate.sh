@@ -53,8 +53,8 @@ if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
 fi
 advance migration-image
 # Only an approved infrastructure cutover can change the migration image.
-# Before cutover, preserve the existing frozen 002 job. A tools job always
-# requires its own exact pin, even when rolling back a customer revision.
+# Require a reviewed Prisma tools pin even on app rollback. Before cutover
+# an unset pin holds both release paths before executing the migration job.
 job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json)" || exit 1
 image="$(jq -er '
   .spec.template.spec.template.spec |
@@ -63,22 +63,36 @@ image="$(jq -er '
   select(.command == ["sh","-c"] and .args == ["node src/migrate.ts migrate && node src/migrate.ts seed"]) |
   .image
 ' <<<"$job")" || exit 1
-if [[ -n "${MIGRATION_DIGEST:-}" ]]; then
-  [[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
-  [[ "$image" == "$MIGRATION_DIGEST" ]] || exit 1
-else
-  # Frozen at main 75efdf23, protected staging run 50551930381.
-  [[ "$image" == "us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:4cd8cc11fe7971b2b91d3dd1703b3f17eef8e321723dcb64b8a3297bf2fefb79" ]] || exit 1
-fi
+[[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
+[[ "$image" == "${MIGRATION_DIGEST:-}" ]] || exit 1
+# Never infer the intended database from whichever workload was updated last.
+# Both images require principle_staging in connector mode. Check the private
+# instance before execution, on the completed execution and on the cold revision.
+matches_target() {
+  jq -e --arg instance "$MIGRATION_INSTANCE" '
+    .containers | select(length == 1) | .[0].env |
+    [.[] | select(.name == "CLOUD_SQL_INSTANCE") | .value] == [$instance]
+  ' >/dev/null
+}
+advance database-target
+[[ "${MIGRATION_INSTANCE:-}" =~ ^principle-staging-202611:us-central1:[a-z][a-z0-9-]*$ ]] || exit 1
+jq -ec '.spec.template.spec.template.spec' <<<"$job" | matches_target || exit 1
+jq -ec '.spec.template.spec' <<<"$before" | matches_target || exit 1
 advance migration
-gcloud run jobs execute "$migrate" "${flags[@]}" --wait >/dev/null
+execution="$(gcloud run jobs execute "$migrate" "${flags[@]}" --wait --format=json)"
+advance execution-target
+jq -ec --arg digest "$image" '
+  .spec.template.spec | select(.containers[0].image == $digest)
+' <<<"$execution" | matches_target || exit 1
 migration=confirmed
 advance candidate-update
 gcloud run services update "$service" "${flags[@]}" --image "$DIGEST" --no-traffic --tag "$tag" \
   --revision-suffix "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null
 advance revision-digest
-actual="$(gcloud run revisions describe "$revision" "${flags[@]}" --format='value(status.imageDigest)')"
-[[ "$actual" == "$DIGEST" ]] || exit 1
+cold="$(gcloud run revisions describe "$revision" "${flags[@]}" --format=json)"
+jq -e --arg digest "$DIGEST" '.status.imageDigest == $digest' <<<"$cold" >/dev/null || exit 1
+advance revision-target
+jq -ec '.spec' <<<"$cold" | matches_target || exit 1
 advance candidate-routing
 state="$(gcloud run services describe "$service" "${flags[@]}" --format=json)"
 [[ "$(allocations <<<"$state")" == "$baseline" ]] || exit 1

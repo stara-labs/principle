@@ -1,17 +1,18 @@
+import { enableTestFeatures } from '../fixtures/access/test-features.ts';
 import { resolveFeatures } from '../../../apps/api/src/features.ts';
 import { invitationRoutes } from '../../../apps/api/src/invitations.ts';
 import { reserveLoopback } from '../fixtures/loopback.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { TestContext } from 'node:test';
 import { snapshotFixture } from '../fixtures/access/stale-restore.ts';
-import { checkFirmRestoration } from './firm-restoration.ts';
+import { checkFirmRestoration, checkRestorationSchema } from './firm-restoration.ts';
 import { checkFirmFeatures } from './firm-features.ts';
 import { checkLifecycle } from './membership-lifecycle.ts';
 import { checkMemberData } from './member-data.ts';
 import { checkMemberEntry } from './member-entry.ts';
 import { checkPanel } from './operator-panel.ts';
 import { checkInitialActivation } from './initial-activation.ts';
-import { checkInitialInvitation, type Login } from './initial-invitation.ts';
+import { checkInitialInvitation } from './initial-invitation.ts';
 import { acceptStaffHandoff } from '../fixtures/staff/handoff.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -20,7 +21,8 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createApiServer, loopback } from '../../../apps/api/src/server.ts';
 import { sessionDigest } from '../../../apps/api/src/request-guard.ts';
-import { migrate } from '../../../deploy/database/src/migration-runner.ts';
+import type { Deployment, LoginName } from '../fixtures/postgres/deployment.ts';
+import { checkDrift } from '../fixtures/postgres/drift.ts';
 
 async function activate(db: pg.Pool) {
   const [firm, approval, partner, invite, tenant] = Array.from({ length: 5 }, () => randomUUID());
@@ -30,88 +32,55 @@ async function activate(db: pg.Pool) {
     [approval, partner, email]);
   await db.query('INSERT INTO firm_access.organizations(id,partner_id) VALUES ($1,$2)', [firm, partner]);
   await db.query("INSERT INTO firm_access.identity_tenants VALUES ($1,'example-project',$2)", [firm, tenant]);
+  await enableTestFeatures(db, firm, ['staffInvitations']);
   await db.query(`INSERT INTO firm_access.invitations
     (id,organization_id,approval_id,administrator_name,work_email,issued_at,expires_at)
     VALUES ($1,$2,$3,'Alex',$4,now(),now()+interval '10 minutes')`, [invite, firm, approval, email]);
+  const now = Math.floor(Date.now() / 1000);
   const result = await db.query(`SELECT firm_access.activate($1,$2,$3,'https://securetoken.google.com/example-project',
-    $4,'alex',$5,$6,$7) AS id`, [firm, invite, approval, tenant, email, Math.floor(Date.now()/1000)+600, sessionDigest(token)]);
+    $4,'alex',$5,$6,$7,$8) AS id`, [firm, invite, approval, tenant, email, now, now + 600, sessionDigest(token)]);
   assert.ok(result.rows[0].id);
   return { firm, token };
 }
 
-async function checkInvitationReadGrants(t: TestContext, db: pg.Pool, runner: pg.Pool) {
-  // Simulate a pre-existing named grant that would otherwise survive the rename.
-  const original = 'firm_access.pending_staff(bytea,text,text)';
-  await db.query('GRANT EXECUTE ON FUNCTION ' + original + ' TO invite_migrator');
-  try {
-    await assert.rejects(migrate(runner, 'onboarding'), /Unexpected migration state/,
-      'pre-existing read grant must roll back the upgrade');
-  } finally {
-    await db.query('REVOKE EXECUTE ON FUNCTION ' + original + ' FROM invite_migrator');
-  }
-  await migrate(runner, 'onboarding');
+async function checkMigrationAndRoles(t: TestContext, db: pg.Pool, connect: (name: LoginName) => pg.Pool) {
+  const runner = connect('principle_staging_migrator');
+  const issuer = connect('principle_staff_issuer');
+  const observer = connect('principle_staff_observer');
+  const sender = connect('principle_staff_sender');
+
   const helper = 'firm_access.pending_staff_for_session(bytea,text,text)';
   const wrapper = 'firm_access.pending_staff(bytea,text,text,uuid[])';
-  for (const [label, method, role] of [
-    ['issuer on internal read', helper, 'principle_staff_issuer'],
-    ['unexpected role on internal read', helper, 'invite_migrator'],
-    ['unexpected role on scoped read', wrapper, 'invite_migrator'],
-  ]) {
-    await db.query('GRANT EXECUTE ON FUNCTION ' + method + ' TO ' + role);
-    try {
-      await t.test('invitation grants / reject ' + label, () =>
-        assert.rejects(migrate(runner), /Unexpected migration state/));
-    } finally {
-      await db.query('REVOKE EXECUTE ON FUNCTION ' + method + ' FROM ' + role);
-    }
+  await checkDrift(t, db, runner, 'invitation grants', [
+    ['missing protected issuance receipts',
+      'ALTER TABLE protected_audit.staff_issuance RENAME TO held_receipts',
+      'ALTER TABLE protected_audit.held_receipts RENAME TO staff_issuance'],
+    ['renamed pending offer index',
+      'ALTER INDEX firm_access.pending_staff_address RENAME TO held_index',
+      'ALTER INDEX firm_access.held_index RENAME TO pending_staff_address'],
+    ['issuer reading sessions',
+      'GRANT SELECT ON firm_access.sessions TO principle_staff_issuer',
+      'REVOKE SELECT ON firm_access.sessions FROM principle_staff_issuer'],
+    ['issuer on internal read',
+      `GRANT EXECUTE ON FUNCTION ${helper} TO principle_staff_issuer`,
+      `REVOKE EXECUTE ON FUNCTION ${helper} FROM principle_staff_issuer`],
+    ['runtime on internal read',
+      `GRANT EXECUTE ON FUNCTION ${helper} TO principle_staging_runtime`,
+      `REVOKE EXECUTE ON FUNCTION ${helper} FROM principle_staging_runtime`],
+    ['runtime on scoped read',
+      `GRANT EXECUTE ON FUNCTION ${wrapper} TO principle_staging_runtime`,
+      `REVOKE EXECUTE ON FUNCTION ${wrapper} FROM principle_staging_runtime`],
+    ['issuer delegating scoped read',
+      `GRANT EXECUTE ON FUNCTION ${wrapper} TO principle_staff_issuer WITH GRANT OPTION`,
+      `REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ${wrapper} FROM principle_staff_issuer`],
+  ]);
+
+  for (const [name, pool] of Object.entries({ issuer, observer, sender })) {
+    await t.test(name + ' / no session reads', () =>
+      assert.rejects(pool.query('SELECT * FROM firm_access.sessions'), { code: '42501' }));
+    await t.test(name + ' / no protected issuance reads', () =>
+      assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), { code: '42501' }));
   }
-  await db.query('GRANT EXECUTE ON FUNCTION ' + wrapper + ' TO principle_staff_issuer WITH GRANT OPTION');
-  try {
-    await t.test('invitation grants / issuer cannot delegate the scoped read', () =>
-      assert.rejects(migrate(runner), /Unexpected migration state/));
-  } finally {
-    await db.query('REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION ' + wrapper + ' FROM principle_staff_issuer');
-  }
-  await migrate(runner);
-}
-
-async function checkMigrationAndRoles(t: TestContext, db: pg.Pool, login: Login) {
-  const runner = await login('invite_migrator');
-  await db.query(`GRANT CREATE ON SCHEMA public TO invite_migrator;
-    CREATE ROLE principle_access_owner NOLOGIN;
-    CREATE ROLE principle_audit_owner NOLOGIN;
-    GRANT CREATE ON DATABASE invite_test TO principle_access_owner, principle_audit_owner;
-    GRANT principle_access_owner, principle_audit_owner TO invite_migrator WITH INHERIT FALSE, SET TRUE`);
-  await migrate(runner);
-  await assert.rejects(migrate(runner, true));
-  assert.equal((await db.query("SELECT to_regnamespace('firm_access') AS ns")).rows[0].ns, null);
-
-  const issuer = await login('principle_staff_issuer');
-  const observer = await login('principle_staff_observer');
-  const sender = await login('principle_staff_sender');
-  await migrate(runner, true);
-
-  // A rerun must catch drift in the ledger, schema and grants before onboarding.
-  await db.query('ALTER TABLE protected_audit.staff_issuance RENAME TO held_receipts');
-  await assert.rejects(migrate(runner));
-  await db.query('ALTER TABLE protected_audit.held_receipts RENAME TO staff_issuance');
-  await db.query('ALTER INDEX firm_access.pending_staff_address RENAME TO held_index');
-  await assert.rejects(migrate(runner));
-  await db.query('ALTER INDEX firm_access.held_index RENAME TO pending_staff_address');
-  const { rows: [entry] } = await db.query("DELETE FROM public.migration_history WHERE name LIKE '003-%' RETURNING *");
-  await assert.rejects(migrate(runner));
-  await db.query('INSERT INTO public.migration_history OVERRIDING SYSTEM VALUE VALUES ($1,$2,$3)',
-    [entry.id, entry.name, entry.run_on]);
-  await db.query('GRANT SELECT ON firm_access.sessions TO principle_staff_issuer');
-  await assert.rejects(migrate(runner, true));
-  await db.query('REVOKE SELECT ON firm_access.sessions FROM principle_staff_issuer');
-  await migrate(runner);
-
-  for (const pool of [issuer, observer, sender]) {
-    await assert.rejects(pool.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
-    await assert.rejects(pool.query('SELECT * FROM protected_audit.staff_issuance'), { code: '42501' });
-  }
-  await checkInvitationReadGrants(t, db, runner);
   return { runner, issuer, observer, sender };
 }
 
@@ -262,7 +231,7 @@ async function checkInviteApi(t: TestContext, db: pg.Pool, { firm, token }: Admi
 }
 
 // Only called after verifying the disposable Docker cluster's system identifier.
-async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: string, expectedSystemId: string) {
+async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: string, expectedSystemId: string, release: Deployment) {
   await cluster.query('CREATE DATABASE invite_test');
   const url = new URL(connection);
   url.pathname = '/invite_test';
@@ -278,8 +247,15 @@ async function checkAdminInvites(t: TestContext, cluster: pg.Pool, connection: s
     return pool;
   }
   try {
-    const roles = await checkMigrationAndRoles(t, db, login);
+    await release.prepare(db, 'invite_test');
+    await release.deploy('invite_test', 'migrate');
+    const roles = await checkMigrationAndRoles(t, db, name => {
+      const pool = new pg.Pool({ connectionString: release.url(name, 'invite_test') });
+      pools.push(pool);
+      return pool;
+    });
     const onboarding = await checkInitialInvitation(t, db, login);
+    await checkRestorationSchema(t, db, roles.runner);
     const delivery = mailbox(roles);
     await checkInitialActivation(t, db, login, onboarding, { ...delivery.deps });
     const expected = process.env.INVITE_BROWSER ? ['team@example.test', 'team@example.test'] : [];

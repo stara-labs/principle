@@ -2,7 +2,6 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { certificate } from '../fixtures/identity/certificate.ts';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { mock } from 'node:test';
 import { SignJWT } from 'jose';
 import pg from 'pg';
@@ -63,7 +62,7 @@ async function checkTenantIsolation(db: pg.Pool, operator: pg.Pool, profile: Ide
   await assert.rejects(reader.query('UPDATE firm_access.identity_tenants SET tenant = NULL'), { code: '42501' });
   assert.equal(await verify(valid, target.organization_id, target.invitation_id), null);
   await map(target.organization_id, 'tenant-b');
-  return { target, approval };
+  return target;
 }
 
 async function checkAccountStanding(t: TestContext, db: pg.Pool, profile: IdentityProfile) {
@@ -147,19 +146,15 @@ async function checkClaims(t: TestContext, profile: IdentityProfile) {
   assert.equal(await verify(valid), null);
 }
 
-async function checkWithdrawnApprovals(db: pg.Pool, profile: IdentityProfile,
-  target: Target, targetProof: string, approval: string) {
+async function checkWithdrawnOffers(db: pg.Pool, profile: IdentityProfile) {
   const { first, valid, verify } = profile;
   try {
-    await db.query('UPDATE firm_access.approvals SET retired = true WHERE id = $1', [approval]);
-    assert.equal(await verify(targetProof, target.organization_id, target.invitation_id), null);
     await db.query('UPDATE firm_access.invitations SET cancelled_at = now() WHERE id = $1', [first.id]);
     assert.equal(await verify(valid), null);
     await db.query(`UPDATE firm_access.invitations SET cancelled_at = NULL,
       issued_at = now() - interval '10 minutes', expires_at = now() - interval '5 minutes' WHERE id = $1`, [first.id]);
     assert.equal(await verify(valid), null);
   } finally {
-    await db.query('UPDATE firm_access.approvals SET retired = false WHERE id = $1', [approval]);
     await db.query(`UPDATE firm_access.invitations SET issued_at = now(), expires_at = now() + interval '5 minutes'
       WHERE id = $1`, [first.id]);
   }
@@ -178,6 +173,10 @@ async function activateVerifiedAccounts(t: TestContext, db: pg.Pool, operator: p
   const sessions = await checkActivation(t, {
     db, operator, service: reader, readAccount, issuedAt: now, first, target,
     firstProof: valid, targetProof, forwarded, passwordOnly,
+    freshProof: () => {
+      const authenticated = Math.floor(Date.now() / 1000);
+      return sign({ firebase: { ...firebase, tenant: 'tenant-b' }, auth_time: authenticated, iat: authenticated });
+    },
   });
   await checkActivationHandoff(t, db, operator, reader, { ...account, tenant: handoff.tenant },
     handoffProof, passwordOnlyHandoff);
@@ -185,7 +184,6 @@ async function activateVerifiedAccounts(t: TestContext, db: pg.Pool, operator: p
 }
 
 async function checkIdentity(t: TestContext, db: pg.Pool, operator: pg.Pool, connection: string, first: Invitation) {
-  const migration = await readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/identity.sql', import.meta.url), 'utf8');
   const url = new URL(connection);
   url.username = 'identity_reader';
   url.password = randomUUID();
@@ -195,13 +193,10 @@ async function checkIdentity(t: TestContext, db: pg.Pool, operator: pg.Pool, con
   try {
     profile = await identityProfile(first, reader);
     await db.query(`
-      SET ROLE access_owner;
-      ${migration}
-      RESET ROLE;
       CREATE ROLE identity_reader LOGIN PASSWORD '${url.password}';
       GRANT USAGE ON SCHEMA firm_access TO identity_reader;
     `);
-    const { target, approval } = await checkTenantIsolation(db, operator, profile);
+    const target = await checkTenantIsolation(db, operator, profile);
     // All proof checks are read-only. Only the subsequent activation consumes an offer.
     const invitations = async () => (await db.query('SELECT * FROM firm_access.invitations ORDER BY id')).rows;
     const before = await invitations();
@@ -209,7 +204,7 @@ async function checkIdentity(t: TestContext, db: pg.Pool, operator: pg.Pool, con
     const targetProof = await checkProofScope(profile, target, expected);
     await checkClaims(t, profile);
     assert.deepEqual(await invitations(), before);
-    await checkWithdrawnApprovals(db, profile, target, targetProof, approval);
+    await checkWithdrawnOffers(db, profile);
     sessions = await activateVerifiedAccounts(t, db, operator, profile, target, targetProof);
   } finally {
     profile?.keys.mock.restore();

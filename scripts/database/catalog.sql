@@ -27,7 +27,7 @@ WITH tables AS (
   WHERE i.indisunique AND i.indisvalid AND NOT i.indisprimary
 )
 SELECT json_build_object(
-  'version', (SELECT max(id) FROM public.migration_history),
+  'version', (SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL),
   -- Detect changes that a crow's foot cannot express, e.g. a different
   -- referenced key, delete action, check or partial unique predicate.
   'rules', (SELECT encode(sha256(convert_to(json_agg(ROW(t.name, d.definition)

@@ -49,17 +49,19 @@ builds a standalone non-root service and a separately inspectable web
 bundle. Only the shared style tokens and font license cross from the customer
 web tree. Follow the [deployment contract](operator-service.md) before
 enabling the listener. There is no provisioning executable or deployed
-operator service. The database tools
-retain schema installation only. The identity host, database owners and
-delivery adapter remain privileged trust boundaries. Restrict and monitor
-their access independently.
+operator service. The database tools install the schema and can seed
+a synthetic sample. They cannot issue an invitation. The identity host,
+database owners and delivery adapter remain privileged trust boundaries.
+Restrict and monitor their access independently.
 
-The [tooling-only migration](../../deploy/database/migrations/004-initial-delivery.sql)
-requires explicit `node src/migrate.ts migrate-onboarding` in the database-tools
-image with the [003 prerequisites](../../tests/integration/api/PRI-40.md).
-It installs 003 first when needed. Default installations remain at 002.
-Keep the upgraded tools for reruns and fixes. Do not run a shared job
-against an upgraded database. Follow the [rollback and restore gates](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+The [Prisma baseline](../decisions/pri-98-prisma.md) installs the
+[operator routines](../../deploy/database/prisma/migrations/20261222100000_operator_panel/migration.sql)
+with the rest of the schema. The dedicated database-tools image runs the
+migration. The first [staging cutover](../../infra/staging-app/private-db-bootstrap.md)
+requires separate operator approval for the exact pre-release development
+target. Use a fresh database without importing prior data. Keep the customer
+and operator hosts offline until the schema, roles and selected images are
+verified together.
 
 Protected delivery observations reference the original provisioning receipt,
 inherit its retention and holds, and preserve the verification reference and
@@ -111,9 +113,8 @@ sign-in the server checks exact email, current standing, tenant and TOTP before
 returning the firm name. The explicit accept action rechecks identity and
 uses the [activation repository](../../apps/api/src/database/activation.repository.ts)
 to read the exact invitation before and after the account lookup. A separate
-autocommit call runs the locked activation transaction. The [005 label function](../../deploy/database/migrations/005-initial-confirmation.sql)
-is restricted to the trusted verifier in the exercise. The same opt-in
-onboarding command now installs through [008](../../deploy/database/migrations/008-invitation-rollout.sql). The ordinary job stays at 002.
+autocommit call runs the locked activation transaction. The [label function](../../deploy/database/prisma/migrations/20261222080000_firm_provisioning/migration.sql)
+is restricted to the trusted verifier in the exercise.
 
 Only a confirmed commit sets the Secure, HttpOnly, host-only, SameSite=Strict
 cookie. Neither response body nor persistent browser storage holds the handle.
@@ -135,9 +136,9 @@ The composed host serves `/sign-in`. Provide the tenant code through the
 established onboarding contact. It selects the managed challenge only. A
 fresh password and TOTP proof must still match the current provider record
 and locked active membership in that exact firm. The administrator-only
-path uses [sign_in](../../deploy/database/migrations/007-return.sql) through
+path uses [sign_in](../../deploy/database/prisma/migrations/20261222130000_firm_entry/migration.sql) through
 the restricted verifier.
-No login is granted by the migration. Keep the host disabled pending approval.
+The migration grants no verifier login. Keep the host disabled pending approval.
 
 The [verifier repository](../../apps/api/src/database/activation.repository.ts)
 requires exactly one confirmed membership before returning a new handle.
@@ -164,7 +165,7 @@ candidate without disabling its audit writer. Use a controlled test boundary
 and restricted evidence. Operational callbacks alone cannot prove commit.
 
 
-Migration 005 locks the handoff on consumption so late failure cannot pass
+The activation transaction locks the handoff on consumption so late failure cannot pass
 the earlier label check and commit access.
 
 ## Organization home · PRI-37
@@ -172,7 +173,7 @@ the earlier label check and commit access.
 On confirmed activation, the browser replaces the invitation page with
 `/organization`. The shell contains no firm data. The [entry handler](../../apps/api/src/organization.ts)
 uses only the host cookie to resolve the administrator through the existing
-locked session guard. [Migration 006](../../deploy/database/migrations/006-organization-entry.sql)
+locked session guard. [The entry function](../../deploy/database/prisma/migrations/20261222130000_firm_entry/migration.sql)
 uses the approved name tied to that membership’s original invitation.
 A failed protected entry receipt prevents disclosure. The new event uses
 the existing core retention, hold and restricted historical-email controls.
@@ -182,12 +183,12 @@ must explicitly enable organization entry. In the disposable rehearsal only Sout
 can invite. An excluded administrator can still use home and sign out. The panel
 reuses PRI-40 and the server independently enforces
 [availability and authorization](standards.md#feature-availability-and-authorization)
-on direct requests. For a restricted rollout, 008 checks the verified session's
+on direct requests. For a restricted rollout, the [invitation routine](../../deploy/database/prisma/migrations/20261222140000_staff_invitations/migration.sql) checks the verified session’s
 firm and records excluded list requests in protected history before any offer
 read. The issuer keeps one executable invitation read function. Only the access
 owner can call its internal helper. Keep the upgraded schema and compatible
-tools during rollback. Withdraw the protected routes before reverting to a
-server that does not understand the rollout.
+tools during rollback. Withdraw protected routes first.
+Only use a server compatible with the installed schema and rollout rules.
 The standalone staff page is disabled in this host. An unconfirmed resend
 keeps its request ID across panel toggles until resolved or dismissed.
 
@@ -221,18 +222,17 @@ that restoring a revoked membership cannot renew its session.
   authorized onboarding. Preflight requires no partner participation.
 
 Only the loopback test supplies a dedicated entry login and the optional
-handlers. The serving image includes inactive customer browser assets, excludes the
-entry handler and carries only migrations 001–002. The dedicated database
-tools image also carries the opt-in migrations. No serving routes or live grants are enabled.
+handlers. The serving image includes inactive customer
+browser assets. It excludes the entry handler, migration CLI and migrations.
+Installing the schema does not register entry routes or provision a user account.
 
 Run the [disposable rehearsal and internal qualification walkthrough](qualification.md) before candidate review.
 
 ## Firm Member entry · PRI-41
 
 **Disabled by default.** The [protected candidate](../../apps/api/src/onboarding.ts)
-uses the dedicated database tools’ `migrate-members` profile through
-[009](../../deploy/database/migrations/009-members.sql) and separate verifier
-and home connections. Only the disposable test composes the full journey.
+uses the [staff acceptance routines](../../deploy/database/prisma/migrations/20261222160000_staff_acceptance/migration.sql)
+with separate verifier and home connections. Only the disposable test composes the full journey.
 The default listener does not register `/join` or the member APIs.
 
 Engineering owns the temporary `memberEntry` rollout for PRI-41. For one
@@ -309,15 +309,15 @@ The rendered action uses 8px. This discrepancy remains open for Design.
 Before exposure, require independent verification, [candidate qualification](qualification.md),
 real managed-provider and mailbox checks, assistive technology evidence
 and human approval. For rollback disable the member composition, stop
-dispatching links and follow authorized session revocation. Keep the upgraded
-ledger, compatible tools, consumed offers and protected history. Follow the
-[forward repair and restore rules](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+dispatching links and follow authorized session revocation. Retain the Prisma migration
+history, compatible tools, consumed offers and protected history. Follow the
+[forward repair and restore rules](../decisions/pri-98-prisma.md).
 
 ## Staff access changes (PRI-39)
 
 Engineering owns the default-off `membershipManagement` rollout for PRI-39.
 The [protected candidate](../../apps/api/src/onboarding.ts) requires organization
-entry, the [010 migration and restricted roles](database.md#membership-lifecycle-upgrade),
+entry, the [membership routines](../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql) and restricted roles,
 separate manager and observer pools and a trusted firm notification adapter.
 Only the disposable rehearsal provides these dependencies. The shared web
 bundle contains the UI. The customer service excludes the handlers.
@@ -352,7 +352,7 @@ denial for an excluded actor before looking up any target.
    An unknown handle or outage cannot establish access loss. For a lost
    change reply, refresh the staff list before acting. Never retry blindly.
 
-The [transaction](../../deploy/database/migrations/010-membership-lifecycle.sql)
+The [transaction](../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql)
 serializes with invitation acceptance. It requires protected evidence before
 commit. A failure rolls back the transition, sessions, offers and command
 record. A confirmed replay reports a historical acknowledgment only. After
@@ -381,5 +381,5 @@ Before enablement qualify current managed identity, the approved firm channel,
 dispatch recovery, assistive technology and independent candidate review.
 Role changes, policy editing and exceptional recovery are separate controls.
 For rollback omit the setting and restart. Keep every cutoff, receipt
-and the upgraded ledger intact. Retire the switch only after full rollout
+and the Prisma migration history intact. Retire the switch only after full rollout
 approval and rollback review. Keep per-request authorization in place.

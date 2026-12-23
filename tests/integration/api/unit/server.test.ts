@@ -1,5 +1,6 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -12,13 +13,20 @@ import pg from 'pg';
 import { createDatabase, databaseDeadlineMs, sampleRecordKey } from '../../../../apps/api/src/db.ts';
 import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 
+// The adapter measures elapsed time independently of its timer. Advance both
+// clocks together so Prisma startup on a busy host cannot race a simulated wait.
+function controlReadClock(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
+}
+
 test('database discards a client acquired after the request deadline', async (t) => {
   const release = t.mock.fn();
   const query = t.mock.fn(() => {});
   const client = Object.assign(new EventEmitter(), { release, query });
   const acquisition = Promise.withResolvers<typeof client>();
   const connect = t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  controlReadClock(t);
 
   const database = createDatabase(new pg.Pool());
   t.after(() => database.close());
@@ -41,15 +49,18 @@ test('database discards a client whose record query stalls at the shared deadlin
   const release = t.mock.fn();
   const queryStarted = Promise.withResolvers<void>();
   const stalledQuery = Promise.withResolvers<never>();
-  const query = t.mock.fn(async (_sql: string, values: unknown[] = []) => {
-    if (!values.includes(sampleRecordKey)) return;
+  const query = t.mock.fn(async (sql: string | { values: unknown[] }) => {
+    if (typeof sql === 'string') return;
+    if (!sql.values.includes(sampleRecordKey)) {
+      return { fields: [{ name: 'id', dataTypeID: pg.types.builtins.INT4 }], rows: [[1]] };
+    }
     queryStarted.resolve();
     return stalledQuery.promise;
   });
   const client = Object.assign(new EventEmitter(), { release, query });
   const acquisition = Promise.withResolvers<typeof client>();
   t.mock.method(pg.Pool.prototype, 'connect', () => acquisition.promise);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  controlReadClock(t);
 
   const database = createDatabase(new pg.Pool());
   t.after(() => database.close());
@@ -59,8 +70,8 @@ test('database discards a client whose record query stalls at the shared deadlin
   const poolWaitMs = 250;
   t.mock.timers.tick(poolWaitMs);
   acquisition.resolve(client);
-  await queryStarted.promise;
-  await t.test('record read starts after transaction and timeout setup', () => assert.equal(query.mock.callCount(), 3));
+  await Promise.race([queryStarted.promise, read.then(() => assert.fail('expected the sample query to stall'))]);
+  await t.test('record read follows transaction, timeout and readiness', () => assert.equal(query.mock.callCount(), 4));
 
   t.mock.timers.tick(databaseDeadlineMs - poolWaitMs - 1);
   const earlyReleases = release.mock.callCount();

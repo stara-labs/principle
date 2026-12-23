@@ -1,67 +1,11 @@
 #!/usr/bin/env bash
-# Rehearse the supported 002 to 008 operator setup on two independent clusters.
+# Rehearse the Prisma operator setup on two independent clusters.
 # The fixture administrator inspects privileges. Only the named owner runs setup.
 set -Eeuo pipefail
 trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
 cd "$(dirname "$0")/../.."
 source tests/ops/onboarding-scripts.sh
 : "${DATABASE_TOOLS_IMAGE:?set the local packaged database tools image}"
-
-sql() {
-  docker exec -i "$cid" psql -XAtq -v ON_ERROR_STOP=1 -d principle_staging "$@"
-}
-
-fixture_sql() { sql -U postgres -c "$1"; }
-
-# Bash 3.2 can continue after a failed [[ ... ]] even with errexit.
-fail_check() {
-  printf 'Onboarding check failed: %s\n' "$1" >&2
-  exit 1
-}
-
-expect() {
-  local label=$1 query=$2 expected=$3 actual
-  echo "$label"
-  actual=$(fixture_sql "$query")
-  [[ "$actual" == "$expected" ]] || fail_check "$label"
-}
-
-owner_script() {
-  local file=$1 principal=${2:-bootstrap_owner} owner=${3:-$owner_oid} database=${4:-$database_oid}
-  sql -U "$principal" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/$file"
-}
-
-migration() {
-  echo "Running packaged $1" >&2
-  docker run --rm --pull never --network "container:$cid" \
-    -e DATABASE_URL=postgresql://principle_staging_migrator@127.0.0.1/principle_staging \
-    "$DATABASE_TOOLS_IMAGE" node src/migrate.ts "$1"
-}
-
-start_fixture() {
-  cid=$(docker run --rm -d --pull never --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17)
-  trap 'docker rm -fv "$cid" >/dev/null' EXIT
-  for ((i=0; i<45; i++)); do
-    if docker exec "$cid" pg_isready -q -h 127.0.0.1 -U postgres -d postgres; then break; fi
-    sleep 1
-  done
-  [[ $i -lt 45 ]] || { echo 'Disposable PostgreSQL failed to start.' >&2; exit 1; }
-  sql -U postgres -d postgres <<'SQL'
-CREATE ROLE bootstrap_owner LOGIN CREATEROLE NOSUPERUSER;
-CREATE DATABASE principle_staging OWNER bootstrap_owner;
-SQL
-  sql -U bootstrap_owner < infra/staging-app/bootstrap-roles.sql
-  sql -U bootstrap_owner <<'SQL'
-ALTER ROLE principle_staging_migrator LOGIN;
-ALTER ROLE principle_staging_runtime LOGIN;
-SQL
-  owner_oid=$(fixture_sql "SELECT 'bootstrap_owner'::regrole::oid")
-  database_oid=$(fixture_sql "SELECT oid FROM pg_database WHERE datname=current_database()")
-  copy_onboarding_scripts "$cid"
-  migration migrate
-  migration seed
-  expect 'Ordinary release stops at 002' 'SELECT count(*) FROM public.migration_history' 2
-}
 
 expect_rejection() {
   local label=$1 reason=$2 output status
@@ -131,28 +75,44 @@ check_retirement() {
     expect "Owner cannot switch into $role" "SELECT pg_has_role('bootstrap_owner','$role','SET')" f
   done
   expect 'Owner has no ledger read grant' \
-    "SELECT has_table_privilege('bootstrap_owner','public.migration_history','SELECT')" f
+    "SELECT has_table_privilege('bootstrap_owner','public._prisma_migrations','SELECT')" f
 }
 
-ledger() { fixture_sql 'SELECT id, name, run_on FROM public.migration_history ORDER BY id'; }
-
-failed_upgrade() (
+failed_install() (
   start_fixture
   check_preparation_guards
+  fixture_sql 'CREATE TABLE public.unexpected (id integer)'
+  expect_rejection 'Fresh installation refuses an existing schema' \
+    'Expected an empty staging database before Prisma setup' staging-app/prepare-onboarding.sql
+  fixture_sql 'DROP TABLE public.unexpected'
   owner_script staging-app/prepare-onboarding.sql
-  local baseline failure
-  baseline=$(ledger)
-  # Reserve a required schema name in this disposable cluster to interrupt 003.
-  fixture_sql 'CREATE SCHEMA protected_audit'
-  echo 'Onboarding stops on an existing schema'
-  if failure=$(trap - ERR; migration migrate-onboarding 2>&1); then
-    echo 'Unexpected onboarding success' >&2
-    exit 1
+  # Interrupt the first application migration between two CREATE statements.
+  # Prisma records a failed attempt, but the transaction must leave no tables.
+  sql -U postgres <<'SQL'
+CREATE FUNCTION fail_fixture() RETURNS event_trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF to_regclass('public.synthetic_records') IS NOT NULL THEN
+    RAISE EXCEPTION 'private fixture detail';
+  END IF;
+END $$;
+CREATE EVENT TRIGGER reject_fixture ON ddl_command_end WHEN TAG IN ('CREATE TABLE')
+  EXECUTE FUNCTION fail_fixture();
+SQL
+  local failure
+  if failure=$(trap - ERR; migration migrate 2>&1); then
+    fail_check 'Unexpected migration success'
   fi
-  [[ "$failure" == *'Database migrate-onboarding failed.'* ]] || fail_check 'Missing onboarding migration rejection'
-  echo 'Failed migration preserves the 002 history'
-  [[ $(ledger) == "$baseline" ]] || fail_check 'Failed migration changed the 002 ledger'
+  [[ "$failure" == 'Database migrate failed.' ]] || fail_check 'Expected bounded migration failure'
+  expect 'One failed attempt is visible to the migration owner' \
+    'SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL' 1
+  expect 'Failed migration rolls back readiness' "SELECT to_regclass('public.database_readiness') IS NULL" t
+  expect 'Failed migration rolls back records' "SELECT to_regclass('public.synthetic_records') IS NULL" t
   expect 'Failed migration leaves no firm schema' "SELECT to_regnamespace('firm_access') IS NULL" t
+  fixture_sql 'DROP EVENT TRIGGER reject_fixture; DROP FUNCTION fail_fixture()'
+  if failure=$(trap - ERR; migration migrate 2>&1); then
+    fail_check 'Unresolved attempt must prevent a blind retry'
+  fi
+  [[ "$failure" == 'Database migrate failed.' ]] || fail_check 'Expected bounded failed-attempt rejection'
   owner_script staging-app/retire-onboarding-grants.sql
   check_retirement
   echo 'Recovery can safely repeat retirement after losing the confirmation'
@@ -178,14 +138,15 @@ check_operator_setup() {
   check_retirement
 }
 
-successful_upgrade() (
+successful_install() (
   start_fixture
   owner_script staging-app/prepare-onboarding.sql
   check_staff
-  migration migrate-onboarding
-  expect 'Direct onboarding upgrade ends at 008' 'SELECT count(*) FROM public.migration_history' 8
-  local upgraded
-  upgraded=$(ledger)
+  migration migrate
+  migration status
+  expect 'All applications remain unseeded until requested' 'SELECT count(*) FROM public.synthetic_records' 0
+  local installed
+  installed=$(ledger)
   reject_identity 'Retirement checks the approved owner OID' staging-app/retire-onboarding-grants.sql bootstrap_owner 0
   expect_rejection 'Bootstrap refuses outstanding migration privileges' \
     'Retire migration privileges before operator setup' staging-admin/bootstrap.sql
@@ -193,10 +154,9 @@ successful_upgrade() (
   check_retirement
   reject_identity 'Bootstrap checks the approved database OID' staging-admin/bootstrap.sql bootstrap_owner "$owner_oid" 0
   check_operator_setup
-  migration migrate
-  migration seed
-  echo 'Follow-on release preserves the 008 ledger'
-  [[ $(ledger) == "$upgraded" ]] || fail_check 'Follow-on release changed the 008 ledger'
+  tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed'
+  echo 'Follow-on release preserves Prisma history'
+  [[ $(ledger) == "$installed" ]] || fail_check 'Follow-on release changed Prisma history'
   echo 'Customer runtime can still read the sample'
   local sample
   sample=$(sql -U principle_staging_runtime -c "SELECT label FROM public.synthetic_records WHERE key='sample-return'")
@@ -204,5 +164,5 @@ successful_upgrade() (
   sql -U postgres < tests/ops/operator-sink.sql
 )
 
-failed_upgrade
-successful_upgrade
+failed_install
+successful_install

@@ -1,3 +1,4 @@
+import { enableTestFeatures } from './test-features.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -63,7 +64,7 @@ async function restrictedLogins(db: Pool, login: Login) {
     GRANT USAGE ON SCHEMA protected_audit TO lifecycle_notices;
     GRANT EXECUTE ON FUNCTION protected_audit.observe_membership_notice(uuid,text) TO lifecycle_notices;
     GRANT EXECUTE ON FUNCTION firm_access.initial_context(uuid,uuid),firm_access.initial_label(uuid,uuid),
-      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea),firm_access.staff_context(uuid,uuid,text,text[]),
+      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea),firm_access.staff_context(uuid,uuid,text,text[]),
       firm_access.accept_staff(uuid,uuid,text,text,text,text,bigint,bigint,bytea,text,text[]),
       firm_access.sign_in(text,text,text,text,bigint,bigint,bytea),
       firm_access.sign_in_with_members(text,text,text,text,bigint,bigint,bytea,text[]) TO lifecycle_verifier;
@@ -194,6 +195,7 @@ function teamFactory(db: Pool, setup: Setup, identity: ReturnType<typeof identit
     const { person, firm, invitation } = await inviteAdministrator(label);
     const admin = await enter(person, firm, await post('initial/activation', undefined,
       { token: await sign(person), firm, invitation }));
+    await enableTestFeatures(db, firm, ['staffInvitations', 'memberEntry', 'membershipManagement']);
     const backup = await staff(admin, 'Harper');
     // PRI-72 is separate. Only the disposable owner establishes the second
     // administrator and backdates both sessions for the MFA freshness checks.

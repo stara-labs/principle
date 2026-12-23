@@ -14,9 +14,20 @@
     "hooks:install": "node scripts/docs/install-hook.mjs",
     "docs:generate": "node scripts/docs/guides.ts --write",
     "docs:check": "node scripts/docs/guides.ts --check",
+    "db:generate": "prisma generate --config deploy/database/prisma.config.ts",
+    "db:validate": "prisma validate --config deploy/database/prisma.config.ts",
+    "db:new": "prisma migrate dev --create-only --config deploy/database/prisma.config.ts",
+    "db:migrate": "node deploy/database/src/migrate.ts migrate",
+    "db:status": "node deploy/database/src/migrate.ts status",
+    "db:seed": "node deploy/database/src/migrate.ts seed",
+    "db:studio": "prisma studio --config deploy/database/prisma.config.ts",
     "db:erd": "bash tests/ops/database-diagrams.sh --write",
     "db:erd:check": "bash tests/ops/database-diagrams.sh --check",
     "coverage": "node scripts/ci/coverage.mjs"
+  },
+  "overrides": {
+    "@prisma/config@7.10.1": { "effect": "3.22.6" },
+    "prisma@7.10.1": { "mysql2": "3.27.0" }
   },
   "devDependencies": {
     "@bcoe/v8-coverage": "1.0.2",

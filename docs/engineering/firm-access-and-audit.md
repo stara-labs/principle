@@ -2,9 +2,13 @@
 
 ## Initial firm provisioning (PRI-36)
 
-**Disabled in every environment.** The [version 003 inputs](../../deploy/database/migrations/003-staff-invitations/)
-are packaged only in the database tooling target. The serving image retains
-the default 001/002 job and has no staff route registration. The
+**Disabled in every environment.** Only the database-tools image ships
+the [Prisma migrations](../../deploy/database/prisma/migrations/).
+Installing the schema neither registers customer routes nor enables
+operator access. The [initial transition](../decisions/pri-98-prisma.md)
+requires a fresh pre-release development database. No old data is converted.
+Any [staging cutover](../../infra/staging-app/private-db-bootstrap.md)
+requires separate operator approval for the exact target. The
 [disposable proof](../../tests/integration/api/PRI-40.md) uses synthetic identities
 and separate database principals. The identity verifier is a source-only dependency of the opt-in activation handler.
 The separate [test exercises](../decisions/pri-56-test-isolation.md)
@@ -50,10 +54,10 @@ Membership, session, firm data access or emergency powers are created.
    direct operator SQL shell or public endpoint. Bind the authenticated subject
    to a backend-only connection with queue and session-checked confirmation
    access. Never grant direct provisioning. Revoke mappings before retiring accounts.
-2. Review a separate approval administration path and release migration,
-   owner privileges, database defaults and recovery. Install no grants by
-   default. For rollback disable invocation and retain evidence and IDs.
-3. Integrate [PRI-52](https://linear.app/principle-tax/issue/PRI-52) protected
+2. Review a separate approval administration path, the release migration,
+   owner privileges, database defaults and recovery. Keep direct provisioning
+   unavailable to operator logins. For rollback disable invocation and retain evidence and IDs.
+3. Qualify [PRI-52](https://linear.app/principle-tax/issue/PRI-52) protected
    audit storage. Local receipts share the transaction and owner. They cannot
    attest to rejected connections, pre-entry errors, aborts or owner tampering.
    Independently retain attempts and restrict historical verified email for
@@ -62,12 +66,14 @@ Membership, session, firm data access or emergency powers are created.
 
 ## Protected provisioning audit (PRI-52, first review)
 
-[Pending audit migration](../../deploy/database/migrations/003-staff-invitations/audit.sql) is exercised in the [disposable test](../../tests/integration/api/audit.ts)
-after firm-access.sql. Its separate non-login owner needs column-level reads
-for attribution, an Organization reference and installation-only database
-CREATE and receipt TRIGGER privileges. See the test for exact grants and
-revocations. Review default privileges and role inheritance before any use.
-Neither application logins nor the provisioning owner get audit table access.
+The [onboarding audit functions](../../deploy/database/prisma/migrations/20261222060000_audit_onboarding/migration.sql)
+and [triggers](../../deploy/database/prisma/migrations/20261222200000_invariant_triggers/migration.sql)
+are installed together with the schema. The [disposable test](../../tests/integration/api/audit.ts)
+checks attribution and failure handling. The separate non-login audit owner
+needs restricted reads for attribution and an Organization reference.
+Review temporary installation privileges, default privileges and role
+inheritance before use. Neither application logins nor the provisioning
+owner get audit table access.
 
 The trigger treats a success receipt as a signal. It verifies the session
 operator and the invitation, approval and Organization relationship while
@@ -100,9 +106,10 @@ Before closing PRI-52 or enabling this path:
 
 ## Audit expiry and case holds (PRI-52, second review)
 
-[retention.sql](../../deploy/database/migrations/003-staff-invitations/retention.sql) is disabled. The [disposable PostgreSQL 17
-suite](../../tests/integration/api/retention.ts) installs it as the audit
-owner after audit.sql and staff-issue-audit.sql. No jobs, grants, application routes or live migration.
+The [retention functions](../../deploy/database/prisma/migrations/20261222050000_audit_retention/migration.sql)
+belong to the audit owner. The [disposable PostgreSQL 17 suite](../../tests/integration/api/retention.ts)
+exercises them. Installation authorizes no purge job, case operator or
+application route.
 
 - `protected_audit.purge(firm)` uses the calling statement's start time
   (`statement_timestamp()`), fixed even across a lock wait. In UTC, delete
@@ -177,8 +184,9 @@ remote account through SQL commit or revoke existing sessions. Before enabling
 this path, qualify provider propagation and the race between lookup and commit
 under PRI-66, including revocation during activation and subsequent access.
 
-Install [identity.sql](../../deploy/database/migrations/003-staff-invitations/identity.sql) only after firm-access.sql in the disposable
-suite. It grants nothing by default. Verification alone needs schema usage and execute
+The [invitation context](../../deploy/database/prisma/migrations/20261222080000_firm_provisioning/migration.sql)
+is available only to a separately authorized login. Verification alone
+needs schema usage and execute
 on initial_context only. That function can reveal the invited address, so
 restrict it to the trusted service. The integration test requires OpenSSL,
 creates a temporary signing key in memory and substitutes the certificate
@@ -199,10 +207,11 @@ invitation or establish continuing authorization.
 ## Initial Administrator activation (PRI-58)
 
 Disabled everywhere. The [disposable exercise](../../tests/integration/api/activation.ts)
-loads [activation.sql](../../deploy/database/migrations/003-staff-invitations/activation.sql) as the access owner after identity.sql and
-[activation-audit.sql](../../deploy/database/migrations/003-staff-invitations/activation-audit.sql) as the protected owner after audit.sql
-and activation.sql. Version 003 includes these definitions without granting
-activation to staff command roles. Review installation order and privileges before use.
+runs [activation](../../deploy/database/prisma/migrations/20261222090000_initial_activation/migration.sql)
+under the access owner and records evidence through the
+[protected writer](../../deploy/database/prisma/migrations/20261222060000_audit_onboarding/migration.sql).
+Staff command roles have no permission to activate an administrator.
+Review installation order and privileges before use.
 
 Call `activateFirstAdmin(pool, organizationId, invitationId, idToken, readAccount)` on the
 trusted server with a dedicated autocommit pool. The server verifies the token
@@ -215,9 +224,10 @@ Under READ COMMITTED one statement locks the approval, active Organization,
 invitation, tenant mapping and any existing scoped Identity. It checks time
 after locking. The exact issuer, tenant, subject and verified work address must
 agree. A conflicting binding fails closed. Provisioned firms start active.
-The 003 Membership table allows only the initial Administrator per
-Organization. The [member upgrade](#firm-member-acceptance-pri-41) keeps that
-initial invitation unique. Consumption is terminal even if access changes.
+The [initial membership index](../../deploy/database/prisma/migrations/20261222023000_members_and_staff/migration.sql)
+allows one initial administrator activation per Organization. Staff can
+join the same firm by [separate invitation](#firm-member-acceptance-pri-41).
+Consumption is terminal even if access changes.
 
 The winner gets Organization and Membership IDs and a fresh opaque session
 token after commit. Only its SHA-256 digest is stored, with initial one-hour
@@ -240,8 +250,9 @@ and preserve consumed invitations and evidence on rollback.
 ## Protected request guard (PRI-61)
 
 Disabled. The [disposable HTTP exercise](../../tests/integration/api/request-guard.ts)
-loads [request-guard.sql](../../deploy/database/migrations/003-staff-invitations/request-guard.sql) after activation.sql as the access
-owner. No route, login, grant or startup migration is registered. The test
+uses the [session authority functions](../../deploy/database/prisma/migrations/20261222110000_session_authority/migration.sql)
+under restricted test grants. The serving API does not install the schema
+or register this route. The test
 header is a fixture detail. The existing public sample is unrelated to firms.
 
 Use [withFirmAccess](../../apps/api/src/request-guard.ts) for each protected operation. Supply a
@@ -288,8 +299,8 @@ receipts cover successful access only.
 
 ### Fresh authentication after firm restoration (PRI-53)
 
-**Emergency operations stay disabled.** The opt-in
-[012 migration](../../deploy/database/migrations/012-firm-restoration.sql)
+**Emergency operations stay disabled.** The
+[restoration guard](../../deploy/database/prisma/migrations/20261222090000_initial_activation/migration.sql)
 enforces the [PRI-30 sign-in rule](../discovery/pri-30/README.md#audit-support-and-incident-response)
 on session creation. It grants no authority to change a firm's standing.
 
@@ -313,14 +324,12 @@ pending states, old cookies, unaffected access in another firm, and fresh MFA.
 No invitation or session is created by a denial. The test uses intact pending
 offers. A restore with uncertain history must still invalidate such offers.
 
-**Before any adoption**, reconcile prior holds and restore history independently.
-012 cannot reconstruct earlier restorations. The explicit database-tools
-profile `migrate-restoration` requires the 011 prerequisites and retains the
-existing feature settings. The verifier needs separately reviewed execute
-permission for the new ten-argument `activate` signature alongside its existing
-grant. The old signature cannot activate a restored firm. Keep compatible
-012 tools pinned across application rollback and repair forward. Keep the
-host offline on schema, proof, clock or permission uncertainty.
+**Before reopening a restored database**, reconcile earlier holds and
+restorations independently. The schema cannot reconstruct lost events.
+Use the ten-argument `activate` function with verified authentication time
+and a separately reviewed execute grant. There is no fallback signature.
+Keep compatible tools pinned across application rollback and repair forward.
+Keep the host offline on schema, proof, clock or permission uncertainty.
 
 **Still required for [PRI-53](https://linear.app/principle-tax/issue/PRI-53).**
 There is no trusted emergency case issuer. Neither a provisioning assignment
@@ -340,7 +349,7 @@ The same [integration suite](testing.md#coverage-reports) runs a
 [hold rehearsal](../../tests/integration/api/stale-restore.ts). The
 [fixture](../../tests/integration/fixtures/access/stale-restore.ts) takes a
 sealed PostgreSQL template copy before a synthetic Administrator suspension under
-[migration 010](../../deploy/database/migrations/010-membership-lifecycle.sql)
+[the membership change routine](../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql)
 cancels a pending invitation. It then changes Firm A's standing on the source.
 The source retains the protected suspension receipt, session count, canceled
 offer ID and synthetic notification outcome. These describe the membership
@@ -382,13 +391,11 @@ trusted code, so the guard cannot enforce its SQL or response shape. Sensitive
 operations must stay disabled until the server verifies recent reauthentication
 for the acting admin under the current firm policy. Session age is insufficient.
 
-This changes a pending function signature for fresh disposable databases only.
-Never leave the old one-argument function callable in an upgrade. The initial
-membership schema still creates administrators only. The disposable test
-temporarily relaxes the role constraint to exercise staff and unknown roles.
-It uses synthetic response markers and grants a fixture update to test rollback.
-This guard-only test provides no staff lifecycle, profile or directory endpoint.
-The [member candidate](#firm-member-acceptance-pri-41) uses the migrated roles.
+The [guard exercise](../../tests/integration/api/request-guard.ts)
+changes a membership’s role to test member access and verifies the schema
+rejects an unknown role. Synthetic response markers isolate guard behavior.
+A fixture-only update tests rollback. See the
+[member candidate](#firm-member-acceptance-pri-41) for endpoint coverage.
 
 Before enablement review transport, database timeouts, lifecycle writers,
 remaining role checks, expiry and continuation (PRI-51), protected audit
@@ -398,7 +405,7 @@ disable invocation and retain revocation state.
 
 ### Session time and explicit continuation (PRI-51, review 1)
 
-Private and disabled. No endpoint, runtime grant or migration registration.
+Private and disabled. Installing the functions does not enable endpoints or grant access to the serving API.
 Use a dedicated autocommit pool. Only the server chooses the operation.
 Supply the opaque token and the expected Membership ID. The guard verifies
 that binding and current standing under the same locks as a protected read.
@@ -440,10 +447,13 @@ provisioning. The read guard cannot select these operations.
 
 ### Synthetic staff invitations (PRI-40)
 
-Disabled. Install pending staff-issue.sql after request-guard.sql as the access
-owner and staff-issue-audit.sql as the separate audit owner only in a disposable
-database. PRI-40 alone has no startup migration, public route, account creation,
-invitation link or acceptance. The disposable host supplies the only sender.
+Disabled. The Prisma migrations separate
+[invitation commands](../../deploy/database/prisma/migrations/20261222140000_staff_invitations/migration.sql),
+[delivery observations](../../deploy/database/prisma/migrations/20261222150000_staff_delivery/migration.sql)
+and [protected audit](../../deploy/database/prisma/migrations/20261222070000_audit_staff/migration.sql).
+The issuer, observer and sender receive separate function permissions.
+PRI-40 alone enables no public route, account creation or acceptance.
+Only the disposable host supplies a sender.
 
 Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
 issuer executes `staff_action` and only the delivery observer executes
@@ -544,7 +554,7 @@ scope, reproduction and downstream link and walkthrough qualification.
 ### Firm Member acceptance (PRI-41)
 
 The [member candidate](initial-onboarding.md#firm-member-entry--pri-41) adds
-protected operations on [migration 009](../../deploy/database/migrations/009-members.sql).
+the [protected acceptance functions](../../deploy/database/prisma/migrations/20261222160000_staff_acceptance/migration.sql).
 Keep direct table access disabled. Only test roles exercise these permissions.
 The server passes an explicit firm scope to the five member-aware functions.
 They evaluate the bound firm before disclosing a profile, granting member

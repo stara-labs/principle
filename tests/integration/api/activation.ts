@@ -1,9 +1,9 @@
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type pg from 'pg';
+import { beginRestoration, seal } from '../fixtures/access/restoration.ts';
 import { activateFirstAdmin, verifyFirstAdmin, type AccountReader } from '../../../apps/api/src/identity.ts';
 
 type ActivationInputs = {
@@ -16,6 +16,7 @@ type ActivationInputs = {
   target: { invitation_id: string; organization_id: string };
   firstProof: string;
   targetProof: string;
+  freshProof: () => Promise<string>;
   forwarded: string;
   passwordOnly: string;
 };
@@ -41,29 +42,19 @@ function activationAttempts({ db, service, target, targetProof, readAccount }: A
 type Attempts = ReturnType<typeof activationAttempts>;
 
 async function checkWriterGrants({ db, service }: ActivationInputs, { denied, expectNoActivation }: Attempts) {
-  const [migration, audit] = await Promise.all([
-    readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation.sql', import.meta.url), 'utf8'),
-    readFile(new URL('../../../deploy/database/migrations/003-staff-invitations/activation-audit.sql', import.meta.url), 'utf8'),
-  ]);
-  await db.query(`SET ROLE access_owner; ${migration} RESET ROLE;`);
   await denied('missing execute grant');
-  const command = 'firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea)';
+  const command = 'firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea)';
   assert.equal((await service.query("SELECT has_function_privilege($1, 'EXECUTE') AS allowed",
     [command])).rows[0].allowed, false);
   await db.query('GRANT EXECUTE ON FUNCTION ' + command + ' TO identity_reader');
-  await denied('missing protected writer');
-  await expectNoActivation();
-  await db.query(`
-    GRANT SELECT (organization_id, id, identity_id, invitation_id, active, role)
-      ON firm_access.memberships TO audit_owner;
-    GRANT SELECT (organization_id, id, verified_email) ON firm_access.identities TO audit_owner;
-    GRANT SELECT (organization_id, membership_id, started_at) ON firm_access.sessions TO audit_owner;
-    GRANT SELECT (consumed_at, work_email) ON firm_access.invitations TO audit_owner;
-    SET ROLE audit_owner;
-    ${audit}
-    RESET ROLE;
-    GRANT EXECUTE ON FUNCTION protected_audit.record_activation(uuid) TO access_owner;
-  `);
+  const writer = 'protected_audit.record_activation(uuid)';
+  await db.query('REVOKE EXECUTE ON FUNCTION ' + writer + ' FROM principle_access_owner');
+  try {
+    await denied('missing protected writer');
+    await expectNoActivation();
+  } finally {
+    await db.query('GRANT EXECUTE ON FUNCTION ' + writer + ' TO principle_access_owner');
+  }
   await assert.rejects(service.query('SELECT * FROM firm_access.sessions'), { code: '42501' });
   await assert.rejects(service.query('DELETE FROM protected_audit.events'), { code: '42501' });
 }
@@ -128,9 +119,7 @@ async function contend(db: pg.Pool, { accept, rows, firm }: Attempts,
 
 async function checkLockedChanges({ db, first }: ActivationInputs, attempts: Attempts) {
   const { firm, denied, expectNoActivation } = attempts;
-  const changeEmail = `WITH changed AS (
-      UPDATE firm_access.invitations SET work_email = $2 WHERE organization_id = $1 RETURNING approval_id
-    ) UPDATE firm_access.approvals SET work_email = $2 WHERE id IN (SELECT approval_id FROM changed)`;
+  const changeEmail = 'UPDATE firm_access.invitations SET work_email = $2 WHERE organization_id = $1';
   try {
     const changed = await contend(db, attempts, changeEmail, 1, [firm, 'changed@work.example']);
     assert.ok(changed.every(value => value === null), 'activation / changed address while blocked');
@@ -139,12 +128,8 @@ async function checkLockedChanges({ db, first }: ActivationInputs, attempts: Att
     await db.query(changeEmail, [firm, first.work_email]);
   }
   for (const [reason, mutation, reset] of [
-    ['inactive firm', 'UPDATE firm_access.organizations SET active = false WHERE id = $1',
-      'UPDATE firm_access.organizations SET active = true WHERE id = $1'],
     ['changed tenant', "UPDATE firm_access.identity_tenants SET tenant = 'changed' WHERE organization_id = $1",
       "UPDATE firm_access.identity_tenants SET tenant = 'tenant-b' WHERE organization_id = $1"],
-    ['retired approval', 'UPDATE firm_access.approvals SET retired = true WHERE partner_id = (SELECT partner_id FROM firm_access.organizations WHERE id = $1)',
-      'UPDATE firm_access.approvals SET retired = false WHERE partner_id = (SELECT partner_id FROM firm_access.organizations WHERE id = $1)'],
     ['cancelled invitation', 'UPDATE firm_access.invitations SET cancelled_at = now() WHERE organization_id = $1',
       'UPDATE firm_access.invitations SET cancelled_at = NULL WHERE organization_id = $1'],
     ['expired invitation', "UPDATE firm_access.invitations SET issued_at = now() - interval '1 hour', expires_at = now() WHERE organization_id = $1",
@@ -159,6 +144,42 @@ async function checkLockedChanges({ db, first }: ActivationInputs, attempts: Att
       await db.query(reset, [firm]);
     }
   }
+}
+
+async function restoreAfterHold(t: TestContext, input: ActivationInputs, attempts: Attempts) {
+  const { db, freshProof } = input;
+  const { firm, denied, expectNoActivation } = attempts;
+  const changed = await contend(db, attempts, 'UPDATE firm_access.organizations SET active=false WHERE id=$1');
+  await t.test('activation / firm frozen during activation', () => assert.deepEqual(changed, [null]));
+  await denied('inactive firm');
+  await expectNoActivation();
+  const restoration = await beginRestoration(db, firm);
+  assert.equal(await seal(db, firm, restoration), true, 'activation / restoration cutoff required');
+  await denied('stale MFA after restoration');
+  // Authentication proofs record whole seconds. The next proof must be
+  // unambiguously newer than the committed recovery cutoff.
+  await delay(1100);
+  return { ...input, targetProof: await freshProof() };
+}
+
+// Retirement is irreversible. Verify the denial both during activation
+// and on the next proof read, then use a newly approved replacement.
+async function retireDuringActivation(t: TestContext, input: ActivationInputs, attempts: Attempts) {
+  const { db, operator, service, targetProof, readAccount } = input;
+  const { firm, invite, expectNoActivation } = attempts;
+  const results = await contend(db, attempts, `UPDATE firm_access.approvals SET retired=true
+    WHERE id=(SELECT approval_id FROM firm_access.invitations WHERE id=$1)`, 1, [invite]);
+  await t.test('activation / approval retired during activation', () => assert.deepEqual(results, [null]));
+  await t.test('activation / no proof for retired approval', async () =>
+    assert.equal(await verifyFirstAdmin(service, firm, invite, targetProof, readAccount), null));
+  await expectNoActivation();
+  const approval = randomUUID();
+  await db.query(`INSERT INTO firm_access.approvals (id, partner_id, administrator_name, work_email, replaces)
+    SELECT $1, partner_id, administrator_name, work_email, $2 FROM firm_access.approvals
+    WHERE id=(SELECT approval_id FROM firm_access.invitations WHERE id=$2)`, [approval, invite]);
+  const { rows: [target] } = await operator.query('SELECT * FROM firm_access.provision($1)', [approval]);
+  assert.equal(target?.outcome, 'replaced', 'activation / replacement approval required');
+  return activationAttempts({ ...input, target });
 }
 
 async function checkAtomicRollback({ db }: ActivationInputs, { denied, expectNoActivation }: Attempts) {
@@ -235,10 +256,12 @@ async function activateFirstTenant(t: TestContext, { db, first, firstProof }: Ac
 }
 
 async function checkActivation(t: TestContext, input: ActivationInputs) {
-  const attempts = activationAttempts(input);
-  await checkWriterGrants(input, attempts);
-  await checkStanding(input, attempts);
-  await checkLockedChanges(input, attempts);
+  const original = activationAttempts(input);
+  await checkWriterGrants(input, original);
+  await checkStanding(input, original);
+  await checkLockedChanges(input, original);
+  const restored = await restoreAfterHold(t, input, original);
+  const attempts = await retireDuringActivation(t, restored, activationAttempts(restored));
   await checkAtomicRollback(input, attempts);
   const winner = await checkRace(t, input, attempts);
   await checkReissue(input, attempts);

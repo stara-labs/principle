@@ -1,7 +1,8 @@
+import { addSecondAdmin } from './second-admin.ts';
+import { enableTestFeatures } from './test-features.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import pg from 'pg';
 import { withFirmAccess } from '../../../../apps/api/src/request-guard.ts';
@@ -12,16 +13,16 @@ async function installReader(db: pg.Pool, connection: string, home: Session, for
   const url = new URL(connection);
   url.username = 'request_reader';
   url.password = randomUUID();
-  const migration = await readFile(new URL('../../../../deploy/database/migrations/003-staff-invitations/request-guard.sql', import.meta.url), 'utf8');
   await db.query(`
-    SET ROLE access_owner;
-    ${migration}
-    RESET ROLE;
     CREATE ROLE request_reader LOGIN PASSWORD '${url.password}';
     GRANT USAGE ON SCHEMA firm_access TO request_reader;
     CREATE TABLE public.fixture_records (id uuid PRIMARY KEY, organization_id uuid NOT NULL, label text NOT NULL);
     GRANT SELECT, UPDATE (label) ON public.fixture_records TO request_reader;
   `);
+  for (const session of [home, foreign]) {
+    await enableTestFeatures(db, session.organizationId, ['staffInvitations']);
+    await addSecondAdmin(db, session.membershipId);
+  }
   const first = randomUUID();
   const second = randomUUID();
   await db.query("INSERT INTO public.fixture_records VALUES ($1, $2, 'first'), ($3, $4, 'second')",

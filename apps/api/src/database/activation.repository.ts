@@ -1,6 +1,12 @@
 import { rolloutFirms, type FirmEntitlement } from '../features.ts';
 import type { Pool } from 'pg';
 import { identifier, workEmail } from './identifier.ts';
+import { loadStatements } from './statements.ts';
+
+const statements = await loadStatements(
+  'activate', 'initial-context', 'staff-context', 'accept-staff', 'initial-label',
+  'sign-in-with-members', 'sign-in',
+);
 
 type VerifiedInvitation = {
   organizationId: string;
@@ -12,7 +18,6 @@ type VerifiedInvitation = {
   email: string;
   exp: number;
   authenticatedAt: number;
-  timedActivation: boolean;
 };
 
 function nonempty(value: unknown): value is string {
@@ -32,20 +37,12 @@ function validSubject(subject: string) {
   return !!subject.trim() && subject.isWellFormed() && !subject.includes('\0') && subject.length <= 128;
 }
 
-// The final context read selects the installed signature. Never retry the
-// legacy call after a denial, missing grant or uncertain write.
+// The protected call always checks the signed authentication time against the firm cutoff.
 function activationCommand(verified: VerifiedInvitation, digest: Buffer) {
-  const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, exp } = verified;
-  const binding = [organizationId, invitationId, approvalId, issuer, tenant, subject, email];
-  if (verified.timedActivation) {
-    return {
-      sql: 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS membership',
-      parameters: [...binding, verified.authenticatedAt, exp, digest],
-    };
-  }
+  const { organizationId, invitationId, approvalId, issuer, tenant, subject, email, authenticatedAt, exp } = verified;
   return {
-    sql: 'SELECT firm_access.activate($1,$2,$3,$4,$5,$6,$7,$8,$9) AS membership',
-    parameters: [...binding, exp, digest],
+    sql: statements.activate,
+    parameters: [organizationId, invitationId, approvalId, issuer, tenant, subject, email, authenticatedAt, exp, digest],
   };
 }
 
@@ -53,21 +50,15 @@ function activationCommand(verified: VerifiedInvitation, digest: Buffer) {
 function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
   return {
     async context(firm: string, invitation: string) {
-      const { rows } = await verifier.query<Record<string, unknown>>(`
-        SELECT organization_id, invitation_id, approval_id, project, tenant, work_email,
-          to_regprocedure('firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea)') IS NOT NULL AS timed
-        FROM firm_access.initial_context($1,$2)`, [firm, invitation]);
+      const { rows } = await verifier.query<Record<string, unknown>>(statements['initial-context'], [firm, invitation]);
       if (rows.length !== 1 || !matchesInvitation(rows[0], firm, invitation)) return null;
       const { approval_id: approvalId, project, tenant, work_email: email } = rows[0];
       if (!identifier(approvalId) || !nonempty(project) || !nonempty(tenant) || !nonempty(email)) return null;
-      if (typeof rows[0].timed !== 'boolean') return null;
-      return { organizationId: firm, invitationId: invitation, approvalId, project, tenant, email, timedActivation: rows[0].timed };
+      return { organizationId: firm, invitationId: invitation, approvalId, project, tenant, email };
     },
     async staffContext(firm: string, invitation: string, subject: string) {
       if (!memberEntry || !validSubject(subject)) return null;
-      const { rows } = await verifier.query<Record<string, unknown>>(`
-        SELECT organization_id, invitation_id, project, tenant, work_email, label
-        FROM firm_access.staff_context($1,$2,$3,$4)`, [firm, invitation, subject, rolloutFirms(memberEntry)]);
+      const { rows } = await verifier.query<Record<string, unknown>>(statements['staff-context'], [firm, invitation, subject, rolloutFirms(memberEntry)]);
       if (rows.length !== 1 || !matchesInvitation(rows[0], firm, invitation) || !memberEntry.includes(firm)) return null;
       const { project, tenant, work_email: email, label } = rows[0];
       if (!nonblank(project) ||
@@ -81,13 +72,13 @@ function activationAccess(verifier: Pool, memberEntry?: FirmEntitlement) {
       if (!memberEntry) return null;
       const { organizationId, invitationId, issuer, tenant, subject, email, authenticatedAt, exp } = verified;
       const { rows } = await verifier.query<{ membership: unknown }>(
-        'SELECT firm_access.accept_staff($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS membership',
+        statements['accept-staff'],
         [organizationId, invitationId, issuer, tenant, subject, email, authenticatedAt, exp, digest, displayName, rolloutFirms(memberEntry)]);
       return rows.length === 1 && identifier(rows[0].membership) ? rows[0].membership : null;
     },
     async label(organizationId: string, invitationId: string) {
       const { rows } = await verifier.query<{ label: unknown }>(
-        'SELECT firm_access.initial_label($1,$2) AS label', [organizationId, invitationId]);
+        statements['initial-label'], [organizationId, invitationId]);
       const label = rows.length === 1 && rows[0].label;
       return nonblank(label) ? label : undefined;
     },
@@ -109,12 +100,12 @@ function signInCommand(proof: ReturnProof, digest: Buffer, memberEntry?: FirmEnt
   const parameters = [issuer, tenant, subject, email, authenticatedAt, exp, digest];
   if (memberEntry) {
     return {
-      sql: 'SELECT firm_access.sign_in_with_members($1,$2,$3,$4,$5,$6,$7,$8) AS member',
+      sql: statements['sign-in-with-members'],
       parameters: [...parameters, rolloutFirms(memberEntry)],
     };
   }
   return {
-    sql: 'SELECT firm_access.sign_in($1,$2,$3,$4,$5,$6,$7) AS member',
+    sql: statements['sign-in'],
     parameters,
   };
 }

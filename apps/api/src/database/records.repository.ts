@@ -1,59 +1,36 @@
-import {
-  DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler,
-  type CompiledQuery,
-} from 'kysely';
+import type { PrismaClient } from '@prisma/client';
 
-// Public compatibility tables only. Migration history belongs to the release job.
-type RecordsSchema = {
-  schema_migrations: { version: number };
-  synthetic_records: { key: string; label: string };
-};
+type ReadModels = Pick<PrismaClient, 'databaseReadiness' | 'syntheticRecord'>;
+type ReadSnapshot = <T>(read: (models: ReadModels, checkDeadline: () => void) => Promise<T>) => Promise<T>;
 
-type ReadOne = <Row extends Record<string, unknown>>(statement: CompiledQuery<Row>) => Promise<Row>;
-
-const requiredSchemaVersion = 1;
 const sampleRecordKey = 'sample-return';
 
-// Compile once. Only the deadline-aware pg adapter may acquire or use a connection.
-const builder = new Kysely<RecordsSchema>({
-  dialect: {
-    createDriver: () => new DummyDriver(),
-    createAdapter: () => new PostgresAdapter(),
-    createIntrospector: db => new PostgresIntrospector(db),
-    createQueryCompiler: () => new PostgresQueryCompiler(),
-  },
-}).withSchema('public');
-
-const ledger = builder.selectFrom('schema_migrations')
-  .select('version')
-  .where('version', '=', requiredSchemaVersion);
-
-const readiness = ledger.compile();
-// One snapshot distinguishes a missing ledger row (unavailable) from an unseeded sample.
-const sample = ledger
-  .leftJoin('synthetic_records', join => join.on('synthetic_records.key', '=', sampleRecordKey))
-  .select(['synthetic_records.key', 'synthetic_records.label'])
-  .compile();
-
-function checkVersion(version: number) {
-  if (version !== requiredSchemaVersion) throw new Error('Required database migration is missing');
+// Keep readiness independent of both migration history and the optional sample.
+async function requireReadiness(models: ReadModels) {
+  const rows = await models.databaseReadiness.findMany({
+    where: { id: 1 }, select: { id: true }, take: 2,
+  });
+  if (rows.length !== 1 || rows[0].id !== 1) throw new Error('Database readiness check failed');
 }
 
-function createRecordRepository(readOne: ReadOne) {
+function createRecordRepository(readSnapshot: ReadSnapshot) {
   return {
-    async checkReadiness() {
-      const row = await readOne(readiness);
-      checkVersion(row.version);
-    },
-    async readSample() {
-      const { version, key, label } = await readOne(sample);
-      checkVersion(version);
-      if (key === null && label === null) return null;
-      if (key !== sampleRecordKey || typeof label !== 'string') throw new Error('Unexpected sample record');
+    checkReadiness: () => readSnapshot(requireReadiness),
+    readSample: () => readSnapshot(async (models, checkDeadline) => {
+      await requireReadiness(models);
+      checkDeadline();
+      const rows = await models.syntheticRecord.findMany({
+        where: { key: sampleRecordKey }, select: { key: true, label: true }, take: 2,
+      });
+      if (rows.length === 0) return null;
+      const { key, label } = rows[0];
+      if (rows.length !== 1 || key !== sampleRecordKey || typeof label !== 'string') {
+        throw new Error('Unexpected sample record');
+      }
       return { key, label };
-    },
+    }),
   };
 }
 
-export { createRecordRepository, requiredSchemaVersion, sampleRecordKey };
-export type { RecordsSchema };
+export { createRecordRepository, sampleRecordKey };
+export type { ReadModels };

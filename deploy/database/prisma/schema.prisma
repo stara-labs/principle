@@ -1,0 +1,496 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["firm_access", "protected_audit", "public"]
+}
+
+// Service readiness and synthetic development records
+
+model DatabaseReadiness {
+  id Int @id
+
+  @@map("database_readiness")
+  @@schema("public")
+}
+
+model SyntheticRecord {
+  key   String @id
+  label String
+
+  @@map("synthetic_records")
+  @@schema("public")
+}
+
+// Firm identity, onboarding, membership and access
+
+model Approval {
+  id                String        @id @db.Uuid
+  partnerId         String        @unique(map: "current_approval", where: raw("(NOT retired)")) @map("partner_id") @db.Uuid
+  administratorName String        @map("administrator_name")
+  workEmail         String        @map("work_email")
+  replaces          String?       @db.Uuid
+  retired           Boolean       @default(false)
+  initialCheck      InitialCheck?
+  invitation        Invitation?
+
+  @@map("approvals")
+  @@schema("firm_access")
+}
+
+model FirmEvent {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt            DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  loginOid              Int      @map("login_oid") @db.Oid
+  actorId               String?  @map("actor_id") @db.Uuid
+  operatorEmail         String?  @map("operator_email")
+  action                String   @default("organization.provision_and_invite")
+  reason                String   @default("initial_administrator_onboarding")
+  approvalId            String?  @map("approval_id") @db.Uuid
+  organizationId        String?  @map("organization_id") @db.Uuid
+  invitationId          String?  @map("invitation_id") @db.Uuid
+  cancelledInvitationId String?  @map("cancelled_invitation_id") @db.Uuid
+  lifetimeMinutes       Int?     @map("lifetime_minutes")
+  outcome               String
+
+  @@map("events")
+  @@schema("firm_access")
+}
+
+model FeatureOperator {
+  actorId        String       @map("actor_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  operator       Operator     @relation(fields: [actorId], references: [actorId], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([actorId, organizationId])
+  @@map("feature_operators")
+  @@schema("firm_access")
+}
+
+model FeatureRelease {
+  feature      String        @id
+  released     Boolean       @default(false)
+  firmFeatures FirmFeature[]
+
+  @@map("feature_releases")
+  @@schema("firm_access")
+}
+
+model FirmFeature {
+  organizationId String         @map("organization_id") @db.Uuid
+  feature        String
+  enabled        Boolean
+  version        String         @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  featureRelease FeatureRelease @relation(fields: [feature], references: [feature], onDelete: NoAction, onUpdate: NoAction)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([organizationId, feature])
+  @@map("firm_features")
+  @@schema("firm_access")
+}
+
+model Identity {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  issuer         String
+  tenant         String
+  subject        String
+  verifiedEmail  String       @map("verified_email")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  memberships    Membership[]
+
+  @@unique([issuer, tenant, subject])
+  @@unique([organizationId, id])
+  @@unique([organizationId, verifiedEmail])
+  @@map("identities")
+  @@schema("firm_access")
+}
+
+model IdentityTenant {
+  organizationId String       @id @map("organization_id") @db.Uuid
+  project        String
+  tenant         String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([project, tenant])
+  @@map("identity_tenants")
+  @@schema("firm_access")
+}
+
+model InitialCheck {
+  approvalId       String   @id @map("approval_id") @db.Uuid
+  actorId          String   @map("actor_id") @db.Uuid
+  evidenceId       String   @unique @map("evidence_id") @db.Uuid
+  mfaAt            DateTime @map("mfa_at") @db.Timestamptz(6)
+  verification     String
+  organizationName String   @map("organization_name")
+  verifiedAt       DateTime @map("verified_at") @db.Timestamptz(6)
+  validUntil       DateTime @map("valid_until") @db.Timestamptz(6)
+  approval         Approval @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("initial_checks")
+  @@schema("firm_access")
+}
+
+model InitialHandoff {
+  invitationId String     @id @map("invitation_id") @db.Uuid
+  attempt      String     @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference    String     @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  delivery     String     @default("unknown")
+  invitation   Invitation @relation(fields: [invitationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("initial_handoffs")
+  @@schema("firm_access")
+}
+
+model Invitation {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String          @unique(map: "current_initial_invitation", where: raw("(cancelled_at IS NULL)")) @map("organization_id") @db.Uuid
+  approvalId        String          @unique @map("approval_id") @db.Uuid
+  administratorName String          @map("administrator_name")
+  workEmail         String          @map("work_email")
+  issuedAt          DateTime        @map("issued_at") @db.Timestamptz(6)
+  expiresAt         DateTime        @map("expires_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?       @map("cancelled_at") @db.Timestamptz(6)
+  consumedAt        DateTime?       @map("consumed_at") @db.Timestamptz(6)
+  initialHandoff    InitialHandoff?
+  approval          Approval        @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  memberships       Membership[]
+
+  @@unique([organizationId, id])
+  @@map("invitations")
+  @@schema("firm_access")
+}
+
+model MembershipAction {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  actorId        String     @map("actor_id") @db.Uuid
+  requestId      String     @map("request_id") @db.Uuid
+  targetId       String     @map("target_id") @db.Uuid
+  priorVersion   String     @map("prior_version") @db.Uuid
+  targetRole     String     @map("target_role")
+  operation      String
+  actor          Membership @relation("Actor", fields: [organizationId, actorId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  target         Membership @relation("Target", fields: [organizationId, targetId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([organizationId, requestId])
+  @@unique([organizationId, targetId, priorVersion])
+  @@map("membership_actions")
+  @@schema("firm_access")
+}
+
+model Membership {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String             @unique(map: "one_initial_membership", where: raw("(invitation_id IS NOT NULL)")) @map("organization_id") @db.Uuid
+  invitationId      String?            @map("invitation_id") @db.Uuid
+  identityId        String             @unique @map("identity_id") @db.Uuid
+  role              String             @default("administrator")
+  active            Boolean            @default(true)
+  staffInvitationId String?            @unique @map("staff_invitation_id") @db.Uuid
+  displayName       String?            @map("display_name")
+  removedAt         DateTime?          @map("removed_at") @db.Timestamptz(6)
+  reactivatedAt     DateTime?          @map("reactivated_at") @db.Timestamptz(6)
+  accessVersion     String             @default(dbgenerated("gen_random_uuid()")) @map("access_version") @db.Uuid
+  actionsByMember   MembershipAction[] @relation("Actor")
+  actionsOnMember   MembershipAction[] @relation("Target")
+  identity          Identity           @relation(fields: [organizationId, identityId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  invitation        Invitation?        @relation(fields: [organizationId, invitationId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  staffInvitation   StaffInvitation?   @relation("StaffMembership", fields: [organizationId, staffInvitationId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "staff_origin")
+  sessions          Session[]
+  staffActions      StaffAction[]
+  issuedInvitations StaffInvitation[]  @relation("Issuer")
+
+  @@unique([organizationId, id])
+  @@map("memberships")
+  @@schema("firm_access")
+}
+
+model OperatorSession {
+  digest    Bytes     @id
+  actorId   String    @map("actor_id") @db.Uuid
+  mfaAt     DateTime  @map("mfa_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  operator  Operator  @relation(fields: [actorId], references: [actorId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("operator_sessions")
+  @@schema("firm_access")
+}
+
+model Operator {
+  loginOid         Int                 @id @map("login_oid") @db.Oid
+  loginName        Unsupported("name") @unique @map("login_name")
+  actorId          String              @unique @map("actor_id") @db.Uuid
+  operatorName     String              @map("operator_name")
+  verifiedEmail    String              @unique @map("verified_email")
+  featureOperators FeatureOperator[]
+  operatorSessions OperatorSession[]
+
+  @@map("operators")
+  @@schema("firm_access")
+}
+
+model Organization {
+  id                      String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partnerId               String               @unique @map("partner_id") @db.Uuid
+  active                  Boolean              @default(true)
+  invitationMinutes       Int                  @default(10) @map("invitation_minutes")
+  reauthenticationMinutes Int                  @default(10) @map("reauthentication_minutes")
+  authenticationAfter     DateTime?            @map("authentication_after") @db.Timestamptz(6)
+  restoringTransaction    Unsupported("xid8")? @map("restoring_transaction")
+  featureOperators        FeatureOperator[]
+  firmFeatures            FirmFeature[]
+  identities              Identity[]
+  identityTenant          IdentityTenant?
+  invitation              Invitation?
+  caseTargets             CaseTarget[]
+  custodians              Custodian[]
+  diagnostics             Diagnostic[]
+  events                  AuditEvent[]
+  featureEvents           FeatureEvent[]
+  purges                  Purge[]
+
+  @@map("organizations")
+  @@schema("firm_access")
+}
+
+model Session {
+  tokenHash       Bytes      @id @map("token_hash")
+  organizationId  String     @map("organization_id") @db.Uuid
+  membershipId    String     @map("membership_id") @db.Uuid
+  startedAt       DateTime   @map("started_at") @db.Timestamptz(6)
+  idleUntil       DateTime   @map("idle_until") @db.Timestamptz(6)
+  hardUntil       DateTime   @map("hard_until") @db.Timestamptz(6)
+  revokedAt       DateTime?  @map("revoked_at") @db.Timestamptz(6)
+  membershipEnded Boolean    @default(false) @map("membership_ended")
+  membership      Membership @relation(fields: [organizationId, membershipId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([organizationId, membershipId], map: "live_firm_sessions", where: raw("(revoked_at IS NULL)"))
+  @@map("sessions")
+  @@schema("firm_access")
+}
+
+model StaffAction {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  actorId        String           @map("actor_id") @db.Uuid
+  requestId      String           @map("request_id") @db.Uuid
+  operation      String
+  targetId       String?          @map("target_id") @db.Uuid
+  invitationId   String           @unique(map: "one_unresolved_send", where: raw("(delivery = 'unknown'::text)")) @map("invitation_id") @db.Uuid
+  attemptId      String?          @unique @map("attempt_id") @db.Uuid
+  delivery       String?
+  observedAt     DateTime?        @map("observed_at") @db.Timestamptz(6)
+  senderAckAt    DateTime?        @map("sender_ack_at") @db.Timestamptz(6)
+  ordinal        BigInt           @default(autoincrement())
+  membership     Membership       @relation(fields: [organizationId, actorId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  invitation     StaffInvitation  @relation("Issued", fields: [organizationId, invitationId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  target         StaffInvitation? @relation("TargetOffer", fields: [organizationId, targetId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([organizationId, requestId])
+  @@index([invitationId, ordinal(sort: Desc)], map: "staff_attempt_order")
+  @@map("staff_actions")
+  @@schema("firm_access")
+}
+
+model StaffInvitation {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  issuerId        String        @map("issuer_id") @db.Uuid
+  workEmail       String        @map("work_email")
+  role            String        @default("member")
+  issuedAt        DateTime      @map("issued_at") @db.Timestamptz(6)
+  expiresAt       DateTime      @map("expires_at") @db.Timestamptz(6)
+  retiredAt       DateTime?     @map("retired_at") @db.Timestamptz(6)
+  acceptedAt      DateTime?     @map("accepted_at") @db.Timestamptz(6)
+  memberships     Membership[]  @relation("StaffMembership")
+  issuances       StaffAction[] @relation("Issued")
+  targetedActions StaffAction[] @relation("TargetOffer")
+  issuer          Membership    @relation("Issuer", fields: [organizationId, issuerId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([organizationId, workEmail], map: "pending_staff_address", where: raw("(retired_at IS NULL)"))
+  @@unique([organizationId, id])
+  @@map("staff_invitations")
+  @@schema("firm_access")
+}
+
+// Restricted evidence and retention
+
+model CaseTarget {
+  organizationId String       @map("organization_id") @db.Uuid
+  caseId         String       @map("case_id") @db.Uuid
+  basis          String
+  receiptId      String       @map("receipt_id") @db.Uuid
+  tier           String
+  holdActor      String       @map("hold_actor") @db.Uuid
+  holdBefore     DateTime     @map("hold_before") @db.Timestamptz(6)
+  releaseActor   String?      @map("release_actor") @db.Uuid
+  heldAt         DateTime?    @map("held_at") @db.Timestamptz(6)
+  releasedAt     DateTime?    @map("released_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([organizationId, caseId, receiptId, tier])
+  @@map("case_targets")
+  @@schema("protected_audit")
+}
+
+model Custodian {
+  organizationId String              @map("organization_id") @db.Uuid
+  loginOid       Int                 @map("login_oid") @db.Oid
+  loginName      Unsupported("name") @map("login_name")
+  actorId        String              @map("actor_id") @db.Uuid
+  canPurge       Boolean             @default(false) @map("can_purge")
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([organizationId, loginOid])
+  @@unique([organizationId, actorId])
+  @@map("custodians")
+  @@schema("protected_audit")
+}
+
+model Diagnostic {
+  receiptId      String       @id @map("receipt_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  occurredAt     DateTime     @map("occurred_at") @db.Timestamptz(6)
+  elapsedMs      Int          @map("elapsed_ms")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("diagnostics")
+  @@schema("protected_audit")
+}
+
+model AuditEvent {
+  receiptId             String            @id @map("receipt_id") @db.Uuid
+  occurredAt            DateTime          @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  organizationId        String            @map("organization_id") @db.Uuid
+  invitationId          String            @map("invitation_id") @db.Uuid
+  cancelledInvitationId String?           @map("cancelled_invitation_id") @db.Uuid
+  actorId               String            @map("actor_id") @db.Uuid
+  verifiedEmail         String            @map("verified_email")
+  actorRole             String            @default("provisioning_operator") @map("actor_role")
+  source                String            @default("firm_access.provision")
+  action                String            @default("organization.provision_and_invite")
+  reason                String            @default("initial_administrator_onboarding")
+  outcome               String
+  organization          Organization      @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  initialDelivery       InitialDelivery[]
+  membershipEffect      MembershipEffect?
+
+  @@map("events")
+  @@schema("protected_audit")
+}
+
+model FeatureEvent {
+  receiptId       String       @id @default(dbgenerated("gen_random_uuid()")) @map("receipt_id") @db.Uuid
+  occurredAt      DateTime     @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  organizationId  String       @map("organization_id") @db.Uuid
+  actorId         String       @map("actor_id") @db.Uuid
+  verifiedEmail   String       @map("verified_email")
+  feature         String
+  previousEnabled Boolean      @map("previous_enabled")
+  enabled         Boolean
+  reason          String
+  outcome         String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("feature_events")
+  @@schema("protected_audit")
+}
+
+model InitialDelivery {
+  receiptId       String     @map("receipt_id") @db.Uuid
+  reference       String     @db.Uuid
+  evidenceId      String     @map("evidence_id") @db.Uuid
+  verifiedAt      DateTime   @map("verified_at") @db.Timestamptz(6)
+  lifetimeMinutes Int        @map("lifetime_minutes")
+  observedAt      DateTime   @default(dbgenerated("clock_timestamp()")) @map("observed_at") @db.Timestamptz(6)
+  outcome         String
+  auditEvent      AuditEvent @relation(fields: [receiptId], references: [receiptId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([receiptId, outcome])
+  @@map("initial_delivery")
+  @@schema("protected_audit")
+}
+
+model MembershipEffect {
+  receiptId            String            @id @map("receipt_id") @db.Uuid
+  actionId             String?           @unique(map: "one_required_membership_notice", where: raw("notification_required")) @map("action_id") @db.Uuid
+  targetId             String?           @map("target_id") @db.Uuid
+  targetRole           String?           @map("target_role")
+  targetEmail          String?           @map("target_email")
+  priorState           String?           @map("prior_state")
+  resultingState       String?           @map("resulting_state")
+  reason               String
+  reauthenticated      Boolean?
+  sessionsRevoked      Int               @map("sessions_revoked")
+  invitationsCancelled String[]          @map("invitations_cancelled") @db.Uuid
+  notificationRequired Boolean           @map("notification_required")
+  auditEvent           AuditEvent        @relation(fields: [receiptId], references: [receiptId], onDelete: Cascade, onUpdate: NoAction)
+  membershipNotice     MembershipNotice?
+
+  @@map("membership_effects")
+  @@schema("protected_audit")
+}
+
+model MembershipNotice {
+  receiptId        String           @id @map("receipt_id") @db.Uuid
+  observedAt       DateTime         @default(dbgenerated("clock_timestamp()")) @map("observed_at") @db.Timestamptz(6)
+  outcome          String
+  membershipEffect MembershipEffect @relation(fields: [receiptId], references: [receiptId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("membership_notices")
+  @@schema("protected_audit")
+}
+
+model Purge {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String       @map("organization_id") @db.Uuid
+  actorId              String       @map("actor_id") @db.Uuid
+  cutoff               DateTime     @db.Timestamptz(6)
+  coreDeleted          BigInt       @map("core_deleted")
+  supplementaryDeleted BigInt       @map("supplementary_deleted")
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("purges")
+  @@schema("protected_audit")
+}
+
+model StaffFailure {
+  receiptId      String   @id @default(dbgenerated("gen_random_uuid()")) @map("receipt_id") @db.Uuid
+  occurredAt     DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  verifiedEmail  String?  @map("verified_email")
+  actorRole      String?  @map("actor_role")
+  operation      String
+  stage          String
+  actionId       String?  @map("action_id") @db.Uuid
+
+  @@map("staff_failures")
+  @@schema("protected_audit")
+}
+
+model StaffIssuance {
+  receiptId        String   @id @default(dbgenerated("gen_random_uuid()")) @map("receipt_id") @db.Uuid
+  occurredAt       DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  organizationId   String?  @map("organization_id") @db.Uuid
+  actorId          String?  @map("actor_id") @db.Uuid
+  verifiedEmail    String?  @map("verified_email")
+  actorRole        String?  @map("actor_role")
+  operation        String
+  actionId         String?  @map("action_id") @db.Uuid
+  unknownReceiptId String?  @unique @map("unknown_receipt_id") @db.Uuid
+  targetId         String?  @map("target_id") @db.Uuid
+  invitationId     String?  @unique(map: "one_staff_expiry", where: raw("(outcome = 'expired'::text)")) @map("invitation_id") @db.Uuid
+  reason           String?
+  outcome          String
+
+  @@map("staff_issuance")
+  @@schema("protected_audit")
+}

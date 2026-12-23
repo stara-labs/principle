@@ -29,14 +29,23 @@ function snapshot(): Catalog {
   };
 }
 
+test('the Prisma ledger preserves timestamp precision in Mermaid', () => {
+  const catalog = snapshot();
+  catalog.tables[0].name = 'app._prisma_migrations';
+  catalog.tables[0].columns[0].type = 'timestamp(6) with time zone';
+  catalog.tables[1].foreign[0].parent = 'app._prisma_migrations';
+  const layout = template.replace('app firms members', 'app _prisma_migrations members');
+  assert.match(render(layout, catalog), /timestamptz\(6\) id/);
+});
+
 test('database references reserve room for full table names', () =>
   assert.match(render(template, snapshot()), /minEntityWidth: 200/));
 
 test('regeneration preserves editorial notes around a view', () =>
   assert.match(render(template, snapshot()), /^Handwritten context\n[\s\S]*\nHandwritten guidance$/));
 
-test('the summary reports the installed schema version independently of the onboarding profile', () =>
-  assert.match(render(template, { ...snapshot(), version: 9 }), /\*\*Schema through 009\*\*/));
+test('the summary reports the number of successful Prisma migrations', () =>
+  assert.match(render(template, { ...snapshot(), version: 9 }), /\*\*After 9 Prisma migrations\*\*/));
 
 test('regeneration enables native SVG labels at the top level for ERDs', () =>
   assert.match(render(template, snapshot()), /^ {2}htmlLabels: false$/m));

@@ -41,6 +41,7 @@ jobs:
       - name: Verify application and operator browser flow without cloud credentials
         run: |
           npm ci --ignore-scripts
+          npm run db:generate
           npm run check
           npm run build --workspace apps/web
           docker build -f apps/operator/Dockerfile -t "$CHECKED_IMAGE" .

@@ -9,12 +9,12 @@ import { privileged, removeActive } from './lifecycle/administrator.ts';
 import { concurrency } from './lifecycle/concurrency.ts';
 import { ordinary } from './lifecycle/member.ts';
 import { rollout } from './lifecycle/rollout.ts';
-import { upgrade } from './lifecycle/migration.ts';
+import { checkLifecycleSchema } from './lifecycle/migration.ts';
 import { permissions } from './lifecycle/permissions.ts';
 
 async function checkLifecycle(t: TestContext, db: Pool, runner: Pool, login: Login,
   issuer: Pool, observer: Pool, setup: Setup, snapshot: Snapshot) {
-  await upgrade(t, db, runner);
+  await checkLifecycleSchema(t, db, runner);
   const logins = await restrictedLogins(db, login);
   const fixture = await lifecycleFixture(db, setup, logins, issuer, observer);
   try {

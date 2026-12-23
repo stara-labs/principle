@@ -1,10 +1,8 @@
 **
 !package.json
 !package-lock.json
-!apps/api/package.json
 !apps/operator/package.json
 !apps/web/package.json
-!deploy/database/package.json
 !apps/web/src/Theme.module.css
 !apps/web/public/Inter-OFL.txt
 !apps/operator/web/index.html
@@ -18,3 +16,10 @@
 !apps/operator/server/database/operator.repository.ts
 !apps/operator/server/database/principal.sql
 !apps/operator/server/database/observer.sql
+!apps/operator/server/database/binding.sql
+!apps/operator/server/database/queue.sql
+!apps/operator/server/database/issue.sql
+!apps/operator/server/database/features.sql
+!apps/operator/server/database/set-feature.sql
+!apps/operator/server/database/receive.sql
+!apps/operator/server/database/observe.sql

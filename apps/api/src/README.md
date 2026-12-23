@@ -12,9 +12,9 @@ outcomes.
 | File | Input and result |
 | --- | --- |
 | [server.ts](server.ts) | `createApiServer(database?, webRoot?, features?)` returns a Node server. Each `RegisterRoutes` callback declares exact paths before listening. Reserved or duplicate registrations fail at startup. |
-| [database-connection.ts](database-connection.ts) | `openDatabasePool` returns a PostgreSQL pool and cleanup function. A configured private instance requires the connector and verified login. Invalid configuration fails before connection. Private connector and login failures use `PrivateDatabaseStartupError`. |
-| [db.ts](db.ts) | `createDatabase` exposes readiness, sample reads and cleanup. Its 750 ms read budget includes the pool wait and transaction setup. |
-| [database/](database/README.md) | Repositories compile record reads, call protected database functions and validate returned rows. |
+| [database-connection.ts](database-connection.ts) | `openDatabasePool` returns a PostgreSQL pool and cleanup function. A configured private instance requires the connector and verified login. `privateCredentials` validates the instance and role-specific URL for runtime and migration tools before connection. Private connector and login failures use `PrivateDatabaseStartupError`. |
+| [db.ts](db.ts) | `createDatabase` exposes readiness, sample reads and cleanup. The 750 ms read budget covers the pool wait, setup, Prisma reads and commit on the same connection. |
+| [database/](database/README.md) | Repositories request Prisma record reads, call protected database functions and validate returned rows. |
 
 ```mermaid
 ---
@@ -34,8 +34,8 @@ flowchart LR
     Router -->|"GET /health"| Live["200, no database read"]
     Router -->|"GET /health/ready"| Ready["checkReadiness"]
     Router -->|"GET /api/records/sample-return"| Sample["readSample"]
-    Ready --> Ledger["Required schema version"]
-    Sample --> Ledger
+    Ready --> Readiness["Database readiness row"]
+    Sample --> Readiness
     Sample --> Record["Record or 404 if unseeded"]
     Router -->|"web root configured"| Web["Static file or 404"]
 
@@ -44,7 +44,7 @@ flowchart LR
     class Get entry
 ```
 
-A missing database, missing version row or failed read produces 503 on the two
+A missing database, missing readiness row or failed read produces 503 on the two
 database paths. Static files support GET and HEAD. The root and both
 preview paths (`/preview/cpa`, `/preview/client`) map to the web index.
 A preview does not establish a user role.
