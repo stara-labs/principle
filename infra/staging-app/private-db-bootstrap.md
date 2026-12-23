@@ -193,9 +193,13 @@ shares the original instance's name. Never change it during retirement.
 - Obtain explicit owner clearance that no data or audit evidence must be
   preserved and no retention obligation or hold applies to the original.
   Record actual recovery points and
-  the approved recovery path. Without recovery points, synthetic staging is
-  rebuild-only. State history cannot restore database contents. After any
-  rebuild repeat affected operator, approval and receipt qualification.
+  the approved recovery path. Destructive changes require a verified backup
+  and [isolated restore rehearsal](../../docs/engineering/preproduction.md#back-up-and-restore).
+  Without that evidence, stop before releasing protection. For this disposable
+  staging source, explicitly resolve any exception with the accountable owner
+  and record its scope. A rebuild-only target, a decision against a rollback
+  hold and clearance of retention needs do not demonstrate restore capability.
+  After any rebuild repeat affected operator, approval and receipt qualification.
 - Use only the full [app root](main.tf), default workspace and
   `cloud-run/app` prefix in its private versioned bucket. Verify the state
   lineage and serial. Leave the Prisma root at `cloud-sql/prisma` alone.

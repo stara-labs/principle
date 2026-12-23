@@ -8,11 +8,11 @@ run "instance_is_in_the_staging_project" {
   }
 }
 
-run "instance_is_distinct_from_the_serving_cluster" {
+run "instance_is_distinct_from_the_original_cluster" {
   command = plan
   assert {
     condition     = google_sql_database_instance.prisma.name == "principle-staging-prisma"
-    error_message = "Use the approved new instance, never the existing customer instance."
+    error_message = "Use the approved Prisma instance, never the original instance."
   }
 }
 
