@@ -99,8 +99,11 @@ handoff proves only synthetic receipt. It does not satisfy mailbox qualification
 ## Operator sign-in
 
 The [identity service](../../apps/operator/identity/README.md) is a separate
-build and listener. The current release does not deploy it. The panel build
-remains the default. Build and verify the second image independently.
+build and listener. The panel workflow deploys only the panel. The
+[staging infrastructure](../../infra/staging-admin/README.md) can pin the
+issuer independently after its isolated IAP backend is prepared. Keep the
+issuer off until its database, account lookup scope and configuration are
+verified. Build and verify its image separately.
 
 ```sh
 docker build -f apps/operator/Dockerfile --target operator-identity -t principle-identity:review .

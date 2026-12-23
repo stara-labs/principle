@@ -11,3 +11,11 @@ No separate operator database, provisioning command or schema is required.
 - [Browser and authorization checks](../../api/operator-panel.ts)
 
 Run `npm run test:integration` from the repository root.
+
+The [sign-in fixture](identity.mjs) models the two protected staging backends
+on loopback. Only the sign-in path and its descendants use the issuer.
+The [browser walkthrough](../../api/operator-browser.test.mjs) submits a
+verified assignment through the panel after synthetic MFA, checks the
+restricted delivery receipt and attributed audit event, then signs out.
+[The packaged check](../../../ops/operator-identity.sh) requires a fresh
+disposable database. No identity provider or external mailbox is contacted.

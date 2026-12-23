@@ -4,7 +4,7 @@ import { buffer } from 'node:stream/consumers';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createIdentityServer } from '../../../../apps/operator/identity/server.ts';
 import { createOperatorServer } from '../../../../apps/operator/server/operator-panel.ts';
-import { principal } from '../../../../apps/operator/server/service.ts';
+import { principal, syntheticSink } from '../../../../apps/operator/server/service.ts';
 
 const origin = 'https://operator.example.test';
 const project = 'operator-fixture';
@@ -87,7 +87,7 @@ function syntheticTenant(route, url, binding, idToken) {
   return route.fulfill({ status: 400, headers });
 }
 
-async function serveOperator(t, context, binding, { sessions, panel }) {
+async function serveOperator(t, context, binding, { sessions, panel, deliveries }) {
   const { idToken, assertion, iapKey, provider } = await assertions(binding);
   const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: [binding] };
   const identity = createIdentityServer({
@@ -98,7 +98,7 @@ async function serveOperator(t, context, binding, { sessions, panel }) {
   const app = createOperatorServer({
     origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {},
     resolve: (_digest, assertion) => principal(panelProfile, principals, assertion, iapKey),
-    send() { throw Error('Unexpected dispatch'); },
+    observer: deliveries, send: syntheticSink(deliveries),
   });
   const [issuer, operator] = await Promise.all([
     listen(t, identity, assertion(profile.audience)), listen(t, app, assertion(panelProfile.audience)),
@@ -107,7 +107,8 @@ async function serveOperator(t, context, binding, { sessions, panel }) {
     const url = new URL(route.request().url());
     if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, binding, idToken);
     if (url.origin !== origin) return route.abort();
-    return localService(route, url.pathname.startsWith('/internal/sign-in') ? issuer : operator);
+    const signIn = url.pathname === '/internal/sign-in' || url.pathname.startsWith('/internal/sign-in/');
+    return localService(route, signIn ? issuer : operator);
   });
 }
 
