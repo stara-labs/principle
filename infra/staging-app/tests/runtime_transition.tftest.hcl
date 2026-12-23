@@ -306,7 +306,7 @@ run "prisma_reconciles_the_replacement_runtime_pin" {
     condition = one([
       for item in google_cloud_run_v2_service.app[0].template[0].containers[0].env :
       one(item.value_source[0].secret_key_ref) if item.name == "DATABASE_URL"
-    ]) == { secret = "projects/principle-staging-202611/secrets/principle-staging-prisma-runtime-database-url", version = "7" }
+    ]) == { secret = "projects/819610010044/secrets/principle-staging-prisma-runtime-database-url", version = "7" }
     error_message = "The new revision must select the replacement runtime credential and its own version."
   }
 }
@@ -401,4 +401,60 @@ run "reject_a_zero_replacement_pin" {
     })
   }
   expect_failures = [var.app_release]
+}
+
+run "keep_protection_without_clearance" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "prisma", prisma_runtime_secret_version = "7" })
+  }
+  assert {
+    condition     = google_sql_database_instance.app.deletion_protection
+    error_message = "The replacement cutover does not release source protection."
+  }
+}
+
+run "stop_without_cutover_cannot_release_protection" {
+  command = plan
+  variables {
+    app_release                 = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "stopped" })
+    release_original_protection = true
+  }
+  expect_failures = [google_sql_database_instance.app]
+}
+
+run "original_stays_stopped" {
+  command = plan
+  variables {
+    app_release                 = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "prisma", prisma_runtime_secret_version = "7" })
+    release_original_protection = true
+  }
+  assert {
+    condition     = google_sql_database_instance.app.settings[0].activation_policy == "NEVER"
+    error_message = "Source retirement failed: original_stays_stopped."
+  }
+}
+
+run "release_provider_protection" {
+  command = plan
+  variables {
+    app_release                 = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "prisma", prisma_runtime_secret_version = "7" })
+    release_original_protection = true
+  }
+  assert {
+    condition     = !google_sql_database_instance.app.deletion_protection
+    error_message = "Source retirement failed: release_provider_protection."
+  }
+}
+
+run "release_api_protection" {
+  command = plan
+  variables {
+    app_release                 = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "prisma", prisma_runtime_secret_version = "7" })
+    release_original_protection = true
+  }
+  assert {
+    condition     = !google_sql_database_instance.app.settings[0].deletion_protection_enabled
+    error_message = "Source retirement failed: release_api_protection."
+  }
 }

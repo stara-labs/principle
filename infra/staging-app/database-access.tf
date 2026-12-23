@@ -11,11 +11,13 @@ locals {
   # revision. Access-only plans must leave the old revision untouched.
   runtime_target = local.runtime_phase == "prisma" ? {
     instance = "${local.project}:${local.region}:${local.prisma_instance}"
-    secret   = local.prisma_runtime_secret
-    version  = var.app_release.prisma_runtime_secret_version
+    # Preserve the observed project number. Changing the alias to the
+    # equivalent project ID would unnecessarily revise the serving template.
+    secret  = "projects/819610010044/secrets/${local.prisma_runtime_secret}"
+    version = var.app_release.prisma_runtime_secret_version
     } : {
     instance = google_sql_database_instance.app.connection_name
-    secret   = local.original_runtime_secret
+    secret   = "projects/${local.project}/secrets/${local.original_runtime_secret}"
     version  = try(var.app_release.runtime_db_secret_version, null)
   }
 }

@@ -128,18 +128,32 @@ resource "google_service_account" "migration" {
   display_name = "Principle staging app migration"
 }
 
+variable "release_original_protection" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Separate owner approval to release only the stopped source protections, after the verified Prisma switch."
+}
+
 resource "google_sql_database_instance" "app" {
   name                = "principle-staging-app"
   region              = local.region
   database_version    = "POSTGRES_17"
-  deletion_protection = true
+  deletion_protection = !var.release_original_protection
+
+  lifecycle {
+    precondition {
+      condition     = !var.release_original_protection || local.runtime_phase == "prisma"
+      error_message = "The original instance can be unprotected only after a verified Prisma transition."
+    }
+  }
 
   settings {
     edition                     = "ENTERPRISE"
     tier                        = "db-custom-1-3840"
     activation_policy           = local.original_stopped ? "NEVER" : "ALWAYS"
     disk_autoresize             = true
-    deletion_protection_enabled = true
+    deletion_protection_enabled = !var.release_original_protection
     ip_configuration {
       ipv4_enabled    = false
       private_network = "projects/${local.project}/global/networks/${var.network_name}"
@@ -194,7 +208,7 @@ resource "google_cloud_run_v2_service" "app" {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
-            secret  = "projects/${local.project}/secrets/${local.runtime_target.secret}"
+            secret  = local.runtime_target.secret
             version = local.runtime_target.version
           }
         }
