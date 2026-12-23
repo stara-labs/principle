@@ -18,6 +18,12 @@ async function operatorRoles(db: pg.Pool, login: Login) {
   await db.query(`INSERT INTO firm_access.operators VALUES
     ('initial_operator'::regrole, 'initial_operator', $1, 'Synthetic Operator', 'operator@example.test')`, [actor]);
 
+  return { operator, observer, actor, ...verifiedAssignments(db, actor) };
+}
+
+// Supply verified test assignments without creating another session or
+// changing the permissions of a login that already went through MFA.
+function verifiedAssignments(db: pg.Pool, actor: string) {
   async function approve(email: string, partner: string = randomUUID(), replaces?: string) {
     const approval = randomUUID();
     if (replaces) await db.query('UPDATE firm_access.approvals SET retired = true WHERE partner_id = $1 AND NOT retired', [partner]);
@@ -30,7 +36,7 @@ async function operatorRoles(db: pg.Pool, login: Login) {
     await db.query(`INSERT INTO firm_access.initial_checks VALUES
       ($1,$2,gen_random_uuid(),clock_timestamp(),'existing_contact_confirmed',$3,clock_timestamp(),clock_timestamp()+interval '5 minutes')`, [approval, actor, name]);
   }
-  return { operator, observer, actor, approve, verify };
+  return { approve, verify };
 }
 
 type OperatorRoles = Awaited<ReturnType<typeof operatorRoles>>;
@@ -48,5 +54,5 @@ async function initialInvitations(db: pg.Pool, roles: OperatorRoles) {
 }
 
 type InitialInvitations = Awaited<ReturnType<typeof initialInvitations>>;
-export { initialInvitations, operatorRoles };
+export { initialInvitations, operatorRoles, verifiedAssignments };
 export type { InitialInvitations, Login, OperatorRoles };

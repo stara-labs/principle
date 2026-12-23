@@ -4,13 +4,14 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { issuerAccess, verifyIssuer } from '../../../apps/operator/identity/database/issuer.repository.ts';
-import { operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
+import { deliveryAccess, loadPrivilegeChecks, operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
 
 const primary = 'principle_staging_operator_primary';
 const issuer = 'principle_staging_operator_issuer';
+const observer = 'principle_staging_operator_observer';
 const digest = () => randomBytes(32);
 
-async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof issuer) {
+async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof issuer | typeof observer) {
   const { host, port, database } = admin.options;
   const password = randomBytes(32).toString('hex');
   const pool = new pg.Pool({ host, port, database, user, password });
@@ -18,7 +19,7 @@ async function login(t: TestContext, admin: pg.Pool, user: typeof primary | type
     await pool.end();
     await admin.query(`ALTER ROLE ${user} NOLOGIN PASSWORD NULL`);
   });
-  // Both role names are constants. ALTER ROLE takes a literal, here generated hex only.
+  // The role names are constants. ALTER ROLE takes a literal, here generated hex only.
   await admin.query(`ALTER ROLE ${user} LOGIN PASSWORD '${password}'`);
   return pool;
 }
@@ -38,6 +39,7 @@ type Fixture = {
   admin: pg.Pool;
   sessions: ReturnType<typeof issuerAccess>;
   panel: ReturnType<typeof operatorAccess>;
+  deliveries: ReturnType<typeof deliveryAccess>;
 };
 
 async function deniedSessions(t: TestContext, { admin, sessions }: Fixture) {
@@ -211,17 +213,21 @@ async function checkOperatorIssuer(t: TestContext, admin: pg.Pool, checkBrowser:
   if (host !== '127.0.0.1' || connectionString || user !== 'postgres' || database !== 'principle_staging') {
     throw new Error('Expected isolated operator PostgreSQL fixture');
   }
-  const disabled = await admin.query(`SELECT FROM pg_authid WHERE rolname IN ($1,$2)
-    AND NOT rolcanlogin AND rolpassword IS NULL`, [primary, issuer]);
-  if (disabled.rowCount !== 2) throw new Error('Both fixture logins must be disabled without credentials');
+  const disabled = await admin.query(`SELECT FROM pg_authid WHERE rolname IN ($1,$2,$3)
+    AND NOT rolcanlogin AND rolpassword IS NULL`, [primary, issuer, observer]);
+  if (disabled.rowCount !== 3) throw new Error('All fixture logins must be disabled without credentials');
   await t.test('separate issuer and named panel logins', child => verifySessions(child, admin, checkBrowser));
 }
 
 async function verifySessions(t: TestContext, admin: pg.Pool, checkBrowser: BrowserCheck) {
-  const issuerPool = await login(t, admin, issuer);
-  const operatorPool = await login(t, admin, primary);
-  await verifyIssuer(issuerPool);
-  const fixture = { admin, sessions: issuerAccess(issuerPool), panel: operatorAccess(operatorPool) };
+  const [issuerPool, operatorPool, observerPool, checks] = await Promise.all([
+    login(t, admin, issuer), login(t, admin, primary), login(t, admin, observer), loadPrivilegeChecks(),
+  ]);
+  await Promise.all([verifyIssuer(issuerPool), checks.verifyObserver(observerPool)]);
+  const fixture = {
+    admin, sessions: issuerAccess(issuerPool), panel: operatorAccess(operatorPool),
+    deliveries: deliveryAccess(observerPool),
+  };
   await t.test('panel login cannot act as issuer', async () =>
     assert.rejects(verifyIssuer(operatorPool), { code: '42501' }));
   await t.test('issuer cannot read the panel queue', async () =>
