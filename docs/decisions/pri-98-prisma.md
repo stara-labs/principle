@@ -61,7 +61,8 @@ for queries that depend on a protected database function.
 Build `database-tools` separately. The customer image has the generated client
 and the operator image contains only its permitted operations. Neither carries
 the migration CLI. Both manual and automatic candidate checks require the
-approved dedicated `STAGING_PRISMA_DIGEST` and `STAGING_PRISMA_INSTANCE`. The job runs
+approved `STAGING_PRISMA_DIGEST`, `STAGING_PRISMA_INSTANCE` and
+`STAGING_PRISMA_MIGRATION_SECRET_VERSION`. The job runs
 `node src/migrate.ts migrate && node src/migrate.ts seed` on synthetic staging.
 Use the migration command alone for a seed-free deployment. The CLI shares
 the private connector through a process-local Unix socket. A job must supply

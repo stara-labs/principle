@@ -7,27 +7,6 @@ cd "$(dirname "$0")/../.."
 source tests/ops/onboarding-scripts.sh
 : "${DATABASE_TOOLS_IMAGE:?set the local packaged database tools image}"
 
-expect_rejection() {
-  local label=$1 reason=$2 output status
-  shift 2
-  echo "$label"
-  # Keep expected psql exits out of the general ERR trap and check their cause.
-  if output=$(trap - ERR; owner_script "$@" 2>&1); then
-    echo 'Unexpected owner script success' >&2
-    exit 1
-  else
-    status=$?
-  fi
-  [[ $status == 3 ]] || { echo 'Expected a psql script rejection' >&2; exit 1; }
-  [[ "$output" == *"$reason"* ]] || { echo "Missing diagnostic: $reason" >&2; exit 1; }
-}
-
-reject_identity() {
-  local label=$1
-  shift
-  expect_rejection "$label" 'Approved PostgreSQL 17 staging owner and database required' "$@"
-}
-
 check_preparation_guards() {
   local other_oid
   sql -U postgres <<'SQL'

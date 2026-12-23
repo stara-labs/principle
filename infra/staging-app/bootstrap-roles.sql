@@ -1,13 +1,13 @@
 -- Run once as the approved staging database owner, before applying migrations.
 -- No credentials are created here. Enable login separately after provisioning
 -- the two dedicated credentials through the approved private admin path.
+\set ON_ERROR_STOP on
 BEGIN;
+SET LOCAL search_path = pg_catalog, pg_temp;
+\ir verify-onboarding-owner.sql
 
 DO $$
 BEGIN
-  IF current_database() <> 'principle_staging' THEN
-    RAISE EXCEPTION 'Expected the dedicated synthetic staging database';
-  END IF;
   IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public') THEN
     RAISE EXCEPTION 'Expected an empty staging application schema';
   END IF;

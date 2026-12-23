@@ -51,39 +51,69 @@ if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
   advance edge-preflight
   bash "$(dirname "$0")/verify-staging-edge.sh" || exit 1
 fi
-advance migration-image
-# Only an approved infrastructure cutover can change the migration image.
-# Require a reviewed Prisma tools pin even on app rollback. Before cutover
-# an unset pin holds both release paths before executing the migration job.
-job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json)" || exit 1
-image="$(jq -er '
-  .spec.template.spec.template.spec |
-  select(.serviceAccountName == "stage-app-migration@principle-staging-202611.iam.gserviceaccount.com") |
-  .containers | select(length == 1) | .[0] |
-  select(.command == ["sh","-c"] and .args == ["node src/migrate.ts migrate && node src/migrate.ts seed"]) |
-  .image
-' <<<"$job")" || exit 1
-[[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
-[[ "$image" == "${MIGRATION_DIGEST:-}" ]] || exit 1
-# Never infer the intended database from whichever workload was updated last.
-# Both images require principle_staging in connector mode. Check the private
-# instance before execution, on the completed execution and on the cold revision.
+# A job template and its completed execution share the same Cloud Run v1 shape.
+# Check both so a change after preflight cannot authorize a service update.
+matches_migration_image() {
+  jq -e --arg digest "$MIGRATION_DIGEST" '
+    .spec.template.spec |
+    .serviceAccountName == "stage-app-migration@principle-staging-202611.iam.gserviceaccount.com" and
+    (.containers | length == 1) and
+    .containers[0].image == $digest and
+    .containers[0].command == ["sh","-c"] and
+    .containers[0].args == ["node src/migrate.ts migrate && node src/migrate.ts seed"]
+  ' >/dev/null
+}
+
 matches_target() {
   jq -e --arg instance "$MIGRATION_INSTANCE" '
     .containers | select(length == 1) | .[0].env |
-    [.[] | select(.name == "CLOUD_SQL_INSTANCE") | .value] == [$instance]
+    [.[] | select(.name == "CLOUD_SQL_INSTANCE")] == [{name:"CLOUD_SQL_INSTANCE",value:$instance}]
   ' >/dev/null
 }
+
+matches_migration_target() {
+  local run="$1"
+  jq -ec '.spec.template.spec' <<<"$run" | matches_target || return 1
+  jq -e --arg version "$MIGRATION_DB_SECRET_VERSION" '
+    def private_network:
+      .["run.googleapis.com/vpc-access-egress"] == "private-ranges-only" and
+      (.["run.googleapis.com/network-interfaces"] | fromjson) ==
+        [{network:"principle-staging-app",subnetwork:"principle-staging-app-central"}];
+
+    # Cloud Run maps the secretKeyRef name to a Secret Manager path by alias.
+    def migration_secret:
+      .metadata.annotations["run.googleapis.com/secrets"] as $binding |
+      [.spec.template.spec.containers[0].env[] | select(.name == "DATABASE_URL" or .valueFrom.secretKeyRef != null)] as $urls |
+      $urls[0].valueFrom.secretKeyRef.name as $alias |
+      "principle-staging-prisma-migration-database-url" as $secret |
+      ($alias | test("^[a-zA-Z0-9_-]+$")) and
+      $urls == [{name:"DATABASE_URL",valueFrom:{secretKeyRef:{name:$alias,key:$version}}}] and
+      ($binding == "\($alias):projects/principle-staging-202611/secrets/\($secret)" or
+       $binding == "\($alias):projects/819610010044/secrets/\($secret)");
+
+    .spec.taskCount == 1 and .spec.parallelism == 1 and
+    .spec.template.spec.maxRetries == 0 and
+    (.metadata.annotations | private_network) and migration_secret
+  ' <<<"$run" >/dev/null
+}
+
+advance migration-image
+# Only a reviewed infrastructure change can replace the migration image.
+[[ "${MIGRATION_DIGEST:-}" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
+job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json | jq -ec '.spec.template')" || exit 1
+matches_migration_image <<<"$job" || exit 1
+
 advance database-target
-[[ "${MIGRATION_INSTANCE:-}" =~ ^principle-staging-202611:us-central1:[a-z][a-z0-9-]*$ ]] || exit 1
-jq -ec '.spec.template.spec.template.spec' <<<"$job" | matches_target || exit 1
+# A matching old job, service and operator pin still target the wrong database.
+[[ "${MIGRATION_INSTANCE:-}" == "principle-staging-202611:us-central1:principle-staging-prisma" ]] || exit 1
+[[ "${MIGRATION_DB_SECRET_VERSION:-}" =~ ^[1-9][0-9]*$ ]] || exit 1
+matches_migration_target "$job" || exit 1
 jq -ec '.spec.template.spec' <<<"$before" | matches_target || exit 1
 advance migration
 execution="$(gcloud run jobs execute "$migrate" "${flags[@]}" --wait --format=json)"
 advance execution-target
-jq -ec --arg digest "$image" '
-  .spec.template.spec | select(.containers[0].image == $digest)
-' <<<"$execution" | matches_target || exit 1
+matches_migration_image <<<"$execution" || exit 1
+matches_migration_target "$execution" || exit 1
 migration=confirmed
 advance candidate-update
 gcloud run services update "$service" "${flags[@]}" --image "$DIGEST" --no-traffic --tag "$tag" \

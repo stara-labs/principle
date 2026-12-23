@@ -2,7 +2,7 @@
 copy_onboarding_scripts() {
   local container=$1 file
   docker exec "$container" mkdir /tmp/staging-app /tmp/staging-admin
-  for file in verify-onboarding-owner prepare-onboarding retire-onboarding-grants; do
+  for file in bootstrap-roles verify-onboarding-owner prepare-onboarding retire-onboarding-grants; do
     docker cp "infra/staging-app/$file.sql" "$container:/tmp/staging-app/"
   done
   docker cp infra/staging-admin/bootstrap.sql "$container:/tmp/staging-admin/"
@@ -29,7 +29,29 @@ expect() {
 
 owner_script() {
   local file=$1 principal=${2:-bootstrap_owner} owner=${3:-$owner_oid} database=${4:-$database_oid}
-  sql -U "$principal" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/$file"
+  local target=${5:-principle_staging}
+  sql -U "$principal" -d "$target" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/$file"
+}
+
+expect_rejection() {
+  local label=$1 reason=$2 output status
+  shift 2
+  echo "$label"
+  # Keep expected psql exits out of the general ERR trap and check their cause.
+  if output=$(trap - ERR; owner_script "$@" 2>&1); then
+    echo 'Unexpected owner script success' >&2
+    exit 1
+  else
+    status=$?
+  fi
+  [[ $status == 3 ]] || { echo 'Expected a psql script rejection' >&2; exit 1; }
+  [[ "$output" == *"$reason"* ]] || { echo "Missing diagnostic: $reason" >&2; exit 1; }
+}
+
+reject_identity() {
+  local label=$1
+  shift
+  expect_rejection "$label" 'Approved PostgreSQL 17 staging owner and database required' "$@"
 }
 
 migrator=postgresql://principle_staging_migrator@127.0.0.1/principle_staging
@@ -51,7 +73,7 @@ cleanup_fixture() {
   docker rm -fv "$cid" >/dev/null
 }
 
-start_fixture() {
+start_owner_fixture() {
   cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17)
   trap cleanup_fixture EXIT
   for ((i=0; i<45; i++)); do
@@ -63,12 +85,16 @@ start_fixture() {
 CREATE ROLE bootstrap_owner LOGIN CREATEROLE NOSUPERUSER;
 CREATE DATABASE principle_staging OWNER bootstrap_owner;
 SQL
-  sql -U bootstrap_owner < infra/staging-app/bootstrap-roles.sql
+  owner_oid=$(fixture_sql "SELECT 'bootstrap_owner'::regrole::oid")
+  database_oid=$(fixture_sql "SELECT oid FROM pg_database WHERE datname=current_database()")
+  copy_onboarding_scripts "$cid"
+}
+
+start_fixture() {
+  start_owner_fixture
+  owner_script staging-app/bootstrap-roles.sql
   sql -U bootstrap_owner <<'SQL'
 ALTER ROLE principle_staging_migrator LOGIN;
 ALTER ROLE principle_staging_runtime LOGIN;
 SQL
-  owner_oid=$(fixture_sql "SELECT 'bootstrap_owner'::regrole::oid")
-  database_oid=$(fixture_sql "SELECT oid FROM pg_database WHERE datname=current_database()")
-  copy_onboarding_scripts "$cid"
 }

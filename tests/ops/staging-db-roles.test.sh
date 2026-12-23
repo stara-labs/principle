@@ -1,67 +1,81 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
 cd "$(dirname "$0")/../.."
-cid=$(docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=principle_staging postgres:17)
-cleanup() { docker rm -f "$cid" >/dev/null; }
-trap cleanup EXIT
-psql_in() { docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d "${1:-principle_staging}"; }
-for ((i=0; i<45; i++)); do
-  if docker exec "$cid" pg_isready -q -U postgres -d principle_staging &&
-     docker exec "$cid" pgrep -x -o postgres | grep -qx 1; then break; fi
-  sleep 1
-done
-if psql_in postgres < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; then
-  echo 'Bootstrap should refuse the wrong database' >&2
-  exit 1
-fi
-psql_in >/dev/null <<'SQL'
-CREATE ROLE bootstrap_owner LOGIN CREATEROLE CREATEDB NOSUPERUSER;
-ALTER DATABASE principle_staging OWNER TO bootstrap_owner;
+source tests/ops/onboarding-scripts.sh
+
+bootstrap=staging-app/bootstrap-roles.sql
+
+check_bootstrap_identity() {
+  local other_database_oid other_owner_oid
+  sql -U postgres <<'SQL'
+CREATE DATABASE unrelated_database OWNER bootstrap_owner;
+CREATE ROLE unrelated_owner LOGIN CREATEROLE;
 SQL
-bootstrap_as_owner() {
-  docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U bootstrap_owner -d principle_staging
+  other_database_oid=$(fixture_sql "SELECT oid FROM pg_database WHERE datname='unrelated_database'")
+  other_owner_oid=$(fixture_sql "SELECT 'unrelated_owner'::regrole::oid")
+
+  reject_identity 'Wrong database is refused even with its matching OIDs' \
+    "$bootstrap" bootstrap_owner "$owner_oid" "$other_database_oid" unrelated_database
+  reject_identity 'A CREATEROLE login cannot bootstrap a database it does not own' \
+    "$bootstrap" unrelated_owner
+  reject_identity 'Stale owner approval is refused' "$bootstrap" bootstrap_owner "$other_owner_oid"
+  reject_identity 'Stale database approval is refused' "$bootstrap" bootstrap_owner "$owner_oid" "$other_database_oid"
+
+  expect 'Rejected bootstrap creates no workload roles' \
+    "SELECT count(*) FROM pg_roles WHERE rolname IN ('principle_staging_migrator','principle_staging_runtime')" 0
+  expect 'Rejected bootstrap preserves default database access' \
+    "SELECT has_database_privilege('unrelated_owner',current_database(),'CONNECT')" t
+  expect 'Rejected bootstrap preserves default schema access' \
+    "SELECT has_schema_privilege('unrelated_owner','public','USAGE')" t
 }
-bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null
-if bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; then
-  echo 'Bootstrap should refuse rerunning against existing identities' >&2
-  exit 1
-fi
+
+check_workload_roles() {
+  local role
+  for role in principle_staging_migrator principle_staging_runtime; do
+    expect "$role starts disabled" "SELECT rolcanlogin FROM pg_roles WHERE rolname='$role'" f
+    expect "$role has no administrative attributes" \
+      "SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+        FROM pg_roles WHERE rolname='$role'" f
+  done
+  expect 'The unrelated login loses public database access' \
+    "SELECT has_database_privilege('unrelated_owner',current_database(),'CONNECT')" f
+  expect 'The unrelated login loses public schema access' \
+    "SELECT has_schema_privilege('unrelated_owner','public','USAGE')" f
+  expect 'The runtime lacks temporary table privileges' \
+    "SELECT has_database_privilege('principle_staging_runtime',current_database(),'TEMP')" f
+  expect 'The owner cannot switch to the migrator' \
+    "SELECT pg_has_role('bootstrap_owner','principle_staging_migrator','SET')" f
+  expect 'The owner cannot inherit the migrator privileges' \
+    "SELECT pg_has_role('bootstrap_owner','principle_staging_migrator','USAGE')" f
+}
+
+start_owner_fixture
+check_bootstrap_identity
+owner_script "$bootstrap"
+expect_rejection 'Existing workload identities block a second bootstrap' \
+  'role "principle_staging_migrator" already exists' "$bootstrap"
+check_workload_roles
+
 # No implicit read grant on future tables, including the private Prisma
 # ledger. The packaged job test verifies the explicit application grants.
-psql_in >/dev/null <<'SQL'
+sql -U postgres <<'SQL'
 SET ROLE principle_staging_migrator;
 CREATE TABLE public.private_fixture (id integer);
 RESET ROLE;
-SQL
-psql_in >/dev/null <<'SQL'
-CREATE ROLE principle_staging_unapproved NOLOGIN;
-DO $$
-BEGIN
-  IF has_database_privilege('principle_staging_unapproved',current_database(),'CONNECT') OR
-     has_schema_privilege('principle_staging_unapproved','public','USAGE') OR
-     has_database_privilege('principle_staging_runtime',current_database(),'TEMP') THEN
-    RAISE EXCEPTION 'Unexpected default privilege';
-  END IF;
-  IF pg_has_role('bootstrap_owner','principle_staging_migrator','SET') OR
-     pg_has_role('bootstrap_owner','principle_staging_migrator','USAGE') THEN
-    RAISE EXCEPTION 'Bootstrap owner retained temporary migration privileges';
-  END IF;
-  IF EXISTS (
-    SELECT FROM pg_roles WHERE rolname IN ('principle_staging_runtime','principle_staging_migrator')
-      AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
-  ) THEN RAISE EXCEPTION 'Unexpected bootstrap role attributes'; END IF;
-END
-$$;
 SQL
 for operation in 'SELECT FROM public.private_fixture' \
                  'INSERT INTO public.private_fixture VALUES (1)' \
                  'CREATE TABLE public.forbidden (n integer)' \
                  'CREATE TEMP TABLE forbidden (n integer)'; do
-  if output=$(printf '\\set VERBOSITY verbose\nSET ROLE principle_staging_runtime;\n%s;\n' "$operation" | psql_in 2>&1) ||
-     ! grep -q 'ERROR:  42501:' <<<"$output"; then
-    printf 'Expected permission denial for: %s\n' "$operation" >&2
-    exit 1
+  if output=$(
+    trap - ERR
+    sql -U postgres -v VERBOSITY=verbose -c 'SET ROLE principle_staging_runtime' \
+      -c 'SELECT current_user' -c "$operation" 2>&1
+  ); then
+    fail_check "Runtime operation unexpectedly succeeded: $operation"
   fi
+  grep -qx 'principle_staging_runtime' <<<"$output" || fail_check "Runtime role was not selected for: $operation"
+  grep -q 'ERROR:  42501:' <<<"$output" || fail_check "Expected permission denial for: $operation"
 done
 echo 'Verified bootstrap roles, private table isolation and runtime DDL denials.'

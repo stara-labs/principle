@@ -6,7 +6,7 @@ directory. OpenTofu discovers both files here and plans
 
 | File | Observable behavior |
 | --- | --- |
-| [staging_app.tftest.hcl](staging_app.tftest.hcl) | Bootstrap omits the service and migration job. Release plans keep private ingress, scoped database access and a separate tools digest. Mutable or misassigned images fail validation. |
+| [staging_app.tftest.hcl](staging_app.tftest.hcl) | Bootstrap omits the service and migration job. Release plans keep the runtime on the original cluster and scope the migrator to the replacement, its own credential and tools digest. Mutable or misassigned images fail validation. |
 | [observed_release.tftest.hcl](observed_release.tftest.hcl) | Plans preserve the qualified revision and each workload's own client version. Invalid revision names and missing version values fail. |
 
 ```mermaid

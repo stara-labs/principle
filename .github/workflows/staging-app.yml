@@ -24,6 +24,7 @@ env:
   REGION: us-central1
   MIGRATION_DIGEST: ${{ vars.STAGING_PRISMA_DIGEST }}
   MIGRATION_INSTANCE: ${{ vars.STAGING_PRISMA_INSTANCE }}
+  MIGRATION_DB_SECRET_VERSION: ${{ vars.STAGING_PRISMA_MIGRATION_SECRET_VERSION }}
   REGISTRY: us-central1-docker.pkg.dev
   IMAGE: us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app
 jobs:

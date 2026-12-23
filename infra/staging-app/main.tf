@@ -15,6 +15,8 @@ terraform {
 locals {
   project = "principle-staging-202611"
   region  = "us-central1"
+  # Never infer the Prisma target from the pre-cutover customer workload.
+  prisma_instance = "principle-staging-prisma"
 }
 
 provider "google" {
@@ -32,10 +34,10 @@ variable "app_release" {
       migration_gcloud_version = string
       smoke_gcloud_version     = string
     }))
-    migration_image             = string
-    image                       = string
-    runtime_db_secret_version   = string
-    migration_db_secret_version = string
+    migration_image                 = string
+    image                           = string
+    runtime_db_secret_version       = string
+    prisma_migration_secret_version = string
   })
   default = null
 
@@ -44,7 +46,7 @@ variable "app_release" {
       can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/app@sha256:[0-9a-f]{64}$", var.app_release.image)) &&
       can(regex("^us-central1-docker\\.pkg\\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$", var.app_release.migration_image)) &&
       can(regex("^[1-9][0-9]*$", var.app_release.runtime_db_secret_version)) &&
-      can(regex("^[1-9][0-9]*$", var.app_release.migration_db_secret_version))
+      can(regex("^[1-9][0-9]*$", var.app_release.prisma_migration_secret_version))
     )
     error_message = "Use dedicated staging app and database-tools digests and two numeric database secret version references."
   }
@@ -107,22 +109,6 @@ resource "google_service_account" "migration" {
   display_name = "Principle staging app migration"
 }
 
-resource "google_secret_manager_secret_iam_member" "runtime_database" {
-  count = var.app_release == null ? 0 : 1
-
-  secret_id = "principle-staging-app-runtime-database-url"
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.runtime.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "migration_database" {
-  count = var.app_release == null ? 0 : 1
-
-  secret_id = "principle-staging-app-migration-database-url"
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.migration.email}"
-}
-
 resource "google_sql_database_instance" "app" {
   name                = "principle-staging-app"
   region              = local.region
@@ -145,22 +131,6 @@ resource "google_sql_database_instance" "app" {
 resource "google_sql_database" "app" {
   name     = "principle_staging"
   instance = google_sql_database_instance.app.name
-}
-
-# The connector may authenticate only to this instance; no DB admin rights.
-resource "google_project_iam_member" "app_cloudsql_client" {
-  for_each = var.app_release == null ? {} : {
-    runtime   = google_service_account.runtime.email
-    migration = google_service_account.migration.email
-  }
-  project = local.project
-  role    = "roles/cloudsql.client"
-  member  = "serviceAccount:${each.value}"
-
-  condition {
-    title      = "principle-staging-app-instance-only"
-    expression = "resource.name == 'projects/${local.project}/instances/${google_sql_database_instance.app.name}'"
-  }
 }
 
 resource "google_cloud_run_v2_service" "app" {
@@ -268,14 +238,14 @@ resource "google_cloud_run_v2_job" "migration" {
         args    = ["node src/migrate.ts migrate && node src/migrate.ts seed"]
         env {
           name  = "CLOUD_SQL_INSTANCE"
-          value = google_sql_database_instance.app.connection_name
+          value = "${local.project}:${local.region}:${local.prisma_instance}"
         }
         env {
           name = "DATABASE_URL"
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret_iam_member.migration_database[0].secret_id
-              version = var.app_release.migration_db_secret_version
+              version = var.app_release.prisma_migration_secret_version
             }
           }
         }
@@ -283,7 +253,7 @@ resource "google_cloud_run_v2_job" "migration" {
     }
   }
 
-  depends_on = [google_sql_database.app, google_secret_manager_secret_iam_member.migration_database, google_project_iam_member.app_cloudsql_client]
+  depends_on = [google_secret_manager_secret_iam_member.migration_database, google_project_iam_member.app_cloudsql_client["migration"]]
 }
 
 # An internal, staging-only caller. It has no database secret access.

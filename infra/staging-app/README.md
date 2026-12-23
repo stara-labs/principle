@@ -11,11 +11,18 @@ synthetic seeding. Pin both images by digest. The app and job have distinct
 identities and can access only their respective database URL secrets.
 No SQL password or secret version payload belongs in this root or CI output.
 
+**During the rebuild** the migration job targets the [Prisma replacement](../staging-database/).
+The customer service still uses the original database. The normal release
+gate rejects that split before executing a job. Keep both release paths on
+hold. Approve the [installation](#independent-migration-image-pri-84) and
+customer transition separately.
+
 ## Files and workload boundaries
 
 | File or directory | Responsibility |
 | --- | --- |
-| [main.tf](main.tf) | Private database, registry, three workload identities, service, jobs and scoped grants. |
+| [main.tf](main.tf) | Private database, registry, three workload identities, service, jobs and smoke invocation grant. |
+| [database-access.tf](database-access.tf) | Pairs each workload with its own database secret and limits its connector to the required instance. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [bootstrap-roles.sql](bootstrap-roles.sql) | Creates the two database roles with login disabled and limits public access. |
 | [verify-onboarding-owner.sql](verify-onboarding-owner.sql) | Checks the signed-off database and owner OIDs inside each owner transaction. |
@@ -48,11 +55,11 @@ flowchart TD
     App --> Smoke["Smoke job"]
     Smoke -->|Invoke| Service
     Tools["Database tools"] --> Migration["Migration job"]
-    Roles["bootstrap-roles.sql"] -->|Create roles| DB["Private PostgreSQL"]
-    Prepare["prepare-onboarding.sql"] -->|Before install| Check["verify-onboarding-owner.sql"]
+    Roles["bootstrap-roles.sql"] -->|Before role creation| Check["verify-onboarding-owner.sql"]
+    Prepare["prepare-onboarding.sql"] -->|Before install| Check
     Retire["retire-onboarding-grants.sql"] -->|After attempt| Check
-    Check -->|Verify owner and database| DB
-    Service --> Runtime["Runtime role"] --> DB
+    Check -->|Verify owner and database| DB["Prisma replacement"]
+    Service --> Runtime["Runtime role"] --> Original["Serving database"]
     Migration --> Migrator["Migrator role"] --> DB
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
@@ -90,7 +97,7 @@ tofu test
   bootstrap outside OpenTofu.
 - The API and migration job use the Cloud SQL connector with explicit private
   transport over Direct VPC egress. Only their two workload identities receive
-  a Cloud SQL Client binding, restricted to the one staging instance. The
+  a Cloud SQL Client binding here, each for its own target instance. The
   bootstrap plan creates no connector grants.
 - For workload secrets, use a PostgreSQL URL with `localhost` as a literal
   placeholder, the corresponding `principle_staging_runtime` or
@@ -138,8 +145,9 @@ tofu test
 ## One-time database roles
 
 Run [bootstrap-roles.sql](bootstrap-roles.sql) once, before migration, only as
-the owner of the empty, synthetic staging database with PostgreSQL CREATEROLE
-(superuser is not required). It creates two NOLOGIN
+the dedicated non-superuser owner of the empty synthetic staging database.
+Supply both [approved OIDs](private-db-bootstrap.md#apply-and-verify) and
+verify CREATEROLE. The script creates two NOLOGIN
 roles, grants both CONNECT and schema USAGE, limits public schema CREATE
 to the migrator among these roles, and revokes PUBLIC access. Set credentials
 and enable LOGIN separately over the approved private administration path.
@@ -246,7 +254,8 @@ require no planned change to the service, smoke job or their access. Review any 
 
 1. **Hold releases before merging the incompatible change.** Confirm `STAGING_MAIN_RELEASE_ENABLED`
    is off, stop manual candidates and drain active or queued runs. Leave
-   `STAGING_PRISMA_DIGEST` and `STAGING_PRISMA_INSTANCE` unset until the dedicated job is independently
+   `STAGING_PRISMA_DIGEST`, `STAGING_PRISMA_INSTANCE` and
+   `STAGING_PRISMA_MIGRATION_SECRET_VERSION` unset until the dedicated job is independently
    verified. Both [manual](../../.github/workflows/staging-app.yml) and
    [automatic](../../.github/workflows/staging-image-publish.yml) candidates
    [require an exact match](../../scripts/ci/verify-staging-app-candidate.sh)
@@ -259,9 +268,16 @@ require no planned change to the service, smoke job or their access. Review any 
 3. **Review the exact plan.** Follow the [Prisma rebuild decision](../../docs/decisions/pri-98-prisma.md)
    and [private owner procedure](private-db-bootstrap.md). Confirm the fresh
    private target, recovery path and separate approvals before installing.
-   The [current customer root](main.tf) pins the original instance. Changing
-   only the image would still target that instance. Require a separately
-   reviewed workload transition before using the replacement.
+   Drain executions and hold every caller. The [customer root](main.tf)
+   changes the migration job and its two access bindings only. Preserve
+   the observed customer revision, runtime credential, smoke job and traffic.
+   Stop on any other changes. The approved job plan must replace the old
+   migration connector binding with access to `principle-staging-prisma`
+   alone. Replace its old secret grant with access to the distinct
+   `principle-staging-prisma-migration-database-url` secret. Provision the
+   credential separately and supply its reviewed numeric version as
+   `app_release.prisma_migration_secret_version`. Never reuse the former
+   secret's history. Verify effective access after the transition.
    Set `app_release.migration_image` to the approved full
    `us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/database-tools@sha256:…`
    reference. Preserve the migration identity, scoped private connection,
@@ -270,11 +286,16 @@ require no planned change to the service, smoke job or their access. Review any 
    Review any database, identity or credential transition separately from
    a job image change. Stop on unapproved changes.
 4. **Verify before resuming.** Independently read back the job target,
-   digest, identity, numeric secret version and command. Complete installation
-   and verification after retiring temporary grants. Set the repository
+   digest, identity, numeric secret version, private network and command.
+   Use only the [approved owner procedure](private-db-bootstrap.md#prepare-the-onboarding-upgrade)
+   for the first installation. Match the execution to the reviewed job and
+   retire temporary grants even on failure. Leave normal releases paused
+   until the service also targets the replacement with a compatible image
+   and its own credentials. Set the repository
    variable `STAGING_PRISMA_DIGEST` to the same full tools reference and
-   `STAGING_PRISMA_INSTANCE` to the approved staging connection name
-   (`project:region:instance`) under change control. Qualify the cold
+   `STAGING_PRISMA_INSTANCE` to `principle-staging-202611:us-central1:principle-staging-prisma`
+   and `STAGING_PRISMA_MIGRATION_SECRET_VERSION` to the approved numeric
+   migration version under change control. Qualify the cold
    candidate and [bind the private receipt](private-db-bootstrap.md#one-private-cutover-receipt)
    before resuming releases.
    Repeat pin and plan review for every tools change. Installing the schema

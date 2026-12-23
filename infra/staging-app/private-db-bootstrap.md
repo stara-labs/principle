@@ -36,8 +36,8 @@ and [operator service](../../docs/engineering/operator-service.md) require the
 replacement when enabled.
 
 Keep the current app release configured. Clearing `app_release` would remove
-workloads. Do not apply the customer root to switch instances. Review a
-separate transition for the migration job and runtime. Preserve the serving
+workloads. The [migration job transition](README.md#independent-migration-image-pri-84)
+leaves the customer service on its original instance. Preserve the serving
 revision, scoped access, credentials and original database together. Pin its
 traffic before preparing a zero-traffic revision with the compatible app
 digest, replacement connection and new credential version together. Never
@@ -53,6 +53,13 @@ from the release, runtime, migration and smoke identities. Grant only scoped
 connector access and verify effective permissions. Never transfer personal
 cloud credentials or service account keys.
 
+For an approved temporary Cloud Run job use a reviewed digest, Direct VPC
+egress, private connector, a dedicated time-limited identity and a numbered
+secret mount. Verify the exact command, database, login and instance before
+execution. Run one task with no retries. Keep role changes separate from
+read-only catalog checks. Remove the temporary job, grants, credentials
+and principals on completion or abort and verify their absence.
+
 If a temporary VM is separately approved, record its owner, expiry and exact
 resources and grants created for this run. Use the private subnet, no external
 IP, OS Login and an auto-deleted boot disk. Restrict SSH to the designated
@@ -60,7 +67,7 @@ administrator and VM through [IAP TCP forwarding][iap] on port 22. Check
 inherited rules. Require Private Google Access and a dedicated temporary proxy
 identity. Do not add broad SSH rules, Cloud NAT or project-wide roles.
 
-Use a verified pinned [Cloud SQL Auth Proxy][proxy] with `--private-ip`.
+For VM access use a verified pinned [Cloud SQL Auth Proxy][proxy] with `--private-ip`.
 Check reachability of the Admin API over TCP 443 and the private endpoint
 over TCP 3307. Bind the proxy and any local SSH forwarding over IAP to
 loopback only. Never open the proxy port in a VPC firewall. Use separate
@@ -79,9 +86,18 @@ connections and ports for the source and replacement.
    dedicated non-superuser owner of `principle_staging` with LOGIN and
    CREATEROLE, no members of its own, replication or RLS bypass. Keep it
    separate from every application, migration, staff and operator login.
-   Recheck the target and owner on every connection.
-3. In a reviewed checkout with protected client settings, run
-   `psql -X -v ON_ERROR_STOP=1 -f infra/staging-app/bootstrap-roles.sql` once.
+   A shared Cloud SQL administrator cannot be the dedicated owner. If a
+   transfer is required, authorize it separately on the empty target. Remove
+   the temporary custodian and verify the new owner, schema ownership and
+   membership catalog on a fresh connection before approving the new OIDs.
+3. In a reviewed checkout with protected client settings, run once with
+   independently verified values. Keep the sibling owner check beside the file.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v expected_database_oid="$database_oid" \
+     -v expected_owner_oid="$owner_oid" -f infra/staging-app/bootstrap-roles.sql
+   ```
+
    [The script](bootstrap-roles.sql) creates the migration and runtime roles
    with NOLOGIN and removes public access. Verify no administrative membership,
    role inheritance or default reads on future tables.
@@ -158,6 +174,16 @@ psql -X -v ON_ERROR_STOP=1 -v expected_owner_oid="$owner_oid" \
 
 The [packaged rehearsal](../../tests/ops/migration-runner.test.sh) uses
 disposable PostgreSQL. Never run a test fixture against staging.
+
+## Retire the previous cluster
+
+Before any removal verify the new customer route, job, admin dependencies
+and recovery path. Confirm no serving revision, required fallback, login or
+job still needs the old target. Record the owner's explicit clearance for
+data, holds and audit evidence. Review the exact retirement plan and release
+deletion protection separately. A synthetic target without recovery points
+is rebuild-only. After a rebuild repeat affected operator, approval and
+receipt qualification before reuse.
 
 ## Abort and cleanup
 
