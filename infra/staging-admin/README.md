@@ -196,17 +196,21 @@ Require separate owner approval for each live change. No apply in CI.
    Require the dedicated migration job, temporary grant retirement on every
    exit and a successful rerun without elevated rights. Recheck the exact
    instance in the admin connector condition. Stop on any mismatch.
-   Only then separately approve [bootstrap.sql](bootstrap.sql).
+   On a new database, separately approve [bootstrap.sql](bootstrap.sql).
+   Never repeat this bootstrap on an existing panel installation.
    It validates the same owner and database, uses temporary role switching and
    database CREATE only inside its transaction and leaves all operator logins
-   disabled. Reverify the pinned job and schema after bootstrap. Require
+   disabled. Verify migration 21 with compatible tools. While all three
+   panel roles still have NOLOGIN, separately approve
+   [operator-issuer.sql](operator-issuer.sql) and verify the disabled
+   issuer role. Recheck the pinned job and schema afterward. Require
    isolated database permissions, no inherited privileges and private
    connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
    identity service can register a revocable MFA session. The trusted approval
    process must supply verified firm and recipient evidence. This root does
    not provide that intake. Keep access off until both are qualified.
-3. Provision distinct backend credentials for the observer and each authorized
+3. Provision distinct credentials for the issuer, observer and each authorized
    principal outside OpenTofu. Leave unused roles NOLOGIN. Pin the dedicated
    secret version per the service contract using the numeric backend ID output.
    Keep only authorized versions enabled. The runtime can read the dedicated
