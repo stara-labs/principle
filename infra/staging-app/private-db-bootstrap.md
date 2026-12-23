@@ -28,11 +28,22 @@ and the Cloud SQL Data API disabled.
 Roles belong to a **cluster**. Recreating only the database can leave old
 login names and grants behind. Stop on an existing role, schema or ledger.
 Do not adopt, copy, reset or replay the prior database. The
-[app root](main.tf) protects a fixed instance and the
-[admin root](../staging-admin/main.tf) scopes connector access to that instance.
-Review the private target and cutover plan separately, including identity
-bindings, pinned secrets and recovery. Neither a code merge nor a job image
-change authorizes replacing a protected instance.
+[app root](main.tf) protects the serving instance `principle-staging-app`.
+The [database root](../staging-database/) creates `principle-staging-prisma`
+in separate state on the same private network. Only the new cluster may
+receive the fresh baseline. The [admin root](../staging-admin/main.tf)
+and [operator service](../../docs/engineering/operator-service.md) require the
+replacement when enabled.
+
+Keep the current app release configured. Clearing `app_release` would remove
+workloads. Do not apply the customer root to switch instances. Review a
+separate transition for the migration job and runtime. Preserve the serving
+revision, scoped access, credentials and original database together. Pin its
+traffic before preparing a zero-traffic revision with the compatible app
+digest, replacement connection and new credential version together. Never
+change just the connection on the old image. The normal candidate workflow
+expects the target already configured. Require the private receipt below
+before promotion.
 
 ## Verify the administration path before applying
 
@@ -57,10 +68,12 @@ connections and ports for the source and replacement.
 
 ## Apply and verify
 
-1. Review the saved plan against the approved target. For **first provisioning
-   only**, use `app_release = null`. Expect the private instance and database,
-   registry and three service accounts. Never clear an existing release.
-   Reject unexpected deletions, traffic changes, broader access or drift.
+1. For the **existing staging rebuild**, use only the [database root](../staging-database/)
+   and review the saved plan against its two expected creates. Stop on
+   any other action. Read back the project, instance, database, private
+   network, encryption and protection settings before opening a connection.
+   Only a [new environment](README.md#first-release-sequence) starts with
+   `app_release = null`. Never clear an existing release.
 2. Confirm the fresh database is empty. Independently approve and record the
    destination database and owner OIDs. Use a fresh connection as the
    dedicated non-superuser owner of `principle_staging` with LOGIN and

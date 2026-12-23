@@ -7,7 +7,7 @@ function fixture() {
   const operator = { subject: 'accounts.google.com:123456789012345', email: 'synthetic@stara.co',
     actor: '11111111-1111-4111-8111-111111111111', user: 'principle_staging_operator_primary', password: 'a'.repeat(32) };
   const profile = { environment: 'staging', origin: 'https://admin.staging.principle.tax', project: 'principle-staging-202611',
-    instance: 'principle-staging-202611:us-central1:principle-staging-app', database: 'principle_staging',
+    instance: 'principle-staging-202611:us-central1:principle-staging-prisma', database: 'principle_staging',
     delivery: 'synthetic-sink', audience: '/projects/819610010044/global/backendServices/12345',
     observerPassword: 'b'.repeat(32), operators: [operator] };
   const read = (change: object) => settings('staging', JSON.stringify({ ...profile, ...change }));
@@ -19,6 +19,11 @@ test('staging binds the exact origin', () => {
   assert.equal(read({}).origin, profile.origin);
 });
 
+test('staging accepts the replacement instance', () => {
+  const { read, profile } = fixture();
+  assert.equal(read({}).instance, profile.instance);
+});
+
 for (const key of Object.keys(fixture().profile)) {
   test('requires ' + key, () => assert.throws(() => fixture().read({ [key]: undefined })));
 }
@@ -27,6 +32,7 @@ const { operator } = fixture();
 for (const [reason, change] of Object.entries({
   'live delivery': { delivery: 'live' },
   'production origin': { origin: 'https://admin.principle.tax' },
+  'previous staging instance': { instance: 'principle-staging-202611:us-central1:principle-staging-app' },
   'production database': { database: 'principle_production' },
   'foreign audience': { audience: '/projects/1/global/backendServices/123' },
   'duplicate principal': { operators: [operator, operator] },

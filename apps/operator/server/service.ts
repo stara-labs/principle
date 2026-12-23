@@ -9,7 +9,7 @@ import { createOperatorServer, type Sender } from './operator-panel.ts';
 const staging = {
   origin: 'https://admin.staging.principle.tax',
   project: 'principle-staging-202611',
-  instance: 'principle-staging-202611:us-central1:principle-staging-app',
+  instance: 'principle-staging-202611:us-central1:principle-staging-prisma',
   database: 'principle_staging',
   delivery: 'synthetic-sink',
 };

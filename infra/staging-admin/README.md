@@ -146,7 +146,10 @@ Require separate owner approval for each live change. No apply in CI.
    the A record for `admin.staging.principle.tax`. Verify the managed certificate,
    Google-managed IAP client and service agent. Reject inherited or broad access.
 2. Keep releases paused through the [Prisma cutover](../staging-app/README.md#independent-migration-image-pri-84).
-   Verify the approved fresh private target, [recovery evidence](../staging-app/private-db-bootstrap.md#approve-the-development-rebuild)
+   Verify the [replacement](../staging-database/) `principle-staging-prisma`
+   matches both the connector grant and the [service profile](../../docs/engineering/operator-service.md).
+   The VPC and subnet keep their original names. Reject an old instance in
+   the pinned configuration even when the database name matches. Require [recovery evidence](../staging-app/private-db-bootstrap.md#approve-the-development-rebuild)
    and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
    Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade).
    Require the dedicated migration job, temporary grant retirement on every

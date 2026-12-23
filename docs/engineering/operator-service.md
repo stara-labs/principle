@@ -61,7 +61,7 @@ Manager version at `/var/run/operator/config.json`. Its JSON fields are:
 | Field | Required binding |
 | --- | --- |
 | environment, origin | `staging`, `https://admin.staging.principle.tax` |
-| project, instance, database | `principle-staging-202611`, `principle-staging-202611:us-central1:principle-staging-app`, `principle_staging` |
+| project, instance, database | `principle-staging-202611`, `principle-staging-202611:us-central1:principle-staging-prisma`, `principle_staging` |
 | audience | `/projects/819610010044/global/backendServices/` followed by the numeric ID of the dedicated admin backend |
 | delivery | `synthetic-sink`. Only exact approved addresses ending in `@example.test` may reach the restricted database test sink. No outbound mail. |
 | operators | One or two individual entries with subject (Google IAP `accounts.google.com:` ID), email (verified `@stara.co` work account), actor (stable UUID), user (backend role `principle_staging_operator_primary` or `principle_staging_operator_backup`) and password |

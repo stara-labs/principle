@@ -71,8 +71,8 @@ resource "google_project_iam_member" "sql" {
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.runtime.email}"
   condition {
-    title      = "staging-app-instance-only"
-    expression = "resource.name == 'projects/principle-staging-202611/instances/principle-staging-app'"
+    title      = "staging-prisma-instance-only"
+    expression = "resource.name == 'projects/principle-staging-202611/instances/principle-staging-prisma'"
   }
 }
 resource "google_cloud_run_v2_service" "admin" {
