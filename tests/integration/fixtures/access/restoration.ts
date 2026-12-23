@@ -1,3 +1,4 @@
+import { enableTestFeatures } from './test-features.ts';
 import assert from 'node:assert/strict';
 import type { Pool, PoolClient } from 'pg';
 import { initialInvitations } from '../operator/approvals.ts';
@@ -13,10 +14,7 @@ async function administrator(server: ServerFixture, label: string) {
 async function invitations(server: ServerFixture) {
   const north = await administrator(server, 'North Example');
   const south = await administrator(server, 'South Example');
-  // Only the synthetic owner chooses the two 011 settings for this new
-  // tenant. The control firm needs only its existing administrator session.
-  await server.db.query(`INSERT INTO firm_access.firm_features (organization_id,feature,enabled)
-    VALUES ($1,'staffInvitations',true), ($1,'memberEntry',true)`, [north.firm]);
+  await enableTestFeatures(server.db, north.firm, ['staffInvitations', 'memberEntry']);
   const member = await server.staff(north, 'Robin');
   const staff = await server.inviteStaff(north, 'Sam');
   const initial = await server.inviteAdministrator('Pending Example');

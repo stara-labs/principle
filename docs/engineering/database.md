@@ -2,15 +2,15 @@
 
 [Access](#firm-access) · [Provisioning](#first-administrator) · [Staff](#staff-invitations) · [Features](#firm-features) · [Audit](#protected-audit) · [Retention](#retention-and-holds) · [Baseline](#baseline-and-test-sink)
 
-The [PostgreSQL migrations](../../deploy/database/migrations/) define the schema.
-A fresh ordinary install through **002** has three tables in `public`.
-The optional staging receipt table is separate.
+Start with [Prisma models](../../deploy/database/prisma/schema.prisma).
+The [migration history](../../deploy/database/prisma/migrations/) also enforces PostgreSQL
+constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**Schema through 012** includes 32 tables and 30 foreign keys, including the baseline.
-<!-- erd:rules 3c0f2f0185b25b239569f73a1aa32320af13faac84673b7810d8890eb80ec1e4 -->
+**After 20 Prisma migrations** the database includes 32 tables and 30 foreign keys, including the baseline.
+<!-- erd:rules 34c151aac5f151ace8aff7eb1f094436ff7ce1a41e8dd25f25ebb5efa50fd630 -->
 
-Use the migration ledger to identify an environment's installed version.
+Use `npm run db:status` against an approved target to check the installed history.
 
 Each line represents a declared foreign key. Read from parent to child.
 A circle means optional, a bar means one and a fork means many. A solid
@@ -28,7 +28,7 @@ In `firm_access`, an identity belongs to one organization. Its provider key
 is `(issuer, tenant, subject)`. A verified email is unique within a firm.
 The tenant mapping also requires a unique `(project, tenant)` pair.
 
-**Membership origin.** [009](../../deploy/database/migrations/009-members.sql)
+**Membership origin.** [Firm relationships](../../deploy/database/prisma/migrations/20261222040000_firm_relationships/migration.sql)
 supports multiple memberships per firm and a single membership per identity.
 Either the initial or the staff invitation is required, never both. The
 partial unique index on the firm for initial invitations permits only one
@@ -37,7 +37,7 @@ can activate one member. Neither origin can change. A suspended membership
 is inactive. Removal also sets `removed_at` and is terminal. Restoration from
 suspension requires authentication after `reactivated_at`.
 
-**Firm restoration.** [012](../../deploy/database/migrations/012-firm-restoration.sql)
+**Firm restoration.** [Restoration protection](../../deploy/database/prisma/migrations/20261222090000_initial_activation/migration.sql)
 adds `authentication_after` and `restoring_transaction`. Both start null.
 A pending restoration pairs an infinite cutoff with its transaction ID.
 After a separate completion, the finite cutoff remains and the ID clears.
@@ -70,7 +70,7 @@ erDiagram
         boolean active
         integer invitation_minutes
         integer reauthentication_minutes
-        timestamptz authentication_after "nullable"
+        timestamptz(6) authentication_after "nullable"
         xid8 restoring_transaction "nullable"
     }
     identity_tenants {
@@ -84,10 +84,10 @@ erDiagram
         uuid approval_id FK, UK
         text administrator_name
         text work_email
-        timestamptz issued_at
-        timestamptz expires_at
-        timestamptz cancelled_at "nullable"
-        timestamptz consumed_at "nullable"
+        timestamptz(6) issued_at
+        timestamptz(6) expires_at
+        timestamptz(6) cancelled_at "nullable"
+        timestamptz(6) consumed_at "nullable"
     }
     identities {
         uuid id PK
@@ -106,18 +106,18 @@ erDiagram
         boolean active
         uuid staff_invitation_id FK, UK "nullable"
         text display_name "nullable"
-        timestamptz removed_at "nullable"
-        timestamptz reactivated_at "nullable"
+        timestamptz(6) removed_at "nullable"
+        timestamptz(6) reactivated_at "nullable"
         uuid access_version
     }
     sessions {
         bytea token_hash PK
         uuid organization_id FK
         uuid membership_id FK
-        timestamptz started_at
-        timestamptz idle_until
-        timestamptz hard_until
-        timestamptz revoked_at "nullable"
+        timestamptz(6) started_at
+        timestamptz(6) idle_until
+        timestamptz(6) hard_until
+        timestamptz(6) revoked_at "nullable"
         boolean membership_ended
     }
     organizations ||--o| identity_tenants : "organization_id"
@@ -138,8 +138,8 @@ so other memberships can still share the same firm.
 All three membership foreign keys include `organization_id`, as does the session
 link to membership. These composite references keep the identity, accepted
 invitation, membership and session in the same firm. Each references
-`(organization_id, id)` on its parent. See [activation](../../deploy/database/migrations/003-staff-invitations/activation.sql)
-and [session checks](../../deploy/database/migrations/003-staff-invitations/request-guard.sql).
+`(organization_id, id)` on its parent. See [activation](../../deploy/database/prisma/migrations/20261222090000_initial_activation/migration.sql)
+and [session checks](../../deploy/database/prisma/migrations/20261222110000_session_authority/migration.sql).
 
 ## First administrator
 
@@ -177,13 +177,13 @@ erDiagram
     operator_sessions {
         bytea digest PK
         uuid actor_id FK
-        timestamptz mfa_at
-        timestamptz expires_at
-        timestamptz revoked_at "nullable"
+        timestamptz(6) mfa_at
+        timestamptz(6) expires_at
+        timestamptz(6) revoked_at "nullable"
     }
     events {
         uuid id PK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         oid login_oid
         uuid actor_id "nullable"
         text operator_email "nullable"
@@ -235,11 +235,11 @@ erDiagram
         uuid approval_id PK, FK
         uuid actor_id
         uuid evidence_id UK
-        timestamptz mfa_at
+        timestamptz(6) mfa_at
         text verification
         text organization_name
-        timestamptz verified_at
-        timestamptz valid_until
+        timestamptz(6) verified_at
+        timestamptz(6) valid_until
     }
     initial_handoffs {
         uuid invitation_id PK, FK
@@ -253,7 +253,7 @@ erDiagram
 <!-- /erd:tables -->
 
 The [operator flow](initial-onboarding.md) checks the approval and records
-an [initial delivery attempt](../../deploy/database/migrations/004-initial-delivery.sql).
+an [initial delivery attempt](../../deploy/database/prisma/migrations/20261222080000_firm_provisioning/migration.sql).
 
 ## Staff invitations
 
@@ -288,10 +288,10 @@ erDiagram
         uuid issuer_id FK
         text work_email
         text role
-        timestamptz issued_at
-        timestamptz expires_at
-        timestamptz retired_at "nullable"
-        timestamptz accepted_at "nullable"
+        timestamptz(6) issued_at
+        timestamptz(6) expires_at
+        timestamptz(6) retired_at "nullable"
+        timestamptz(6) accepted_at "nullable"
     }
     staff_actions {
         uuid id PK
@@ -303,8 +303,8 @@ erDiagram
         uuid invitation_id FK
         uuid attempt_id UK "nullable"
         text delivery "nullable"
-        timestamptz observed_at "nullable"
-        timestamptz sender_ack_at "nullable"
+        timestamptz(6) observed_at "nullable"
+        timestamptz(6) sender_ack_at "nullable"
         bigint ordinal
     }
     membership_actions {
@@ -326,10 +326,10 @@ erDiagram
 ```
 <!-- /erd:tables -->
 
-The [staff issuance rules](../../deploy/database/migrations/003-staff-invitations/staff-issue.sql)
+The [staff issuance rules](../../deploy/database/prisma/migrations/20261222140000_staff_invitations/migration.sql)
 allow at most one unretired offer per firm and address and at most one
 unresolved delivery per offer. Request IDs must be unique within a firm.
-The [member migration](../../deploy/database/migrations/009-members.sql) permits
+The [member migration](../../deploy/database/prisma/migrations/20261222040000_firm_relationships/migration.sql) permits
 issuance to a verified identity with no membership. Only a signed-in recipient
 with matching managed MFA, tenant, subject and exact address can accept.
 `accepted_at` and `retired_at` coincide on acceptance. The same transaction
@@ -338,12 +338,9 @@ cancellation has no `accepted_at` and never removes access already granted.
 
 ### Member upgrade and recovery
 
-The database-tools image requires explicit `node src/migrate.ts migrate-members`
-for 009. Ordinary migrations still target 002, staff issuance 003 and
-onboarding 008. The current tools verify an already upgraded ledger without
-downgrading it. The customer image remains limited to 001 and 002. Keep
-compatible tools pinned on rollback and follow the
-[restore and recovery gates](../decisions/pri-40-migration-runner.md#changes-and-recovery).
+A clean install includes member entry. Installing the schema leaves the
+feature off. Keep compatible tools pinned on rollback and follow the
+[restore and recovery gates](../decisions/pri-98-prisma.md#changes-and-recovery).
 
 The existing issuer can resolve only an exact unobserved dispatch for
 delivery. No login or recipient grant is installed. In the
@@ -365,15 +362,14 @@ for [PRI-41](https://linear.app/principle-tax/issue/PRI-41).
 
 ### Membership lifecycle upgrade
 
-The database-tools command `node src/migrate.ts migrate-lifecycle` targets
-[010](../../deploy/database/migrations/010-membership-lifecycle.sql).
+See [Membership actions](../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql).
 It installs no runtime login or grants to customer roles. The
 [disposable fixture](../../tests/integration/fixtures/access/lifecycle.ts)
 separates four existing roles from the membership manager (directory,
 transition and cutoff check) and the notification observer (append one
 outcome). Neither gets direct table access or the internal MFA predicate.
-The 010 upgrade preserves the administrator-only `organization_entry(bytea)`
-contract and grants. It delegates to the 009 entry function with an empty
+The API preserves the administrator-only `organization_entry(bytea)`
+contract and grants. It delegates to the member entry function with an empty
 member scope, matching `sign_in`. This admits current administrators of
 either invitation origin and denies ordinary members.
 Both directory and change functions require an explicit server scope. They
@@ -391,14 +387,10 @@ independently of invitation lifetime.
 
 ## Firm features
 
-The database-tools command `node src/migrate.ts migrate-features` targets
-[011](../../deploy/database/migrations/011-firm-features.sql). It installs
-three unreleased features and leaves every firm off. It creates no operator
-assignments, logins or customer permissions. Installing 011 also restricts
-earlier invitation, member and management calls. Coordinate the cutover
-with the [operator service](operator-service.md#firm-features) before an
-upgrade. Keep 011-compatible tools for later releases and rollback. An older
-profile in those tools verifies the installed ledger without downgrading it.
+[Feature checks](../../deploy/database/prisma/migrations/20261222120000_firm_features/migration.sql)
+apply to invitation, entry and membership calls. Three features start
+unreleased, with no firm assignments or customer permissions. Coordinate
+activation with the [operator service](operator-service.md#firm-features).
 
 In `firm_access`, `feature_releases` sets the environment limit.
 `feature_operators` grants a named operator responsibility for a specific
@@ -476,7 +468,7 @@ config:
 erDiagram
     events {
         uuid receipt_id PK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         uuid organization_id FK
         uuid invitation_id
         uuid cancelled_invitation_id "nullable"
@@ -492,15 +484,15 @@ erDiagram
         uuid receipt_id PK, FK
         uuid reference
         uuid evidence_id
-        timestamptz verified_at
+        timestamptz(6) verified_at
         integer lifetime_minutes
-        timestamptz observed_at
+        timestamptz(6) observed_at
         text outcome PK
     }
     diagnostics {
         uuid receipt_id PK
         uuid organization_id FK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         integer elapsed_ms
     }
     membership_effects {
@@ -514,12 +506,12 @@ erDiagram
         text reason
         boolean reauthenticated "nullable"
         integer sessions_revoked
-        uuid[] invitations_cancelled
+        uuid[] invitations_cancelled "nullable"
         boolean notification_required
     }
     membership_notices {
         uuid receipt_id PK, FK
-        timestamptz observed_at
+        timestamptz(6) observed_at
         text outcome
     }
     organizations ||..o{ events : "organization_id"
@@ -563,7 +555,7 @@ config:
 erDiagram
     staff_issuance {
         uuid receipt_id PK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         uuid organization_id "nullable"
         uuid actor_id "nullable"
         text verified_email "nullable"
@@ -578,7 +570,7 @@ erDiagram
     }
     staff_failures {
         uuid receipt_id PK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         uuid organization_id "nullable"
         uuid actor_id "nullable"
         text verified_email "nullable"
@@ -616,7 +608,7 @@ config:
 erDiagram
     feature_events {
         uuid receipt_id PK
-        timestamptz occurred_at
+        timestamptz(6) occurred_at
         uuid organization_id FK
         uuid actor_id
         text verified_email
@@ -640,7 +632,7 @@ keys below point to `firm_access.organizations`. See the
 **Before enabling staff acceptance**, establish and verify separate retention,
 hold and purge authority for unattributed denials. The protected
 `staff_issuance` rows for denied acceptance have a NULL `organization_id`.
-The [firm-scoped functions](../../deploy/database/migrations/003-staff-invitations/retention.sql)
+The [firm-scoped functions](../../deploy/database/prisma/migrations/20261222050000_audit_retention/migration.sql)
 cannot hold or purge them. A claimed firm must never determine custody.
 
 <!-- erd:tables protected_audit custodians case_targets purges -->
@@ -676,16 +668,16 @@ erDiagram
         uuid receipt_id PK
         text tier PK
         uuid hold_actor
-        timestamptz hold_before
+        timestamptz(6) hold_before
         uuid release_actor "nullable"
-        timestamptz held_at "nullable"
-        timestamptz released_at "nullable"
+        timestamptz(6) held_at "nullable"
+        timestamptz(6) released_at "nullable"
     }
     purges {
         uuid id PK
         uuid organization_id FK
         uuid actor_id
-        timestamptz cutoff
+        timestamptz(6) cutoff
         bigint core_deleted
         bigint supplementary_deleted
     }
@@ -697,12 +689,11 @@ erDiagram
 
 ## Baseline and test sink
 
-The [runner](../../deploy/database/src/migration-runner.ts) maintains
-`public.schema_migrations` for version 1 readiness and `public.migration_history`
-for ordered migration history. The [sample table](../../deploy/database/migrations/001-synthetic-records.sql)
-holds synthetic records. These tables have no foreign keys.
+Prisma Migrate owns `public._prisma_migrations`. The API can read the
+`database_readiness` sentinel and the optional sample in `synthetic_records`.
+It has no ledger grant. These tables have no foreign keys.
 
-<!-- erd:tables public schema_migrations migration_history synthetic_records -->
+<!-- erd:tables public database_readiness _prisma_migrations synthetic_records -->
 ```mermaid
 ---
 config:
@@ -721,13 +712,18 @@ config:
     minEntityWidth: 200
 ---
 erDiagram
-    schema_migrations {
-        integer version PK
-    }
-    migration_history {
+    database_readiness {
         integer id PK
-        text name
-        timestamp run_on
+    }
+    _prisma_migrations {
+        character_varying(36) id PK
+        character_varying(64) checksum
+        timestamptz finished_at "nullable"
+        character_varying(255) migration_name
+        text logs "nullable"
+        timestamptz rolled_back_at "nullable"
+        timestamptz started_at
+        integer applied_steps_count
     }
     synthetic_records {
         text key PK
@@ -774,10 +770,11 @@ Run `npm run db:erd:check` to reproduce the required PR check without editing
 files. Preview the diagrams in GitHub before review.
 
 The [disposable runner](../../tests/ops/database-diagrams.sh) builds the
-database tools from this checkout, applies migrations through 012 and
+database tools from this checkout, applies all Prisma migrations and
 installs the separate staging sink inside a private PostgreSQL 17 container.
 It uses no live database connection. The [catalog query](../../scripts/database/catalog.sql)
-reads schema metadata and the migration version. A change to a constraint
+reads schema metadata and counts completed migrations. The same run refreshes
+the [PostgreSQL integrity checks](../../deploy/database/checks/catalog.sql). A change to a constraint
 or unique index can change the `erd:rules` fingerprint even when a relationship
 looks identical. Review the migration and its effect on the prose.
 
@@ -790,5 +787,5 @@ on the next line after the closing fence. Relationships appear in the child's
 view. A new type or ambiguous name may need a [renderer](../../scripts/database/render.ts) change.
 
 CI checks each pull request update. It cannot check the meaning of the prose
-or verify a deployed environment. Follow the [packaged upgrade and rollback
-checks](../decisions/pri-40-migration-runner.md#disposable-proof) separately.
+or verify a deployed environment. Follow the [packaged deployment and rollback
+checks](../decisions/pri-98-prisma.md#disposable-proof) separately.

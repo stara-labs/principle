@@ -32,7 +32,7 @@ config:
 flowchart TB
     Web["Customer browser"] -->|"GET /api/records/sample-return"| API["Customer API"]
     API --> Records["Record repository"]
-    Records -->|"Read sample"| DB[("PostgreSQL")]
+    Records -->|"Prisma Client"| DB[("PostgreSQL")]
     Panel["Operator browser"] -->|"Internal requests"| Server["Operator server"]
     Server -->|"Verified operator"| Repo["Operator repository"]
     Repo -->|"Scoped routines"| DB
@@ -51,9 +51,10 @@ a database does not share a session or grant one service the other's rights.
 - [Customer repositories](api/src/database/README.md) connect module calls to
   stored data. Start here for a sample read, membership change or session check.
 - [Operator database checks](operator/server/database/README.md) explain the
-  two SQL files and the privileges they verify.
-- [Versioned migrations](../deploy/database/migrations/) define tables,
-  constraints and routines. Use the [generated ERDs](../docs/engineering/database.md)
+  two startup privilege checks and the calls available to each login.
+- The [Prisma schema](../deploy/database/prisma/schema.prisma) defines the
+  models. [Versioned migrations](../deploy/database/prisma/migrations/) install
+  tables, constraints and protected routines through the separate tools image. Use the [generated ERDs](../docs/engineering/database.md)
   to verify actual foreign keys and the [update instructions](../docs/engineering/database.md#updating-this-reference)
   when the schema changes.
 

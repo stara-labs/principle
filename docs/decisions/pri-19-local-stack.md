@@ -1,9 +1,9 @@
 # PRI-19 local stack
 
 Docker Compose builds the existing Node 24 workspaces and runs the API against a
-project-scoped PostgreSQL 17 volume. The API waits for PostgreSQL over TCP, runs the
-existing migration and seed in order, and starts only after both succeed. The
-standalone API defaults to `127.0.0.1`. Compose sets `API_HOST=0.0.0.0` inside the API
+project-scoped PostgreSQL 17 volume. A separate tools service waits for PostgreSQL,
+applies Prisma migrations, seeds the sample and exits. The API starts after
+that service succeeds. The standalone API defaults to `127.0.0.1`. Compose sets `API_HOST=0.0.0.0` inside the API
 container. PostgreSQL uses trust authentication on its unpublished internal network,
 which it shares with the API.
 

@@ -11,12 +11,12 @@ type Table = {
 type Catalog = { version: number; rules: string; tables: Table[] };
 
 function identifier(value: string) {
-  if (!/^[a-z][a-z0-9_]*$/.test(value)) throw new Error('Unsupported ERD identifier.');
+  if (value !== '_prisma_migrations' && !/^[a-z][a-z0-9_]*$/.test(value)) throw new Error('Unsupported ERD identifier.');
   return value;
 }
 
 function columnType(value: string) {
-  const type = value.replace('timestamp with time zone', 'timestamptz')
+  const type = value.replace(/^timestamp(\(\d+\))? with time zone$/, 'timestamptz$1')
     .replace('timestamp without time zone', 'timestamp').replaceAll(' ', '_');
   if (!/^[a-z][a-z0-9_]*(?:\(\d+\))?(?:\[\])?$/.test(type)) {
     throw new Error('Add a Mermaid mapping for the new PostgreSQL type.');
@@ -121,7 +121,7 @@ function render(document: string, catalog: Catalog) {
   }
   return rendered.replace(summary, [
     '<!-- erd:summary -->',
-    '**Schema through ' + String(version).padStart(3, '0') + '** includes ' +
+    '**After ' + version + ' Prisma migrations** the database includes ' +
       migrated.length + ' tables and ' + links + ' foreign keys, including the baseline.',
     '<!-- erd:rules ' + rules + ' -->',
   ].join('\n'));

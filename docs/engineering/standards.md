@@ -150,7 +150,7 @@ security-sensitive values at runtime, even when the result has a TypeScript type
 
 | Operation | Where it belongs |
 | --- | --- |
-| Ordinary reads and writes the role may perform directly | Use Kysely inside the owning feature's repository. Select explicit columns and keep schema types in sync with reviewed migrations. |
+| Ordinary reads and writes the role may perform directly | Use Prisma Client inside the owning feature’s repository. Select explicit fields from generated models. |
 | Protected transitions and cross-table invariants | Call a schema-qualified PostgreSQL function through a typed repository method. Keep authorization, locking and required audit writes in the same transaction. |
 | PostgreSQL-specific checks such as operator privileges | Use dedicated parameterized SQL under the owning server's database directory. Run the check as the actual principal. Keep startup and per-request checks distinct. |
 | Connection management, deadlines and transaction commands | Keep these in the database adapter. Use the same checked-out client for the entire transaction. |
@@ -161,18 +161,21 @@ and the resource key together. Never add table grants to simplify a query.
 Keep credentials, query parameters and raw database errors out of diagnostics.
 Treat an uncertain write as unconfirmed and follow its recovery contract.
 
-Use [versioned SQL and node-pg-migrate](../decisions/pri-40-migration-runner.md)
-for schema changes. Deployment checks, seeds and independent test assertions
-can use direct SQL in their own locations. Exercise the real entry point with
-disposable PostgreSQL and the intended login. Verify denials as well as success.
+Use [Prisma Migrate](../decisions/pri-98-prisma.md). Edit the
+[models](../../deploy/database/prisma/schema.prisma), generate one named
+migration per coherent change and review the SQL. Keep PostgreSQL-only
+definitions in focused migrations. Do not put raw query strings in TypeScript.
+Use named, parameterized `.sql` files only for operations that need a database
+function or PostgreSQL-specific behavior. Transaction control belongs in the
+adapter. [Sample reads](../../apps/api/src/database/records.repository.ts)
+show the ordinary path.
 
-Use the [record repository](../../apps/api/src/database/records.repository.ts)
-as a small read example. Kysely compiles parameterized statements once. The
-[adapter](../../apps/api/src/db.ts) executes them on its existing client.
-Update the [schema check](../../tests/integration/api/record-schema.ts)
-when changing its typed tables. Review the standard manually. Update the
-[query inventory](../decisions/pri-91-database-access.md#integrated-inventory)
-when moving database responsibilities.
+Keep credentials and deployment tools out of serving images. Apply migrations
+once through the private tools job. Seed synthetic data separately. Repair
+applied Prisma history with a new migration. The initial development rebuild
+is a one-time decision. Never reset a shared target as routine development.
+Exercise migrations and the actual application entry point on disposable
+PostgreSQL with the intended roles, including failures and denials.
 
 ## Design and frontend
 

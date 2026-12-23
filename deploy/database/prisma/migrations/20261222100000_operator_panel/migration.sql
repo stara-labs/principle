@@ -1,0 +1,107 @@
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+
+SET LOCAL ROLE principle_access_owner;
+
+CREATE FUNCTION firm_access.operator_binding(actor uuid, email text)
+ RETURNS boolean
+ LANGUAGE sql
+ STRICT SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+  SELECT EXISTS (SELECT FROM firm_access.operators o WHERE o.login_name=session_user
+    AND o.login_oid=(SELECT oid FROM pg_roles WHERE rolname=session_user)
+    AND o.actor_id=actor AND o.verified_email=email COLLATE "C")
+$$;
+REVOKE ALL ON FUNCTION firm_access.operator_binding(uuid,text) FROM PUBLIC;
+
+CREATE FUNCTION firm_access.operator_queue(key bytea)
+ RETURNS TABLE(approval uuid, organization text, recipient text, email text, replacement boolean, firm uuid, expiry timestamp with time zone, delivery text, reference uuid, until_at timestamp with time zone, evidence uuid)
+ LANGUAGE plpgsql
+ STRICT SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  login firm_access.operator_sessions%ROWTYPE;
+BEGIN
+  SELECT s.* INTO login FROM firm_access.operator_sessions s
+    JOIN firm_access.operators o ON o.actor_id=s.actor_id
+    WHERE s.digest=key AND s.revoked_at IS NULL AND o.login_name=session_user
+      AND o.login_oid=(SELECT oid FROM pg_roles WHERE rolname=session_user)
+    FOR SHARE OF s,o;
+  IF NOT FOUND OR clock_timestamp() < login.mfa_at
+    OR clock_timestamp() >= login.expires_at THEN RAISE EXCEPTION 'unavailable'; END IF;
+  RETURN QUERY
+    SELECT a.id,c.organization_name,a.administrator_name,a.work_email,a.replaces IS NOT NULL,
+      f.id,i.expires_at,h.delivery,h.reference,least(login.expires_at,c.valid_until),c.evidence_id
+    FROM firm_access.initial_checks c JOIN firm_access.approvals a ON a.id=c.approval_id
+    LEFT JOIN firm_access.organizations f ON f.partner_id=a.partner_id
+    LEFT JOIN firm_access.invitations i ON i.approval_id=a.id AND i.organization_id=f.id
+    LEFT JOIN firm_access.initial_handoffs h ON h.invitation_id=i.id
+    WHERE c.actor_id=login.actor_id AND NOT a.retired
+      AND clock_timestamp() >= greatest(c.verified_at,c.mfa_at) AND clock_timestamp()<c.valid_until
+      AND (f.id IS NULL OR f.active) AND i.cancelled_at IS NULL
+      AND NOT EXISTS (SELECT FROM firm_access.invitations used
+        WHERE used.organization_id=f.id AND used.consumed_at IS NOT NULL)
+    ORDER BY c.organization_name,a.id;
+END
+$$;
+REVOKE ALL ON FUNCTION firm_access.operator_queue(bytea) FROM PUBLIC;
+
+CREATE FUNCTION firm_access.panel_issue(key bytea, approval uuid, proof uuid, confirmed text, purpose text)
+ RETURNS TABLE(status text, reference uuid, expires_at timestamp with time zone, attempt uuid, address text, firm uuid, invitation uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  deadline timestamptz;
+  caller oid := (SELECT oid FROM pg_roles WHERE rolname = session_user);
+  actor firm_access.operators%ROWTYPE;
+  checked firm_access.initial_checks%ROWTYPE;
+  result record;
+  offer firm_access.invitations%ROWTYPE;
+  handoff firm_access.initial_handoffs%ROWTYPE;
+BEGIN
+  SELECT * INTO actor FROM firm_access.operators
+    WHERE login_oid = caller AND login_name = session_user FOR SHARE;
+  SELECT * INTO checked FROM firm_access.initial_checks
+    WHERE approval_id = approval AND actor_id = actor.actor_id FOR SHARE;
+  SELECT q.until_at INTO deadline FROM firm_access.operator_queue(key) q
+    WHERE q.approval=panel_issue.approval AND q.evidence=proof AND q.email=confirmed COLLATE "C"
+      AND purpose='initial_administrator_onboarding';
+  IF NOT FOUND OR current_setting('transaction_isolation') <> 'read committed'
+    OR clock_timestamp() < greatest(checked.verified_at, checked.mfa_at) OR clock_timestamp() >= checked.valid_until THEN
+    INSERT INTO firm_access.events(login_oid, actor_id, operator_email, outcome)
+      VALUES (caller, actor.actor_id, actor.verified_email, 'denied');
+    RETURN;
+  END IF;
+  BEGIN
+    SELECT * INTO STRICT result FROM firm_access.provision(approval);
+    IF result.invitation_id IS NULL THEN RETURN; END IF;
+    SELECT * INTO STRICT offer FROM firm_access.invitations WHERE id = result.invitation_id;
+    IF clock_timestamp() >= least(deadline, checked.valid_until, offer.expires_at) THEN
+      RAISE EXCEPTION 'expired verification or invitation';
+    END IF;
+    IF result.outcome IN ('created','replaced') THEN
+      INSERT INTO firm_access.initial_handoffs(invitation_id) VALUES (offer.id) RETURNING * INTO STRICT handoff;
+      attempt := handoff.attempt;
+      address := offer.work_email;
+      invitation := offer.id;
+    ELSE
+      SELECT * INTO STRICT handoff FROM firm_access.initial_handoffs WHERE invitation_id = offer.id;
+    END IF;
+    firm := offer.organization_id;
+    status := handoff.delivery;
+    reference := handoff.reference;
+    expires_at := offer.expires_at;
+    RETURN NEXT;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO firm_access.events(login_oid, actor_id, operator_email, approval_id, outcome)
+      VALUES (caller, actor.actor_id, actor.verified_email, approval, 'failed');
+  END;
+END
+$$;
+REVOKE ALL ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) FROM PUBLIC;
+
+COMMIT;

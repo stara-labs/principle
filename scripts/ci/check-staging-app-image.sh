@@ -13,6 +13,8 @@ if ! existing="$(project_resources)" || [[ -n "$existing" ]]; then
 fi
 
 docker build --platform linux/amd64 -t "$PRI20_APP_IMAGE" .
+docker build --platform linux/amd64 --target database-tools -t "$PRI20_APP_IMAGE-tools" .
+checked_tools="$(docker image inspect --format '{{.Id}}' "$PRI20_APP_IMAGE-tools")"
 checked_image="$(docker image inspect --format '{{.Id}}' "$PRI20_APP_IMAGE")"
 restricted_container=""
 cleanup() {
@@ -30,7 +32,7 @@ cleanup() {
 }
 trap cleanup EXIT
 docker compose up -d --wait db
-docker compose run --rm --no-deps packaged node src/migrate.ts migrate
+docker compose run --rm --no-deps packaged-tools node src/migrate.ts migrate
 docker compose --profile packaged-smoke up -d --no-build packaged
 address="$(docker compose port packaged 4317)"
 origin="http://$address"
@@ -51,18 +53,21 @@ if [[ "$record_count" != 0 ]]; then
 fi
 
 echo 'Checking the same image after the explicit disposable demo seed.'
-docker compose run --rm --no-deps packaged node src/migrate.ts seed
+docker compose run --rm --no-deps packaged-tools node src/migrate.ts seed
 curl -fsS --max-time 6 "$sample_url" | jq -e '.key == "sample-return" and .label == "Sample return"' >/dev/null
-echo 'Checking readiness with a disposable ledger-only database login.'
+echo 'Checking readiness with a disposable readiness-only database login.'
 database_admin() {
   docker compose exec -T db psql -X -U principle -d principle -v ON_ERROR_STOP=1 "$@"
 }
 database_admin <<'SQL'
 CREATE ROLE principle_readiness_test LOGIN;
 GRANT USAGE ON SCHEMA public TO principle_readiness_test;
-GRANT SELECT ON public.schema_migrations TO principle_readiness_test;
+GRANT SELECT ON public.database_readiness TO principle_readiness_test;
 DO $$
 BEGIN
+  IF has_table_privilege('principle_readiness_test', 'public._prisma_migrations', 'SELECT') THEN
+    RAISE EXCEPTION 'Readiness test login unexpectedly has migration history access';
+  END IF;
   IF has_table_privilege('principle_readiness_test', 'public.synthetic_records', 'SELECT') THEN
     RAISE EXCEPTION 'Readiness test login unexpectedly has demo read access';
   END IF;
@@ -88,10 +93,10 @@ expect_status() {
 }
 restricted_ready
 expect_status 503 /api/records/sample-return
-database_admin -c 'DELETE FROM public.schema_migrations WHERE version = 1'
+database_admin -c 'DELETE FROM public.database_readiness WHERE id = 1'
 expect_status 503 /health/ready
 expect_status 200 /health
-database_admin -c 'INSERT INTO public.schema_migrations (version) VALUES (1)'
+database_admin -c 'INSERT INTO public.database_readiness (id) VALUES (1)'
 restricted_ready
 docker compose stop db
 expect_status 503 /health/ready
@@ -101,3 +106,4 @@ running="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q packaged
 [[ "$running" == "$checked_image" ]]
 # The publisher saves this tag after this check. Require it to still name the checked image.
 [[ "$checked_image" == "$(docker image inspect --format '{{.Id}}' "$PRI20_APP_IMAGE")" ]]
+[[ "$checked_tools" == "$(docker image inspect --format '{{.Id}}' "$PRI20_APP_IMAGE-tools")" ]]

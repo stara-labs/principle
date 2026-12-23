@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { issueStaffInvitation } from '../../../../apps/api/src/staff-issue.ts';
 import type { Session } from '../access/request-reader.ts';
@@ -14,17 +13,7 @@ async function installIssuer(db: pg.Pool, connection: string) {
   observer.username = 'staff_observer';
   issuer.password = randomUUID();
   observer.password = randomUUID();
-  const load = (name: string) => readFile(new URL('../../../../deploy/database/migrations/003-staff-invitations/' + name, import.meta.url), 'utf8');
-  const [issueSql, auditSql] = await Promise.all([load('staff-issue.sql'), load('staff-issue-audit.sql')]);
   await db.query(`
-    SET ROLE access_owner;
-    ${issueSql}
-    RESET ROLE;
-    GRANT SELECT (id, organization_id, actor_id, operation, target_id, invitation_id) ON firm_access.staff_actions TO audit_owner;
-    SET ROLE audit_owner;
-    ${auditSql}
-    RESET ROLE;
-    GRANT EXECUTE ON FUNCTION protected_audit.staff_failure(uuid,uuid,text,uuid,text) TO access_owner;
     CREATE ROLE staff_sender LOGIN PASSWORD '${sender.password}';
     GRANT USAGE ON SCHEMA firm_access TO staff_sender;
     GRANT EXECUTE ON FUNCTION firm_access.accept_staff_handoff(uuid,uuid,text) TO staff_sender;
@@ -54,7 +43,7 @@ function staffFixture(db: pg.Pool, app: pg.Pool, sink: pg.Pool, home: Session, o
   const address = 'Alex.Lee@firm.example';
   const issue = (id: string, email = address, target = firm, token = home.sessionToken) =>
     issueStaffInvitation(app, sink, send, token, target, id, email);
-  const count = async () => (await db.query('SELECT FROM firm_access.staff_invitations')).rowCount;
+  const count = async () => (await db.query('SELECT FROM firm_access.staff_invitations WHERE accepted_at IS NULL')).rowCount;
   const policy = (minutes: number) => db.query(
     'UPDATE firm_access.organizations SET invitation_minutes = $1 WHERE id = $2', [minutes, firm]);
   return { db, app, sink, home, otherFirm, sent, send, firm, address, issue, count, policy };

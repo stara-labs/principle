@@ -1,6 +1,6 @@
 -- Only the disposable owner can inspect these synthetic write markers.
 BEGIN;
-SET LOCAL ROLE access_owner;
+SET LOCAL ROLE principle_access_owner;
 CREATE TABLE firm_access.fixture_issuers (firm uuid NOT NULL, actor uuid NOT NULL);
 
 CREATE FUNCTION firm_access.fixture_issue_probe(digest bytea, firm uuid)

@@ -27,15 +27,13 @@ if bootstrap_as_owner < infra/staging-app/bootstrap-roles.sql >/dev/null 2>&1; t
   echo 'Bootstrap should refuse rerunning against existing identities' >&2
   exit 1
 fi
-{
-  echo 'SET ROLE principle_staging_migrator;'
-  cat deploy/database/migrations/001-synthetic-records.sql
-  cat <<'SQL'
-CREATE TABLE public.schema_migrations (version integer PRIMARY KEY);
-INSERT INTO public.schema_migrations VALUES (1);
-INSERT INTO public.synthetic_records VALUES ('sample-return','Sample return');
+# No implicit read grant on future tables, including the private Prisma
+# ledger. The packaged job test verifies the explicit application grants.
+psql_in >/dev/null <<'SQL'
+SET ROLE principle_staging_migrator;
+CREATE TABLE public.private_fixture (id integer);
+RESET ROLE;
 SQL
-} | psql_in >/dev/null
 psql_in >/dev/null <<'SQL'
 CREATE ROLE principle_staging_unapproved NOLOGIN;
 DO $$
@@ -56,18 +54,8 @@ BEGIN
 END
 $$;
 SQL
-result=$(psql_in <<'SQL'
-\t on
-\a
-SET ROLE principle_staging_runtime;
-SELECT version || ':' || label FROM public.schema_migrations, public.synthetic_records;
-SQL
-)
-grep -qx '1:Sample return' <<<"$result"
-for operation in 'INSERT INTO public.synthetic_records VALUES ('"'"'other'"'"','"'"'Other'"'"')' \
-                 'UPDATE public.synthetic_records SET label = NULL' \
-                 'DELETE FROM public.synthetic_records' \
-                 'TRUNCATE public.synthetic_records' \
+for operation in 'SELECT FROM public.private_fixture' \
+                 'INSERT INTO public.private_fixture VALUES (1)' \
                  'CREATE TABLE public.forbidden (n integer)' \
                  'CREATE TEMP TABLE forbidden (n integer)'; do
   if output=$(printf '\\set VERBOSITY verbose\nSET ROLE principle_staging_runtime;\n%s;\n' "$operation" | psql_in 2>&1) ||
@@ -76,4 +64,4 @@ for operation in 'INSERT INTO public.synthetic_records VALUES ('"'"'other'"'"','
     exit 1
   fi
 done
-echo 'Verified migration writes, runtime reads, runtime write denials, and bootstrap scope.'
+echo 'Verified bootstrap roles, private table isolation and runtime DDL denials.'

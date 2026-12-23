@@ -1,6 +1,12 @@
 import { rolloutFirms, type FirmEntitlement, type FirmFeatures } from '../features.ts';
 import type { Pool } from 'pg';
 import { identifier, workEmail } from './identifier.ts';
+import { loadStatements } from './statements.ts';
+
+const statements = await loadStatements(
+  'organization-features', 'organization-entry-with-members', 'organization-entry', 'own-profile',
+  'end-session',
+);
 
 function authorizedScope(rows: Record<string, unknown>[], memberEntry?: FirmEntitlement) {
   if (rows.length !== 1) return null;
@@ -13,9 +19,7 @@ function authorizedScope(rows: Record<string, unknown>[], memberEntry?: FirmEnti
 // The feature decisions and entry receipt share one verified session and
 // transaction. Keep these values separate from the public entry response.
 async function managedEntry(home: Pool, digest: Buffer, memberEntry?: FirmEntitlement) {
-  const { rows } = await home.query<Record<string, unknown>>(`
-    SELECT firm, member, label, actor_role, invitations, profiles, management
-    FROM firm_access.organization_features($1,$2)`, [digest, memberEntry ? rolloutFirms(memberEntry) : []]);
+  const { rows } = await home.query<Record<string, unknown>>(statements['organization-features'], [digest, memberEntry ? rolloutFirms(memberEntry) : []]);
   const entry = authorizedScope(rows, memberEntry);
   if (!entry) return null;
   const { invitations, profiles, management } = rows[0];
@@ -30,12 +34,12 @@ async function managedEntry(home: Pool, digest: Buffer, memberEntry?: FirmEntitl
 function entryCommand(digest: Buffer, memberEntry?: FirmEntitlement) {
   if (memberEntry) {
     return {
-      sql: 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry_with_members($1,$2)',
+      sql: statements['organization-entry-with-members'],
       parameters: [digest, rolloutFirms(memberEntry)],
     };
   }
   return {
-    sql: 'SELECT firm, member, label, actor_role FROM firm_access.organization_entry($1)',
+    sql: statements['organization-entry'],
     parameters: [digest],
   };
 }
@@ -53,9 +57,7 @@ function organizationAccess(home: Pool, memberEntry?: FirmEntitlement) {
     },
     async profile(digest: Buffer, expected: string) {
       if (!memberEntry || !identifier(expected)) return null;
-      const { rows } = await home.query<Record<string, unknown>>(`
-        SELECT firm, member, label, actor_role, display_name, work_email
-        FROM firm_access.own_profile($1,$2,$3)`, [digest, expected, rolloutFirms(memberEntry)]);
+      const { rows } = await home.query<Record<string, unknown>>(statements['own-profile'], [digest, expected, rolloutFirms(memberEntry)]);
       const scope = authorizedScope(rows, memberEntry);
       if (!scope || scope.member !== expected || !memberEntry.includes(scope.firm)) return null;
       const { display_name: displayName, work_email: email } = rows[0];
@@ -65,7 +67,7 @@ function organizationAccess(home: Pool, memberEntry?: FirmEntitlement) {
     },
     async logout(digest: Buffer, member: string | undefined) {
       const { rows } = await home.query<{ ended: unknown }>(
-        'SELECT firm_access.end_session($1,$2) AS ended', [digest, member]);
+        statements['end-session'], [digest, member]);
       return rows.length === 1 && rows[0].ended === true;
     },
   };

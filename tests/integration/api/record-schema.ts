@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Pool, PoolClient } from 'pg';
-import type { RecordsSchema } from '../../../apps/api/src/database/records.repository.ts';
+import type { DatabaseReadiness, SyntheticRecord } from '@prisma/client';
+
+type RecordsSchema = {
+  database_readiness: DatabaseReadiness;
+  synthetic_records: SyntheticRecord;
+};
 
 // A changed TypeScript column, nullability or driver type must match the migrated catalog.
 type Column<T> = {
@@ -10,7 +15,7 @@ type Column<T> = {
 };
 
 const expected = {
-  schema_migrations: { version: { type: 'integer', nullable: false } },
+  database_readiness: { id: { type: 'integer', nullable: false } },
   synthetic_records: {
     key: { type: 'text', nullable: false },
     label: { type: 'text', nullable: false },

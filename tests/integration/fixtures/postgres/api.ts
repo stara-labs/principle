@@ -70,10 +70,11 @@ async function checkPrivateLogin(pool: pg.Pool, endpoint: string) {
     }),
   );
   try {
-    assert.equal((await privateFixture.pool.query("SELECT to_regclass('public.schema_migrations') AS schema"))
+    assert.equal((await privateFixture.pool.query("SELECT to_regclass('public.database_readiness') AS schema"))
       .rows[0].schema, null);
   } finally {
     await privateFixture.close();
+    await pool.query('DROP ROLE principle_staging_runtime');
   }
 }
 

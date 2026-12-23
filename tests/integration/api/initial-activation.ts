@@ -1,3 +1,4 @@
+import { addSecondAdmin } from '../fixtures/access/second-admin.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
@@ -213,6 +214,7 @@ async function checkSessionLimits(t: TestContext, host: ActivationHost, session:
   const continued = await access('continue', member);
   assert.equal(continued.status, 200, 'organization / Continue response before remaining time');
   await t.test('organization / idle time refreshed', async () => assert.ok((await continued.json()).remainingMs > 3_500_000));
+  await addSecondAdmin(db, member);
   await db.query('UPDATE firm_access.memberships SET active=false WHERE id=$1', [member]);
   await db.query('UPDATE firm_access.memberships SET active=true WHERE id=$1', [member]);
   await t.test('organization / suspension ends entry', async () => assert.equal((await access('entry')).status, 403));

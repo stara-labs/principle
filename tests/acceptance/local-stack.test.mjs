@@ -38,7 +38,7 @@ test('the packaged image serves the web and synthetic API on one port', { skip: 
   await assertEmptyState(t, appOrigin);
 
   // The seed must run against the same database, after proving the empty state.
-  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'seed');
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged-tools', 'node', 'src/migrate.ts', 'seed');
   await assertPackagedApi(t, appOrigin);
   await assertWebAssets(t, appOrigin);
   await assertMissingRoutes(t, appOrigin);
@@ -80,7 +80,7 @@ async function startUnseededApp(t) {
   });
 
   await compose('up', '--wait', '--wait-timeout', '120', 'db');
-  await compose('run', '--rm', '--no-deps', '-T', 'packaged', 'node', 'src/migrate.ts', 'migrate');
+  await compose('run', '--rm', '--no-deps', '-T', 'packaged-tools', 'node', 'src/migrate.ts', 'migrate');
   await compose('up', '--detach', '--no-deps', '--no-build', 'packaged');
 
   const container = await compose('ps', '--quiet', 'packaged');

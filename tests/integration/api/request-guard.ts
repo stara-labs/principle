@@ -153,8 +153,6 @@ async function checkRoleAndTenantChanges(t: TestContext, db: pg.Pool, fixture: R
     await t.test('request-guard / no unauthorized row ' + operation, () => assert.equal(response.rowCount, 0));
   }
 
-  // Only this disposable fixture can represent non-initial roles before staff onboarding ships.
-  await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
   await changeDuringRequest(db, fixture, probe, "UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", home.membershipId);
   const before = calls();
   assert.equal(await probe(token, home.organizationId), null);
@@ -164,12 +162,10 @@ async function checkRoleAndTenantChanges(t: TestContext, db: pg.Pool, fixture: R
   await t.test('request-guard / no extra handler call', () => assert.equal(calls(), before));
   assert.deepEqual(await profile(home.membershipId), self);
   assert.deepEqual(await get(foreign.sessionToken, second), other);
-  await db.query("UPDATE firm_access.memberships SET role = 'unknown' WHERE id = $1", [home.membershipId]);
-  assert.equal(await probe(token, home.organizationId), null);
-  assert.deepEqual(await profile(home.membershipId), denied);
-  assert.deepEqual(await get(token), denied);
+  await t.test('request-guard / schema rejects an unknown membership role', () =>
+    assert.rejects(db.query("UPDATE firm_access.memberships SET role = 'unknown' WHERE id = $1", [home.membershipId]),
+      { code: '23514', constraint: 'membership_role' }));
   await db.query("UPDATE firm_access.memberships SET role = 'administrator' WHERE id = $1", [home.membershipId]);
-  await db.query("ALTER TABLE firm_access.memberships ADD CONSTRAINT memberships_role_check CHECK (role = 'administrator')");
   const { rows: [mapping] } = await db.query('SELECT tenant FROM firm_access.identity_tenants WHERE organization_id = $1',
     [home.organizationId]);
   const setTenant = (tenant: string) => db.query('UPDATE firm_access.identity_tenants SET tenant = $1 WHERE organization_id = $2',

@@ -145,15 +145,17 @@ Require separate owner approval for each live change. No apply in CI.
    federation or runtime access yet. A DNS owner separately verifies and approves
    the A record for `admin.staging.principle.tax`. Verify the managed certificate,
    Google-managed IAP client and service agent. Reject inherited or broad access.
-2. Hold the database upgrade until the shared 002 job and rollback path are
-   replaced by [compatible tooling](../staging-app/README.md#independent-migration-image-pri-84).
-   Rehearse restore and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade)
-   to install the approved onboarding profile through 008 as migrator. Retire
-   migration rights even on failure. Separately approve [bootstrap.sql](bootstrap.sql).
+2. Keep releases paused through the [Prisma cutover](../staging-app/README.md#independent-migration-image-pri-84).
+   Verify the approved fresh private target, [recovery evidence](../staging-app/private-db-bootstrap.md#approve-the-development-rebuild)
+   and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
+   Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade).
+   Require the dedicated migration job, temporary grant retirement on every
+   exit and a successful rerun without elevated rights. Recheck the exact
+   instance in the admin connector condition. Stop on any mismatch.
+   Only then separately approve [bootstrap.sql](bootstrap.sql).
    It validates the same owner and database, uses temporary role switching and
    database CREATE only inside its transaction and leaves all operator logins
-   disabled. Recheck ordinary migration before resuming releases. Require
+   disabled. Reverify the pinned job and schema after bootstrap. Require
    isolated database permissions, no inherited privileges and private
    connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
@@ -199,24 +201,23 @@ A ready revision and `/health/ready` confirm startup. They cannot prove that a
 named operator can use a protected page. Check the approved ledger and
 effective function privileges before the synthetic walkthrough in gate 4.
 
-- **First administrator invitations** at `/internal/onboarding` use the
-  `migrate-onboarding` profile through 008. [Bootstrap](bootstrap.sql) creates
-  disabled logins for named backends and the observer, with scoped onboarding
-  and synthetic delivery functions. It grants no feature controls. Verify
-  the actor binding, no role memberships or direct table access, and a
-  protected issue and reissue using fresh verified approvals. The external
-  MFA issuer and trusted approval intake in gate 2 remain prerequisites.
-- **Firm features** at `/internal/features` require a separately approved
-  [011 profile](../../docs/engineering/operator-service.md#firm-features)
-  and compatible pinned tools. `migrate-features` initially releases nothing
-  and assigns no operator. Verify only approved named principals can execute
+- **First administrator invitations** at `/internal/onboarding` require the
+  verified [Prisma baseline](../../docs/decisions/pri-98-prisma.md) and
+  separate [operator bootstrap](bootstrap.sql). Verify scoped grants,
+  actor bindings, no inherited roles or direct table access, and protected
+  issue and reissue using fresh verified approvals. The external MFA issuer
+  and trusted approval intake in gate 2 remain prerequisites.
+- **Firm features** at `/internal/features` require [separate approval](../../docs/engineering/operator-service.md#firm-features).
+  The schema installs feature routines. The operator bootstrap assigns no
+  feature grants. Verify only approved named principals can execute
   `panel_features` and `panel_set_feature`, and check each `feature_operators`
   assignment. The customer home reader needs `organization_features`. Match
   each approved `feature_releases` entry to the managed customer routes.
   Confirm a change affects only the assigned synthetic firm and that withdrawal
   takes effect on the next protected request.
 
-Keep unqualified capabilities off. An 008 walkthrough cannot qualify 011.
+Keep unqualified capabilities off. An invitation walkthrough cannot qualify
+feature management or recipient access.
 
 ## Credential cutover and rollback rehearsal
 
@@ -256,24 +257,21 @@ Leave release unset during preparation. Record the owner, approved source,
 artifact digest, environment, evidence reference and stop condition for each
 decision. Keep raw records in restricted storage.
 
-1. **Database owner** — follow the [tools cutover](../staging-app/README.md#independent-migration-image-pri-84).
-   The packaged PostgreSQL test restores a 002 dump into a new database in
-   the isolated cluster, verifies the original ledger and sample before
-   writing, then repeats the pinned command and upgrades that copy through
-   008 with this tools revision. Approval through 007 does not authorize
-   the new target. For Cloud SQL, use the [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
-   Rehearse on a private isolated restore with outgoing
-   delivery disabled. Record the backup point, recovery duration, roles,
-   schema, receipt and hold counts, compatibility reads, and teardown.
-   Same-cluster testing preserves role OIDs. On a replacement instance
-   recheck each login OID independently and invalidate prior sessions.
-   Stop for any discrepancy. Keep the original source until sign-off.
-2. **Security and Platform** — review a saved job-image-only plan against
-   the release receipt. Drain all candidate jobs before changing the digest.
-   Recheck 002 before separately approving onboarding, role bootstrap and
-   the synthetic sink. Require an individual operator login with no role
-   memberships or direct business, session or evidence table access. Record
-   negative viewer, customer, expired-session and wrong-actor checks.
+1. **Database owner** — record the [approved rebuild](../staging-app/private-db-bootstrap.md#approve-the-development-rebuild),
+   confirmation of disposable synthetic data and no holds, recovery evidence,
+   release pause and exact target. Verify the migration history, catalog,
+   effective privileges and sample on fresh connections. Keep the original
+   source until sign-off. The [packaged checks](../../tests/ops/migration-runner.test.sh)
+   use disposable PostgreSQL. They cannot establish Cloud SQL recovery,
+   credential validity or effective IAM.
+2. **Security and Platform** — match the saved plan, job and full repository
+   pin `STAGING_PRISMA_DIGEST` to the release receipt. Verify the specific
+   instance, role and database OIDs independently, including after any restore.
+   Require evidence that temporary migration rights were retired before
+   approving operator bootstrap and the synthetic sink. Verify a separate
+   backend login per named operator with no role memberships or direct
+   business, session or evidence table access. Record negative viewer,
+   customer, expired-session and wrong-actor checks.
 3. **Identity owner** — separately identify the upstream issuer responsible
    for MFA, logout, revocation, session freshness and cookie transport under
    the [operator contract](../../docs/engineering/operator-service.md).

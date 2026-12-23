@@ -1,5 +1,4 @@
--- One approved 002 to 008 cutover only. Run in a fresh psql session.
--- The migration login verifies the ledger independently before this step.
+-- Prepare a fresh PostgreSQL cluster for Prisma. Run in a fresh psql session.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -7,15 +6,13 @@ SET LOCAL search_path = pg_catalog, pg_temp;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  IF EXISTS (
     SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relname = 'migration_history'
-      AND c.relkind = 'r' AND c.relowner = 'principle_staging_migrator'::regrole
-      AND NOT has_table_privilege(current_user, c.oid, 'SELECT')
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
   ) OR EXISTS (
     SELECT FROM pg_namespace WHERE nspname IN ('firm_access', 'protected_audit', 'operator_test')
   ) THEN
-    RAISE EXCEPTION 'Expected an existing migrator ledger before onboarding';
+    RAISE EXCEPTION 'Expected an empty staging database before Prisma setup';
   END IF;
   IF (SELECT count(*) FROM pg_roles r
       WHERE rolname IN ('principle_staging_migrator', 'principle_staging_runtime')

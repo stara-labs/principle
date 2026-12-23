@@ -1,6 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 
+const files = ['principal', 'observer', 'binding', 'queue', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
+type Statement = typeof files[number];
+let pending: Promise<Readonly<Record<Statement, string>>> | undefined;
+
+async function loadStatements() {
+  const definitions = await Promise.all(files.map(async name => {
+    const sql = (await readFile(new URL(name + '.sql', import.meta.url), 'utf8')).trim();
+    requireValid(sql);
+    return [name, sql] as const;
+  }));
+  return Object.freeze(Object.fromEntries(definitions)) as Readonly<Record<Statement, string>>;
+}
+
+// Keep file errors inside the service's bounded startup handler. The first
+// call reads every fixed statement alongside the operator configuration.
+function statements() {
+  return pending ??= loadStatements();
+}
+
 type Delivery = 'unknown' | 'accepted' | 'failed';
 type Dispatch = Readonly<{ address: string; firm: string; invitation: string; attempt: string; expiresAt: Date }>;
 type Observation = Readonly<{ attempt: string; verdict: Exclude<Delivery, 'unknown'> }>;
@@ -20,13 +39,9 @@ function requireValid(valid: unknown): asserts valid {
   if (!valid) throw new Error('Operator configuration unavailable');
 }
 
-// Read both fixed resources before opening any pools. Never substitute a weaker check.
+// Validate every statement before opening any pools.
 async function loadPrivilegeChecks() {
-  const [principal, observer] = await Promise.all([
-    readFile(new URL('./principal.sql', import.meta.url), 'utf8'),
-    readFile(new URL('./observer.sql', import.meta.url), 'utf8'),
-  ]);
-  requireValid(principal.trim() && observer.trim());
+  const { principal, observer } = await statements();
   return {
     async verifyPrincipal(db: Pool, actor: string, email: string) {
       const { rows } = await db.query(principal, [actor, email]);
@@ -111,36 +126,34 @@ function firmFeatures(rows: Record<string, unknown>[]) {
 function operatorAccess(db: Pool) {
   return {
     async isBound(actor: string, email: string) {
-      const { rows } = await db.query('SELECT firm_access.operator_binding($1,$2) AS valid', [actor, email]);
+      const { binding } = await statements();
+      const { rows } = await db.query(binding, [actor, email]);
       return rows.length === 1 && rows[0].valid === true;
     },
     async queue(digest: Buffer) {
-      const { rows } = await db.query<Record<string, unknown>>(`
-        SELECT approval, evidence, organization, recipient, email, replacement,
-          firm, expiry, delivery, reference, until_at, clock_timestamp() AS sampled
-        FROM firm_access.operator_queue($1)`, [digest]);
+      const { queue } = await statements();
+      const { rows } = await db.query<Record<string, unknown>>(queue, [digest]);
       return rows.map(queueItem);
     },
     async features(digest: Buffer) {
-      const { rows } = await db.query<Record<string, unknown>>(`
-        SELECT firm, label, feature, released, enabled, version
-        FROM firm_access.panel_features($1) ORDER BY label, firm, feature`, [digest]);
+      const { features } = await statements();
+      const { rows } = await db.query<Record<string, unknown>>(features, [digest]);
       return firmFeatures(rows);
     },
     async setFeature(digest: Buffer, change: FeatureChange) {
       const { firm, feature, enabled, expected, reason } = change;
+      const { 'set-feature': setFeature } = await statements();
       const { rows } = await db.query<{ changed: unknown }>(
-        'SELECT firm_access.panel_set_feature($1,$2,$3,$4,$5,$6) AS changed',
+        setFeature,
         [digest, firm, feature, enabled, expected, reason]);
       requireValid(rows.length === 1 && typeof rows[0].changed === 'boolean');
       return rows[0].changed;
     },
     // A fresh autocommit statement seals the receipt before any external handoff.
     async issue(approval: string, panel: Confirmation) {
-      const { rows } = await db.query<Record<string, unknown>>(`
-        SELECT reference, expires_at, status, attempt, address, firm, invitation
-        FROM firm_access.panel_issue($1,$2,$3,$4,$5)`,
-      [panel.digest, uuid(approval) ? approval : null, panel.evidence, panel.email, panel.reason]);
+      const { issue } = await statements();
+      const { rows } = await db.query<Record<string, unknown>>(issue,
+        [panel.digest, uuid(approval) ? approval : null, panel.evidence, panel.email, panel.reason]);
       if (rows.length !== 1) return null;
       return issuance(rows[0], panel.email);
     },
@@ -150,12 +163,14 @@ function operatorAccess(db: Pool) {
 function deliveryAccess(observer: Pool) {
   return {
     async receive(offer: Dispatch) {
-      const { rows } = await observer.query('SELECT operator_test.receive($1,$2,$3,$4) AS accepted',
+      const { receive } = await statements();
+      const { rows } = await observer.query(receive,
         [offer.attempt, offer.firm, offer.invitation, offer.address]);
       return rows.length === 1 && rows[0].accepted === true;
     },
     async observe(evidence: Observation) {
-      const { rows } = await observer.query('SELECT firm_access.observe_initial($1,$2) AS confirmed',
+      const { observe } = await statements();
+      const { rows } = await observer.query(observe,
         [evidence.attempt, evidence.verdict]);
       return rows.length === 1 && rows[0].confirmed === true;
     },

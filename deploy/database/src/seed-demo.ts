@@ -1,8 +1,18 @@
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
 import type { Pool } from 'pg';
 
-export async function seed(pool: Pool) {
-  await pool.query(`
-    INSERT INTO public.synthetic_records (key, label) VALUES ($1, $2)
-    ON CONFLICT (key) DO NOTHING
-  `, ['sample-return', 'Sample return']);
+async function seed(pool: Pool) {
+  const db = new PrismaClient({ adapter: new PrismaPg(pool) });
+  try {
+    await db.syntheticRecord.upsert({
+      where: { key: 'sample-return' },
+      create: { key: 'sample-return', label: 'Sample return' },
+      update: {},
+    });
+  } finally {
+    await db.$disconnect();
+  }
 }
+
+export { seed };

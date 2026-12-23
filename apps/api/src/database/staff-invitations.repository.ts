@@ -1,5 +1,11 @@
 import type { Pool } from 'pg';
 import { identifier } from './identifier.ts';
+import { loadStatements } from './statements.ts';
+
+const statements = await loadStatements(
+  'deny-staff-check', 'deny-staff-action', 'staff-action', 'list-staff', 'list-staff-for-firms',
+  'staff-delivery', 'check-staff', 'finish-staff-send', 'confirm-staff-send', 'reconcile-staff-send',
+);
 
 type Delivery = 'sent' | 'failed' | 'unknown';
 type Status = Readonly<{ reference: string; expiresAt: Date; delivery: Delivery }>;
@@ -64,10 +70,10 @@ function dispatchFor(row: Row, action: SendAction): Dispatch | null {
 async function recordInvitationDenial(issuer: Pool, digest: Buffer, operation: Action['operation'] | 'check') {
   if (operation === 'check') {
     // A non-null target selects check rather than list. No UUID matches it.
-    await issuer.query("SELECT FROM firm_access.pending_staff($1, '', '')", [digest]);
+    await issuer.query(statements['deny-staff-check'], [digest]);
     return;
   }
-  await issuer.query('SELECT FROM firm_access.staff_action($1,NULL,NULL,$2,NULL,NULL)', [digest, operation]);
+  await issuer.query(statements['deny-staff-action'], [digest, operation]);
 }
 
 function deliveryDestination(rows: Row[], address: string, reference: string) {
@@ -87,9 +93,7 @@ async function executeStaffAction(issuer: Pool, digest: Buffer | null, firm: str
   const targetId = commandId(target);
   const organization = commandId(firm);
   const request = commandId(requestId);
-  const { rows } = await issuer.query<Row>(`
-    SELECT reference, expires_at, delivery, dispatch, address, correlation
-    FROM firm_access.staff_action($1,$2,$3,$4,$5,$6)`,
+  const { rows } = await issuer.query<Row>(statements['staff-action'],
     [digest, organization, request, operation, targetId, recipient]);
   if (rows.length !== 1 || !digest || !organization || !request ||
       (operation !== 'issue' && !targetId)) return null;
@@ -101,13 +105,12 @@ async function executeStaffAction(issuer: Pool, digest: Buffer | null, firm: str
 function staffIssuer(issuer: Pool) {
   return {
     async list(digest: Buffer, scope: 'all' | readonly string[]) {
-      // Keep the original all-firm read compatible with the staff-only profile.
-      // A scoped deployment requires 008 and must never fall back to that read.
+      // A scoped deployment must never fall back to the unrestricted list.
       const { rows } = scope === 'all'
         ? await issuer.query<Row>(
-          'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1)', [digest])
+          statements['list-staff'], [digest])
         : await issuer.query<Row>(
-          'SELECT firm, reference, email, expires_at, delivery FROM firm_access.pending_staff($1,NULL,NULL,$2::uuid[])',
+          statements['list-staff-for-firms'],
           [digest, scope]);
       return pendingOffers(rows);
     },
@@ -115,13 +118,13 @@ function staffIssuer(issuer: Pool) {
     // Only a still-valid, unobserved dispatch can supply a destination.
     async delivery(attempt: string, correlation: string, address: string, reference: string) {
       const { rows } = await issuer.query<Row>(
-        'SELECT firm, reference, tenant, email FROM firm_access.staff_delivery($1,$2)', [attempt, correlation]);
+        statements['staff-delivery'], [attempt, correlation]);
       return deliveryDestination(rows, address, reference);
     },
 
     async check(digest: Buffer, firm: string, reference: string) {
       const { rows } = await issuer.query<Row>(
-        'SELECT firm, reference, delivery, recovery FROM firm_access.pending_staff($1,$2,$3)',
+        statements['check-staff'],
         [digest, firm.includes('\0') ? '' : firm, reference.includes('\0') ? '' : reference]);
       if (rows.length !== 1) return null;
       const row = rows[0];
@@ -159,17 +162,17 @@ function staffObserver(observer: Pool) {
   return {
     async finish(attempt: string, outcome: Delivery) {
       const { rows } = await observer.query<{ outcome: unknown }>(
-        'SELECT firm_access.finish_staff_send($1,$2) AS outcome', [attempt, outcome]);
+        statements['finish-staff-send'], [attempt, outcome]);
       return rows.length === 1 && rows[0].outcome === outcome ? outcome : null;
     },
     async confirm(attempt: string, correlation: string) {
       const { rows } = await observer.query<{ outcome: unknown }>(
-        "SELECT firm_access.finish_staff_send($1,'sent',$2) AS outcome", [attempt, correlation]);
+        statements['confirm-staff-send'], [attempt, correlation]);
       return rows.length === 1 && rows[0].outcome === 'sent';
     },
     async reconcile(firm: string, requestId: string) {
       const { rows } = await observer.query<Row>(
-        'SELECT reference, expires_at, delivery FROM firm_access.reconcile_staff_send($1,$2)', [firm, requestId]);
+        statements['reconcile-staff-send'], [firm, requestId]);
       return rows.length === 1 ? status(rows[0]) : null;
     },
   };

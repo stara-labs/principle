@@ -21,6 +21,10 @@ jobs:
           package-manager-cache: false
       - name: Install npm workspace
         run: npm ci --ignore-scripts
+      - name: Validate the Prisma schema and generate the client
+        run: |
+          npm run db:validate
+          npm run db:generate
       - name: Lint and type check
         run: npm run check
       - name: Check directory guides and staged documentation hook
@@ -90,7 +94,7 @@ jobs:
           COMPOSE_PROJECT_NAME: principle-packaged-pr-${{ github.run_id }}-${{ github.run_attempt }}
           PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash scripts/ci/check-staging-app-image.sh
-      - name: Verify packaged migration job upgrade and rollback on PostgreSQL 17
+      - name: Verify packaged Prisma release, permissions and recovery on PostgreSQL 17
         timeout-minutes: 10
         env:
           PRI20_APP_IMAGE: principle-app:pr-${{ github.run_id }}-${{ github.run_attempt }}
@@ -98,7 +102,6 @@ jobs:
           docker build --target database-tools -t "$PRI20_APP_IMAGE-tools" .
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/migration-runner.test.sh
           DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/staging-onboarding.test.sh
-          DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools" bash tests/ops/staging-baseline.test.sh
       - name: Check database diagrams against migrated PostgreSQL 17
         timeout-minutes: 5
         run: |

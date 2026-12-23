@@ -1,3 +1,4 @@
+import { enableTestFeatures } from '../access/test-features.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mock } from 'node:test';
@@ -28,7 +29,7 @@ async function activationRoles(db: Pool, login: Login) {
     GRANT EXECUTE ON FUNCTION firm_access.initial_context(uuid,uuid),
       firm_access.initial_label(uuid,uuid),
       firm_access.sign_in(text,text,text,text,bigint,bigint,bytea),
-      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea) TO initial_verifier`);
+      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea) TO initial_verifier`);
   return { home, verifier: service };
 }
 
@@ -47,6 +48,7 @@ function initialOffers(db: Pool, setup: InitialInvitations) {
     const offer = mail.at(-1)!;
     assert.equal(offer.address === email, true, 'issue / exact mailbox');
     await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1,$2,$3)', [offer.firm, project, tenant]);
+    await enableTestFeatures(db, offer.firm, ['staffInvitations']);
     return offer;
   }
   return invite;

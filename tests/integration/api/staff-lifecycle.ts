@@ -55,14 +55,11 @@ async function checkResendAndDenials(t: TestContext, actions: Actions) {
   }
   assert.deepEqual(await offer(ref), before);
 
-  // Only this disposable fixture can model an ordinary staff role.
-  await db.query('ALTER TABLE firm_access.memberships DROP CONSTRAINT memberships_role_check');
   await db.query("UPDATE firm_access.memberships SET role = 'member' WHERE id = $1", [home.membershipId]);
   assert.equal(await cancel(ref), null);
   assert.equal(await resend(ref), null);
   assert.equal(await correct(ref, 'other@firm.example'), null);
   await db.query("UPDATE firm_access.memberships SET role = 'administrator' WHERE id = $1", [home.membershipId]);
-  await db.query("ALTER TABLE firm_access.memberships ADD CONSTRAINT memberships_role_check CHECK (role = 'administrator')");
   const denials = await db.query(`SELECT operation FROM protected_audit.staff_issuance
     WHERE outcome = 'denied' AND reason = 'authority' AND actor_role = 'member'
       AND actor_id = $1 AND operation <> 'issue' ORDER BY operation`, [home.membershipId]);

@@ -5,11 +5,20 @@
   "type": "module",
   "scripts": {
     "migrate": "node src/migrate.ts migrate",
-    "seed": "node src/migrate.ts seed"
+    "seed": "node src/migrate.ts seed",
+    "status": "node src/migrate.ts status"
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",
-    "node-pg-migrate": "9.0.1",
-    "pg": "^8.16.3"
-  }
+    "pg": "^8.16.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "prisma": "7.10.1"
+  },
+  "files": [
+    "src",
+    "checks",
+    "prisma",
+    "prisma.config.ts"
+  ]
 }

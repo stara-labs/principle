@@ -1,4 +1,4 @@
--- One-time staging owner transaction after 008. No passwords or operator login.
+-- One-time staging owner transaction after Prisma deployment. No passwords or operator login.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -25,7 +25,7 @@ DO $$
 BEGIN
   IF to_regprocedure('firm_access.operator_binding(uuid,text)') IS NULL
      OR to_regprocedure('firm_access.pending_staff(bytea,text,text,uuid[])') IS NULL THEN
-    RAISE EXCEPTION 'Staging onboarding schema through 008 required';
+    RAISE EXCEPTION 'Expected Prisma onboarding routines';
   END IF;
 END $$;
 RESET ROLE;

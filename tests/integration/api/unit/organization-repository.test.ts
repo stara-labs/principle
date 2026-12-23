@@ -99,10 +99,10 @@ for (const role of ['administrator', 'member']) {
 
 for (const { name, scope, signature, firms } of [
   { name: 'administrator', scope: undefined, signature: 'organization_entry($1)' },
-  { name: 'selected firms', scope: memberEntry, signature: 'organization_entry_with_members($1,$2)', firms: [firm] },
+  { name: 'selected firms', scope: memberEntry, signature: 'organization_entry_with_members($1, $2)', firms: [firm] },
   {
     name: 'all firms', scope: resolveFeatures({ organization: true, memberEntry: 'all' }).memberEntry,
-    signature: 'organization_entry_with_members($1,$2)', firms: ['all'],
+    signature: 'organization_entry_with_members($1, $2)', firms: ['all'],
   },
 ]) {
   test('organization entry / ' + name + ' / denied entry binds one matching statement', async t => {
@@ -113,7 +113,7 @@ for (const { name, scope, signature, firms } of [
     assert.equal(query.mock.callCount(), 1, 'one query required before checking its bindings');
     const [sql, parameters] = query.mock.calls[0].arguments;
     await t.test('procedure signature', () =>
-      assert.equal(sql, 'SELECT firm, member, label, actor_role FROM firm_access.' + signature));
+      assert.equal(sql, 'SELECT firm, member, label, actor_role\nFROM firm_access.' + signature + ';'));
     await t.test('parameters in order', () =>
       assert.deepEqual(parameters, firms ? [digest, firms] : [digest]));
     await t.test('missing entry grants no scope', () => assert.equal(result, null));

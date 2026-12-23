@@ -35,7 +35,7 @@ exercise private code or fixtures, with no claim of live integration.
 
 | Evidence | What it can establish | What remains |
 | --- | --- | --- |
-| [Identity](../../../tests/integration/api/identity.ts) and [invitations](../../../tests/integration/api/invitations.ts) | Synthetic provider claims and invitation lifecycle | Actual mailbox delivery, replacement MFA and provider behavior in an approved environment |
+| [Identity](../../../tests/integration/api/identity.ts) and [invitations](../../../tests/integration/api/initial-invitation.ts) | Synthetic provider claims and invitation lifecycle | Actual mailbox delivery, replacement MFA and provider behavior in an approved environment |
 | [Activation](../../../tests/integration/api/activation.ts) | One initial administrator under contention, state recheck and rollback | Staff acceptance, browser session transport and failure attribution |
 | [Request guard](../../../tests/integration/api/request-guard.ts) | Two-firm fixture, session cutoff and no revival | The [guard](../../../apps/api/src/request-guard.ts) passes scope to the operation. Each feature must still enforce its role and query constraints. |
 | [Audit](../../../tests/integration/api/audit.ts) and [retention](../../../tests/integration/api/retention.ts) | Protected writer, retention boundaries and case holds | [Producer gaps](../pri-29/README.md), emergency reconstruction, reader permissions and recovery |
@@ -108,7 +108,12 @@ synthetic contacts only.
 | --- | --- | --- | --- |
 | Audit alteration, disclosure or loss · M / Critical | Deny admin edits and deletion. Show current names only in ordinary history. Deny self-approved, expired and wrong-scope investigations. Force writer failure during activation. Verify rollback with no committed success and independent evidence of the attempt using a server correlation ID and bounded reason. Reconcile uncertain commits before retry. Reconcile emergency evidence after recovery against the case, including requester, independent approver when required, executor, time, outcome and cutoff. | Compare expected events with the protected store. Preserve evidence and halt qualification on loss or unexplained gaps. Telemetry cannot substitute. | Security and Data Integrity · 29, 52, 74–75 → 67–68 |
 | Secret or configuration exposure · M / Critical | Use synthetic markers to check client output, errors, logs, alerts and build artifacts. Fail for credential, raw token, invitation link or restricted history leakage. Verify least privilege for service and migration roles, including denial for retired identities. | Restrict affected output, contain exposure, rotate affected credentials and retest the path. | Security and Platform · 29, 47, 77, 80 → 67, 69 |
-| Migration or rollout weakens isolation · M / Critical | Compare approved commit, digest, serving traffic, schema, grants and tenant configuration. Repeat two-firm probes before and after a disposable migration and recovery. Simulate failure before traffic change and verify prior revision compatibility with shared schema. | On drift or isolation failure stop exposure. Inspect actual serving state. Pausing future deployments leaves existing traffic in place. Rehearse disablement or approved recovery and repeat negative probes. | Platform and Data Integrity · 21, 47, 77, 80 → 67–68 |
+| Migration or rollout weakens isolation · M / Critical | Compare approved commit, digest, serving traffic, schema, grants and tenant configuration. Repeat two-firm probes before and after a disposable migration and recovery. Simulate failure before traffic change and verify the approved recovery image against the candidate schema. | On drift or isolation failure stop exposure. Inspect actual serving state. Pausing future deployments leaves existing traffic in place. Rehearse disablement or approved recovery and repeat negative probes. | Platform and Data Integrity · 21, 47, 77, 80 → 67–68 |
+
+For the [Prisma transition](../../decisions/pri-98-prisma.md), the original
+serving image is incompatible with the fresh database. Require separate
+operator approval for the exact pre-release target. Rehearse recovery with
+a compatible image and keep old data out of the new baseline.
 
 Under PRI-67 and PRI-68, exercise two distinct recovery failures.
 

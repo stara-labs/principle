@@ -1,11 +1,52 @@
 import { performance } from 'node:perf_hooks';
 import type { Pool, PoolClient } from 'pg';
-import type { CompiledQuery } from 'kysely';
-import { createRecordRepository, requiredSchemaVersion, sampleRecordKey } from './database/records.repository.ts';
+import pg from 'pg';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { createRecordRepository, sampleRecordKey, type ReadModels } from './database/records.repository.ts';
 
 const databaseDeadlineMs = 750;
 
-async function readOne<Row extends Record<string, unknown>>(pool: Pool, statement: CompiledQuery<Row>) {
+// PrismaPg accepts a pool. Route its reads to the connection already owned by
+// the request, so a deadline can destroy the socket even if a query stalls.
+class CheckedOutPool extends pg.Pool {
+  constructor(client: PoolClient) {
+    super();
+    // PrismaPg uses the promise-based array overload. Check the wire type
+    // before Prisma can coerce a bigint readiness ID into a valid-looking Int.
+    const read = async (command: pg.QueryArrayConfig) => {
+      if (command.rowMode !== 'array') throw new Error('Unexpected record query');
+      const result = await client.query(command);
+      for (const field of result.fields) {
+        const expected = field.name === 'id' ? pg.types.builtins.INT4 : pg.types.builtins.TEXT;
+        if (field.dataTypeID !== expected) throw new Error('Unexpected record column type');
+      }
+      return result;
+    };
+    this.query = read as Pool['query'];
+  }
+
+  override connect(): never {
+    throw new Error('A record read cannot acquire another connection');
+  }
+}
+
+const clients = new WeakMap<PoolClient, PrismaClient>();
+
+function modelsFor(connection: PoolClient) {
+  const existing = clients.get(connection);
+  if (existing) return existing;
+  const adapter = new PrismaPg(new CheckedOutPool(connection));
+  const models = new PrismaClient({ adapter });
+  clients.set(connection, models);
+  connection.once('end', () => {
+    clients.delete(connection);
+    void models.$disconnect();
+  });
+  return models;
+}
+
+async function readSnapshot<T>(pool: Pool, read: (models: ReadModels, checkDeadline: () => void) => Promise<T>) {
   const deadline = performance.now() + databaseDeadlineMs;
   const timedOut = new Error('Database deadline exceeded');
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -50,19 +91,18 @@ async function readOne<Row extends Record<string, unknown>>(pool: Pool, statemen
       release(true);
       throw timedOut;
     }
-    await acquired.query('BEGIN READ ONLY');
+    await acquired.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     // Include pool wait and transaction setup in the remaining query budget.
     const remainingMs = Math.floor(deadline - performance.now());
     if (expired || remainingMs < 1) throw timedOut;
     await acquired.query("SELECT set_config('statement_timeout', $1, true)", [`${remainingMs}ms`]);
     checkDeadline();
-    const { rows } = await acquired.query<Row>(statement.sql, [...statement.parameters]);
+    const result = await read(modelsFor(acquired), checkDeadline);
     checkDeadline();
     await acquired.query('COMMIT');
     checkDeadline();
     discard = false;
-    if (rows.length !== 1) throw new Error('Expected one database row');
-    return rows[0];
+    return result;
   }
 
   try {
@@ -78,9 +118,9 @@ function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
   pool.on('error', () => {});
 
   return {
-    ...createRecordRepository(statement => readOne(pool, statement)),
+    ...createRecordRepository(read => readSnapshot(pool, read)),
     close: closePool ?? (() => pool.end()),
   };
 }
 
-export { createDatabase, databaseDeadlineMs, requiredSchemaVersion, sampleRecordKey };
+export { createDatabase, databaseDeadlineMs, sampleRecordKey };

@@ -9,8 +9,9 @@
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",
-    "kysely": "0.29.10",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1"
   },
   "devDependencies": {
     "@types/pg": "^8.15.5",

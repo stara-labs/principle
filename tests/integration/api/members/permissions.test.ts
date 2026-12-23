@@ -42,7 +42,7 @@ async function checkMemberAccess(t: TestContext, db: Pool, { home, issuer }: Mem
     { id: second.member, digest: second.digest, role: 'member', name: 'Synthetic Member', email: second.email },
   ];
   for (const [index, entry] of entries.entries()) {
-    const prefix = 'upgraded firm / member ' + index + ' / ';
+    const prefix = 'firm / member ' + index + ' / ';
     const { id, digest, role, email, name } = entry;
     const expected = { firm: firm.id, member: id, label: 'Cedar Example', actor_role: role };
     await t.test(prefix + 'correct home', async () =>

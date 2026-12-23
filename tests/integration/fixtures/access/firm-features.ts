@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
-import { migrate } from '../../../../deploy/database/src/migration-runner.ts';
 import { initialInvitations } from '../operator/approvals.ts';
 import { lifecycleFixture, type Logins, type ServerFixture, type Session, type Setup } from './lifecycle.ts';
 
@@ -38,16 +37,14 @@ function change(firm: string, feature: Feature, enabled: boolean, expected: stri
   return { firm, feature, enabled, expected, reason: 'approved_rollout', confirm: enabled ? 'enable' : 'disable' };
 }
 
-async function configure(db: Pool, runner: Pool, actor: string, north: string, south: string) {
-  await migrate(runner, 'features');
+async function configure(db: Pool, actor: string, north: string, south: string) {
   await db.query(`
     GRANT EXECUTE ON FUNCTION firm_access.organization_features(bytea,text[]) TO lifecycle_home;
     GRANT EXECUTE ON FUNCTION firm_access.panel_features(bytea),
       firm_access.panel_set_feature(bytea,uuid,text,boolean,uuid,text) TO initial_operator`);
   await db.query('INSERT INTO firm_access.feature_operators(actor_id,organization_id) VALUES ($1,$2),($1,$3)',
     [actor, north, south]);
-  await db.query(`UPDATE firm_access.feature_releases SET released=true
-    WHERE feature IN ('staffInvitations','memberEntry')`);
+  await db.query("UPDATE firm_access.feature_releases SET released=false WHERE feature='membershipManagement'");
 }
 
 type Panel = ReturnType<typeof panelClient>;
@@ -68,7 +65,9 @@ async function withFeatures(db: Pool, roles: Roles, logins: Logins, previous: Se
       const { admin: south } = await customer.team('South Creek Partners');
       const { firm: unassigned } = await customer.team('Unassigned Firm');
       const member = await customer.staff(north, 'Morgan');
-      await configure(db, roles.runner, setup.actor, north.firm, south.firm);
+      await db.query('DELETE FROM firm_access.firm_features WHERE organization_id=ANY($1)',
+        [[north.firm, south.firm, unassigned]]);
+      await configure(db, setup.actor, north.firm, south.firm);
       // Cut over to the new host once. All subsequent changes and denials
       // run on these same two listeners with the original session handles.
       await customer.restart({ organization: true, managed: true,

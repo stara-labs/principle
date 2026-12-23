@@ -9,7 +9,7 @@ const { memberEntry } = resolveFeatures({ organization: true, memberEntry: [firm
 const invitation = '22222222-2222-4222-8222-222222222222';
 const approval = '33333333-3333-4333-8333-333333333333';
 const row = { organization_id: firm, invitation_id: invitation, approval_id: approval,
-  project: 'example-project', tenant: 'north', work_email: 'admin@example.test', timed: false };
+  project: 'example-project', tenant: 'north', work_email: 'admin@example.test' };
 
 for (const [reason, rows] of [
   ['missing', []], ['ambiguous', [row, row]],
@@ -19,7 +19,6 @@ for (const [reason, rows] of [
   ['no project', [{ ...row, project: '' }]],
   ['no tenant', [{ ...row, tenant: null }]],
   ['no address', [{ ...row, work_email: null }]],
-  ['unknown activation contract', [{ ...row, timed: null }]],
 ] as const) {
   test('activation context denies ' + reason, async t =>
     assert.equal(await activationAccess(returnedRows(t, rows)).context(firm, invitation), null));
@@ -43,15 +42,24 @@ for (const [reason, rows] of [
 ] as const) {
   test('activation rejects ' + reason + ' membership', async t => {
     const access = activationAccess(returnedRows(t, rows));
-    const accepted = await access.activate({ ...proof, timedActivation: false }, Buffer.alloc(32));
+    const accepted = await access.activate(proof, Buffer.alloc(32));
     assert.equal(accepted, null);
   });
 }
 
-test('a denied timed activation never retries the legacy signature', async t => {
+test('activation always sends the signed authentication time before expiry', async t => {
+  const verifier = returnedRows(t, []);
+  const query = t.mock.method(verifier, 'query');
+  await activationAccess(verifier).activate(proof, Buffer.alloc(32));
+  const args: unknown = query.mock.calls[0]?.arguments[1];
+  assert.ok(Array.isArray(args), 'activation requires bound arguments');
+  assert.deepEqual(args.slice(7, 9), [proof.authenticatedAt, proof.exp]);
+});
+
+test('a denied activation is never replayed', async t => {
   const verifier = returnedRows(t, [{ membership: null }]);
   const query = t.mock.method(verifier, 'query');
-  await activationAccess(verifier).activate({ ...proof, timedActivation: true }, Buffer.alloc(32));
+  await activationAccess(verifier).activate(proof, Buffer.alloc(32));
   assert.equal(query.mock.callCount(), 1);
 });
 

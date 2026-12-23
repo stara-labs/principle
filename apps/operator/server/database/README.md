@@ -2,15 +2,16 @@
 
 [HTTP service](../README.md) · [Schema sources](../../../../deploy/database/) · [Generated ERDs](../../../../docs/engineering/database.md)
 
-Both SQL files are read-only startup queries. They create no tables, functions
-or grants. Each must return exactly one row with `valid = true` on the login
-it checks.
+The two privilege checks run before the service begins accepting requests.
+Each must return exactly one row with `valid = true` on the login it checks.
+The remaining SQL files invoke protected functions with bound values.
+No file in this directory defines tables, functions or grants.
 
 | File | Inputs and result |
 | --- | --- |
 | [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires execute on `operator_queue` and `panel_issue`. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
 | [observer.sql](observer.sql) | Checks execute on `operator_test.receive` and `firm_access.observe_initial`. It does not call either function or send a message. |
-| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` reads both files in parallel and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
+| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` loads all nine statements in parallel before any login and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
 
 ```mermaid
 ---
@@ -91,14 +92,26 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
-    Named["operatorAccess"] --> Issue["isBound, queue, issue"]
-    Named --> Feature["features, setFeature"]
-    Delivery["deliveryAccess"] --> Evidence["receive, observe"]
+    Named["operatorAccess"] --> Binding["binding.sql"]
+    Named --> Queue["queue.sql"]
+    Named --> Issue["issue.sql"]
+    Named --> Feature["features.sql, set-feature.sql"]
+    Delivery["deliveryAccess"] --> Receipt["receive.sql"]
+    Delivery --> Evidence["observe.sql"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
     class Named,Delivery entry
 ```
+
+| Statement | Purpose |
+| --- | --- |
+| [binding.sql](binding.sql) | Recheck the named operator’s verified address. |
+| [queue.sql](queue.sql) | Read approvals, current offer state and the server clock. |
+| [issue.sql](issue.sql) | Submit a confirmation for issue or replacement and return a bounded delivery receipt. |
+| [features.sql](features.sql), [set-feature.sql](set-feature.sql) | List authorized firm settings or request a change with the expected version. |
+| [receive.sql](receive.sql) | Ask the synthetic sink to acknowledge one correlated delivery attempt. |
+| [observe.sql](observe.sql) | Record an observation on the original attempt. |
 
 ## Tables behind the calls
 
@@ -160,8 +173,8 @@ erDiagram
     feature_releases ||--o{ firm_features : "feature"
 ```
 
-- **Named operator.** [Provisioning](../../../../deploy/database/migrations/003-staff-invitations/firm-access.sql)
-  and the [panel functions](../../../../deploy/database/migrations/004-initial-delivery.sql)
+- **Named operator.** [Provisioning](../../../../deploy/database/prisma/migrations/20261222080000_firm_provisioning/migration.sql)
+  and the [panel functions](../../../../deploy/database/prisma/migrations/20261222100000_operator_panel/migration.sql)
   resolve the login, session and verified approval. A `Confirmation` can
   produce a committed receipt and a new `Dispatch`. Replays return the
   receipt without another dispatch. See [first administrator](../../../../docs/engineering/database.md#first-administrator).
@@ -170,7 +183,7 @@ erDiagram
   `observe_initial` applies a matching `Observation` to an unknown handoff.
   A trigger records the outcome in protected audit. See [test sink](../../../../docs/engineering/database.md#baseline-and-test-sink)
   and [audit](../../../../docs/engineering/database.md#protected-audit).
-- **Firm features.** [Feature routines](../../../../deploy/database/migrations/011-firm-features.sql)
+- **Firm features.** [Feature routines](../../../../deploy/database/prisma/migrations/20261222120000_firm_features/migration.sql)
   use a separate assignment, the environment release and the firm decision.
   A `FeatureChange` includes the expected version. A successful change
   commits with its audit receipt. See [firm features](../../../../docs/engineering/database.md#firm-features).

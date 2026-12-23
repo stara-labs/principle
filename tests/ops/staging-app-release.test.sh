@@ -220,12 +220,10 @@ for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_I
   check_candidate 1 migration-image job-preflight unconfirmed "$fixture"
   expect_rejection 'migration drift must stop before writes' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
 done
-# A pre-cutover customer release can still execute the frozen 002 job.
+# Neither a previously frozen job nor a customer image is a Prisma tool.
+: > "$tmp/calls"
 check_candidate 1 migration-image job-preflight unconfirmed MIGRATION_DIGEST= FIXTURE_JOB_IMAGE="$DIGEST"
-expect_rejection 'unexpected legacy digest must stop before execution' grep -q '^jobs execute' "$tmp/calls"
-check_candidate 0 candidate-smoke candidate-smoke confirmed MIGRATION_DIGEST= \
-  FIXTURE_JOB_IMAGE="us-central1-docker.pkg.dev/principle-staging-202611/staging-app-images/app@sha256:4cd8cc11fe7971b2b91d3dd1703b3f17eef8e321723dcb64b8a3297bf2fefb79"
-rm "$tmp/deployed"
+expect_rejection 'legacy app cannot run migrations' grep -q '^jobs execute' "$tmp/calls"
 : > "$tmp/calls"
 check_candidate 1 migration migration-image unconfirmed FIXTURE_MIGRATE=fail
 [[ ! -e "$tmp/deployed" ]]

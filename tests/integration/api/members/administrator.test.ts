@@ -19,8 +19,8 @@ async function checkAdministrator(t: TestContext, db: Pool, { issuer, observer, 
       assert.rejects(db.query(sql, [firm.admin]), /last active administrator/));
   }
 
-  // Disposable owner models a separately authorized role promotion. No
-  // lifecycle command or corresponding role grant is part of this migration.
+  // Disposable owner models a separately authorized role promotion. The
+  // lifecycle command itself cannot grant an administrator role.
   await db.query("UPDATE firm_access.memberships SET role='administrator' WHERE id=$1", [backup]);
   const pending = await issue(issuer, observer, firm, 'Waiting@example.test');
   const [change, observed] = await ordered(db, db, home,

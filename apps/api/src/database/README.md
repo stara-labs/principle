@@ -3,7 +3,7 @@
 [HTTP and firm access](../README.md) · [Database standard](../../../../docs/engineering/standards.md#database-access) · [Generated ERDs](../../../../docs/engineering/database.md)
 
 These TypeScript modules translate application operations into PostgreSQL
-calls and validate their results. [Versioned migrations](../../../../deploy/database/migrations/)
+calls and validate their results. [Prisma migrations](../../../../deploy/database/prisma/migrations/)
 define the tables, functions, constraints and grants. No schema is installed
 by importing a repository.
 
@@ -24,8 +24,10 @@ config:
 ---
 flowchart TD
     Read["Readiness or sample"] --> Records["createRecordRepository"]
-    Records -->|"Compiled Kysely statement"| Adapter["db.ts readOne"]
-    Adapter -->|"Read-only transaction"| Public["public schema"]
+    Records -->|"Read-only snapshot"| Adapter["db.ts readSnapshot"]
+    Adapter -->|"One checked-out connection"| Prisma["Prisma Client"]
+    Prisma --> Ready["database_readiness"]
+    Prisma -->|"Only for the sample"| Sample["synthetic_records"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
@@ -63,9 +65,10 @@ flowchart LR
 
 | File | API and result |
 | --- | --- |
-| [records.repository.ts](records.repository.ts) | The module compiles the version and sample queries once at load time. `createRecordRepository` binds them to the injected [adapter](../db.ts). The required version is 1. A valid ledger with no sample yields `null`. |
+| [records.repository.ts](records.repository.ts) | `createRecordRepository` uses the [Prisma models](../../../../deploy/database/prisma/schema.prisma) through the [adapter](../db.ts). Readiness requires the singleton row with ID 1. A ready database without a sample yields `null`. |
+| [statements.ts](statements.ts) | `loadStatements` reads a repository’s fixed SQL files in parallel when the module loads. Only bound parameter values vary per call. |
 | [identifier.ts](identifier.ts) | `identifier` and `workEmail` narrow unknown values to strings with the expected UUID or address shape. They establish no identity or authority. |
-| [activation.repository.ts](activation.repository.ts) | `activationAccess` loads initial or staff invitation context, reads a label and submits verified activation with a session digest. `signIn` rotates handles for an existing membership. The [012 contract](../../../../docs/engineering/firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53) passes the verified authentication time on initial activation too. |
+| [activation.repository.ts](activation.repository.ts) | `activationAccess` loads initial or staff invitation context, reads a label and submits verified activation with a session digest. `signIn` rotates handles for an existing membership. The [firm restoration contract](../../../../docs/engineering/firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53) passes the verified authentication time on initial activation too. |
 | [organization.repository.ts](organization.repository.ts) | `organizationAccess` maps session entry to firm and role, optionally with managed features. It also reads the caller's profile and ends a session. |
 | [session.repository.ts](session.repository.ts) | `readSessionTime` and `continueIdleSession` return remaining milliseconds and the limiting deadline, or `null` if unconfirmed. `runScopedRead` holds locks on one client through the authorized operation. |
 | [staff-invitations.repository.ts](staff-invitations.repository.ts) | `staffIssuer` lists, checks, cancels and prepares offers and resolves delivery destinations. `staffObserver` records and reconciles delivery evidence. `recordInvitationDenial` submits denied operations for protected handling. |
@@ -76,6 +79,117 @@ firm and membership IDs. A missing scope or null result rolls back the
 transaction. For a write, the protected database function owns authorization,
 locking and the required receipt. An uncertain send uses the original
 attempt for reconciliation.
+
+## Protected SQL calls
+
+These statements invoke the protected functions in the migrations. They
+create no tables, relationships or grants. A repository chooses the call,
+binds parameters and validates the returned shape. The application never
+chooses a filename from a request.
+
+### Invitation and return sign-in
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node, .node *, .actor { filter: none !important; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 400
+---
+flowchart LR
+    Initial["Initial administrator"] --> Initial0["initial-context.sql, initial-label.sql"]
+    Initial --> Initial1["activate.sql"]
+    Staff["Staff acceptance"] --> Staff0["staff-context.sql"]
+    Staff --> Staff1["accept-staff.sql"]
+    Returning["Return sign-in"] --> Returning0["sign-in.sql, sign-in-with-members.sql"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Initial,Staff,Returning entry
+```
+
+| Statement | Purpose |
+| --- | --- |
+| [initial-context.sql](initial-context.sql), [initial-label.sql](initial-label.sql) | Read the approved invitation context and firm label. |
+| [activate.sql](activate.sql) | Submit the verified identity, authentication time and session digest together. |
+| [staff-context.sql](staff-context.sql) | Check the staff invitation, identity and firm rollout. |
+| [accept-staff.sql](accept-staff.sql) | Accept a verified invitation and set the member display name. |
+| [sign-in.sql](sign-in.sql), [sign-in-with-members.sql](sign-in-with-members.sql) | Rotate a handle for an administrator or a released member scope. |
+
+### Organization, session and membership
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node, .node *, .actor { filter: none !important; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 400
+---
+flowchart LR
+    Entry["Organization entry"] --> Entry0["organization-entry.sql, organization-entry-with-members.sql"]
+    Entry --> Entry1["organization-features.sql"]
+    Entry --> Entry2["own-profile.sql, end-session.sql"]
+    Session["Session authority"] --> Session0["request-context.sql"]
+    Session --> Session1["session-time.sql, continue-session.sql"]
+    Member["Membership administration"] --> Member0["membership-ended.sql, member-directory.sql"]
+    Member --> Member1["change-membership.sql"]
+    Observer["Notice observer"] --> Observer0["observe-membership-notice.sql"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Entry,Session,Member,Observer entry
+```
+
+| Statement | Purpose |
+| --- | --- |
+| [organization-entry.sql](organization-entry.sql), [organization-entry-with-members.sql](organization-entry-with-members.sql) | Resolve an administrator or a released role. |
+| [organization-features.sql](organization-features.sql) | Return entry with the firm feature decisions. |
+| [own-profile.sql](own-profile.sql), [end-session.sql](end-session.sql) | Read the current profile or end the specified session. |
+| [request-context.sql](request-context.sql) | Lock and check the requested firm or member before a scoped read. |
+| [session-time.sql](session-time.sql), [continue-session.sql](continue-session.sql) | Read remaining time or request bounded idle continuation. |
+| [membership-ended.sql](membership-ended.sql), [member-directory.sql](member-directory.sql) | Check access cutoff or read the scoped directory. |
+| [change-membership.sql](change-membership.sql) | Submit the authorized change with the expected version. |
+| [observe-membership-notice.sql](observe-membership-notice.sql) | Record the delivery outcome in protected audit. |
+
+### Staff invitations and delivery
+
+```mermaid
+---
+config:
+  themeCSS: |
+    .node, .node *, .actor { filter: none !important; }
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 400
+---
+flowchart LR
+    Issuer["Invitation issuer"] --> Issuer0["list-staff.sql, list-staff-for-firms.sql"]
+    Issuer --> Issuer1["check-staff.sql, staff-delivery.sql"]
+    Issuer --> Issuer2["staff-action.sql"]
+    Issuer --> Issuer3["deny-staff-action.sql, deny-staff-check.sql"]
+    Observer["Delivery observer"] --> Observer0["finish-staff-send.sql, confirm-staff-send.sql"]
+    Observer --> Observer1["reconcile-staff-send.sql"]
+
+    classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
+    classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
+    class Issuer,Observer entry
+```
+
+| Statement | Purpose |
+| --- | --- |
+| [list-staff.sql](list-staff.sql), [list-staff-for-firms.sql](list-staff-for-firms.sql) | List offers under the all-firms or selected-firms rollout. |
+| [check-staff.sql](check-staff.sql), [staff-delivery.sql](staff-delivery.sql) | Check an offer or resolve the exact dispatch and correlation. |
+| [staff-action.sql](staff-action.sql) | Issue, resend, cancel or replace an offer. |
+| [deny-staff-action.sql](deny-staff-action.sql), [deny-staff-check.sql](deny-staff-check.sql) | Record denial without passing untrusted target details. |
+| [finish-staff-send.sql](finish-staff-send.sql), [confirm-staff-send.sql](confirm-staff-send.sql) | Record the outcome or confirm the original correlated attempt. |
+| [reconcile-staff-send.sql](reconcile-staff-send.sql) | Read the protected result after uncertain delivery. |
 
 ## How an invitation becomes a session
 
@@ -109,15 +223,17 @@ erDiagram
 ```
 
 An identity can have one membership. Each membership comes from exactly one
-initial or staff invitation. [Migration 009](../../../../deploy/database/migrations/009-members.sql)
+initial or staff invitation. [The initial membership index](../../../../deploy/database/prisma/migrations/20261222023000_members_and_staff/migration.sql)
 limits the initial activation to one per firm while allowing additional
 staff memberships. The issuer and recipient are different references. A
 staff invitation records the issuing membership, and the accepting membership
 records that invitation. Composite keys keep these links in the same firm.
 
-See [membership changes](../../../../deploy/database/migrations/010-membership-lifecycle.sql),
+See [membership changes](../../../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql),
 [firm features](../../../../docs/engineering/database.md#firm-features) and
 [protected audit](../../../../docs/engineering/database.md#protected-audit)
 for changes after entry. The [baseline diagram](../../../../docs/engineering/database.md#baseline-and-test-sink)
-covers the independent readiness and sample tables. The sample lookup joins
-by a fixed key and creates no foreign key between those tables.
+covers the independent readiness and sample tables. Each physical connection reuses a Prisma client. The adapter checks readiness
+and looks up the sample key in one read-only repeatable-read transaction,
+with no foreign key between the tables. A stalled request discards the
+connection. Neither read inspects Prisma’s migration history.

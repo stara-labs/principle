@@ -1,3 +1,4 @@
+import { enableTestFeatures } from '../access/test-features.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';
@@ -23,7 +24,7 @@ async function customerRoles(db: Pool, login: Login) {
     GRANT USAGE ON SCHEMA firm_access TO web_verifier, web_home;
     GRANT EXECUTE ON FUNCTION firm_access.initial_context(uuid,uuid),
       firm_access.initial_label(uuid,uuid),
-      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bytea),
+      firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea),
       firm_access.staff_context(uuid,uuid,text,text[]),
       firm_access.accept_staff(uuid,uuid,text,text,text,text,bigint,bigint,bytea,text,text[]),
       firm_access.sign_in_with_members(text,text,text,text,bigint,bigint,bytea,text[]) TO web_verifier;
@@ -80,6 +81,7 @@ async function memberEntry(t: TestContext, db: Pool, login: Login, setup: Setup,
   t.after(provider.close);
   const { project, tenant } = provider;
   await db.query('INSERT INTO firm_access.identity_tenants VALUES ($1,$2,$3)', [firm, project, tenant]);
+  await enableTestFeatures(db, firm, ['staffInvitations', 'memberEntry']);
   const events: string[] = [];
   const restart = memberHost(t, port, {
     ...pools, origin, project, browserKey: 'public-test-key',
