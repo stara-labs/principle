@@ -57,13 +57,17 @@ variable "app_release" {
   # Existing workload metadata is mandatory throughout the transition.
   validation {
     condition = var.app_release == null ? true : (
-      contains(["original", "disconnected", "bound", "prisma"], var.app_release.runtime_transition) &&
-      (var.app_release.runtime_transition == "original" || var.app_release.observed_release != null) &&
-      (contains(["bound", "prisma"], var.app_release.runtime_transition) ?
-        can(regex("^[1-9][0-9]*$", var.app_release.prisma_runtime_secret_version)) :
-      var.app_release.prisma_runtime_secret_version == null)
+      contains(["original", "disconnected", "stopped", "bound", "prisma"], var.app_release.runtime_transition) &&
+      (var.app_release.runtime_transition == "original" || var.app_release.observed_release != null)
     )
-    error_message = "Use a reviewed runtime transition with observed metadata and a numeric replacement version only for bound or prisma."
+    error_message = "Use a reviewed runtime transition with observed workload metadata."
+  }
+
+  validation {
+    condition = contains(["bound", "prisma"], try(var.app_release.runtime_transition, "bootstrap")) ? (
+      can(regex("^[1-9][0-9]*$", var.app_release.prisma_runtime_secret_version))
+    ) : try(var.app_release.prisma_runtime_secret_version, null) == null
+    error_message = "Supply a numeric replacement secret version only for bound or prisma."
   }
 
   validation {
@@ -133,6 +137,7 @@ resource "google_sql_database_instance" "app" {
   settings {
     edition                     = "ENTERPRISE"
     tier                        = "db-custom-1-3840"
+    activation_policy           = local.original_stopped ? "NEVER" : "ALWAYS"
     disk_autoresize             = true
     deletion_protection_enabled = true
     ip_configuration {

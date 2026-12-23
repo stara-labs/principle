@@ -1,7 +1,8 @@
 locals {
-  runtime_phase   = try(var.app_release.runtime_transition, "bootstrap")
-  original_access = local.runtime_phase == "original"
-  prisma_access   = contains(["bound", "prisma"], local.runtime_phase)
+  runtime_phase    = try(var.app_release.runtime_transition, "bootstrap")
+  original_stopped = contains(["stopped", "bound", "prisma"], local.runtime_phase)
+  original_access  = local.runtime_phase == "original"
+  prisma_access    = contains(["bound", "prisma"], local.runtime_phase)
 
   original_runtime_secret = "principle-staging-app-runtime-database-url"
   prisma_runtime_secret   = "principle-staging-prisma-runtime-database-url"

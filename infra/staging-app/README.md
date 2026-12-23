@@ -12,7 +12,7 @@ identities and can access only their respective database URL secrets.
 No SQL password or secret version payload belongs in this root or CI output.
 
 **During the rebuild** the migration job targets the [Prisma replacement](../staging-database/).
-The migration job uses the Prisma replacement. Check the actual customer
+Check the actual customer
 revision before selecting a [runtime phase](#customer-database-transition).
 Keep both release paths paused during a split. The candidate check rejects
 different database targets before running migrations.
@@ -33,7 +33,9 @@ different database targets before running migrations.
 
 The root takes `network_name` and `subnet_name` from the
 [private network](../staging-app-network/). A non-null `app_release` adds
-workloads using two image digests and two numeric secret versions. Supply
+workloads using two image digests and two numeric secret versions. The
+`bound` and `prisma` phases require a third numeric pin for the replacement
+runtime. Supply
 [observed metadata](#reconcile-an-existing-release) for existing workloads.
 The root exports no outputs.
 
@@ -233,7 +235,7 @@ candidate and automatic release identities.
 Use the [private cutover receipt](private-db-bootstrap.md#one-private-cutover-receipt).
 This is a planned interruption. Keep releases paused, drain work, verify the
 existing protected edge, and require explicit approval for the permission
-switch and traffic change. Verify a compatible app and tools digest pair
+switch, original instance stop and traffic change. Verify a compatible app and tools digest pair
 from the same successful publication, the completed migration execution and
 the ledger on the intended database. Never infer the installed schema from
 the newest commit. Do not run newer migrations as part of this transition.
@@ -247,21 +249,30 @@ Keep the original `runtime_db_secret_version` until the old target is retired.
 | --- | --- |
 | `original` (default) | Preserve the existing service and original runtime grants. No replacement runtime version. |
 | `disconnected` | Remove only the original runtime's instance-conditioned connector and secret access. Verify denial on both instances and both secrets, including inherited permissions, before continuing. |
+| `stopped` | Stop the original instance only. Its activation policy changes to `NEVER` with both deletion protections intact. Keep both runtime grants absent. |
 | `bound` | Add only the replacement runtime secret accessor and instance-conditioned connector. Supply the approved numeric `prisma_runtime_secret_version`. The old service template remains unchanged. Verify the old grants are still absent. |
 | `prisma` | After the serving checks, reconcile the observed revision with the replacement instance, secret and pin. Require zero resource actions. Keep this selection in future plans. |
 
 Use `observed_release` for all transition steps. Stop if either access-only
 plan changes a workload, the migration identity, a network or a database.
-Revoking IAM does not terminate existing connections. Verify the old revision
-receives no traffic and drain it before retirement.
+Revoking IAM alone cannot terminate a warm database connection. Before
+`bound`, require the original Cloud SQL stop operation to finish without
+errors, read back `NEVER` and verify the original target is quiescent. Check
+the runtime denials again. Stay disconnected if the stop or denial is
+uncertain. Do not restart the old instance during or after the cutover.
 
 Between `bound` and `prisma`, make one approved Cloud Run revision with the
 verified app digest, replacement instance and new numbered credential
-together. Pin regular traffic to the previous revision. Use the existing
+together. Use the approved publication’s numeric run ID and attempt as
+the revision suffix (`<run>-<attempt>`). Keep regular traffic pinned to
+the previous revision. Use the existing
 `candidate` tag and no traffic. Verify the resolved digest, login, private
 network, instance, secret mapping, readiness, sample and shell via the
 [private smoke job](../../deploy/staging-smoke/). Keep the same audience,
-identity and ingress. Stop on failure or an ambiguous result. Never reopen
+identity and ingress. Pin the smoke job to this same app digest. Read back
+the job and each completed execution for the tagged and serving checks.
+The root ignores image drift, so a zero-action plan cannot prove these
+digests. Stop on failure or an ambiguous result. Never reopen
 the old permissions alongside the new ones.
 
 After approval promote only the verified revision and confirm 100% traffic.
@@ -350,8 +361,9 @@ require no planned change to the service, smoke job or their access. Review any 
    before resuming releases.
    Repeat pin and plan review for every tools change. Installing the schema
    grants no authority to enable the [admin panel](../staging-admin/README.md#ordered-qualification-gates).
-5. **Recover without downgrading.** Preserve the prior revision, original
-   database and valid matching credentials together for initial fallback.
+5. **Recover without downgrading.** Preserve the original serving unit
+   until the approved interruption. The no-overlap transition stops the old
+   database and withdraws access. It provides no live fallback.
    On the rebuilt database, route only to a separately verified
    Prisma-compatible revision with valid credentials. Keep the
    tools pin and ledger intact. Use forward repairs or a separately approved

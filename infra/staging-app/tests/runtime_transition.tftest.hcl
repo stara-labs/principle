@@ -84,6 +84,65 @@ run "disconnected_preserves_the_original_secret_reference" {
   }
 }
 
+run "disconnected_original_activation_policy" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "disconnected" })
+  }
+  assert {
+    condition     = google_sql_database_instance.app.settings[0].activation_policy == "ALWAYS"
+    error_message = "The disconnected phase requires the original database policy to be ALWAYS."
+  }
+}
+
+run "stopped_original_activation_policy" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "stopped" })
+  }
+  assert {
+    condition     = google_sql_database_instance.app.settings[0].activation_policy == "NEVER"
+    error_message = "The stopped phase requires the original database policy to be NEVER."
+  }
+}
+
+run "bound_original_activation_policy" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "bound", prisma_runtime_secret_version = "7" })
+  }
+  assert {
+    condition     = google_sql_database_instance.app.settings[0].activation_policy == "NEVER"
+    error_message = "The bound phase requires the original database policy to be NEVER."
+  }
+}
+
+run "prisma_original_activation_policy" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "prisma", prisma_runtime_secret_version = "7" })
+  }
+  assert {
+    condition     = google_sql_database_instance.app.settings[0].activation_policy == "NEVER"
+    error_message = "The prisma phase requires the original database policy to be NEVER."
+  }
+}
+
+run "stopping_does_not_restore_runtime_access" {
+  command = plan
+  variables {
+    app_release = merge(jsondecode(file("tests/observed-release.json")), { runtime_transition = "stopped" })
+  }
+  assert {
+    condition     = toset(keys(google_project_iam_member.app_cloudsql_client)) == toset(["migration"])
+    error_message = "Keep only the migrator connector while stopping the old instance."
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.runtime_database) + length(google_secret_manager_secret_iam_member.prisma_runtime) == 0
+    error_message = "Keep both runtime credentials inaccessible while stopping the old instance."
+  }
+}
+
 run "bound_replaces_the_runtime_connector_without_overlap" {
   command = plan
   variables {

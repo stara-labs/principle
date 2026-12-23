@@ -17,7 +17,7 @@ and the Cloud SQL Data API disabled.
    obligations or unresolved audit evidence would be lost. Stop on uncertainty.
    Agree on recovery and verify it against the
    [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
-   Keep the source isolated and available until sign-off. A backup, restore
+   Keep the source isolated and available until the approved interruption. A backup, restore
    rehearsal or later retirement each needs its own approval.
 3. Before merging the incompatible change, [hold releases](README.md#independent-migration-image-pri-84),
    drain active runs and writes, and restrict access. Keep delivery and purge
@@ -38,8 +38,11 @@ replacement when enabled.
 Keep the current app release configured. Clearing `app_release` would remove
 workloads. The [migration job transition](README.md#independent-migration-image-pri-84)
 leaves the customer service on its original instance. Preserve the serving
-revision, scoped access, credentials and original database together. Pin its
-traffic before preparing a zero-traffic revision with the compatible app
+revision, scoped access, credentials and original database together until
+the approved interruption. For a [no-overlap cutover](README.md#customer-database-transition),
+verify the old grants are gone and the original instance is stopped before
+granting replacement access. Keep traffic pinned to the old revision while
+preparing a zero-traffic revision with the compatible app
 digest, replacement connection and new credential version together. Never
 change just the connection on the old image. The normal candidate workflow
 expects the target already configured. Require the private receipt below
@@ -217,7 +220,9 @@ out of public logs, PRs and artifacts. Never capture credential values.
 
 1. Record the approved target, release SHA, release pause, drained runs,
    recovery owner and original revision, database and still-valid secret
-   version references as one recovery unit. Preserve it through sign-off.
+   version references together. Preserve this record through sign-off.
+   For an approved interruption, record the original access revocation and
+   completed instance stop. The original revision cannot serve after this point.
 2. Match the completed migration execution to the tools digest, instance,
    database name, database OID, owner and migration login. From that exact
    private target record the verified completed Prisma names and checksums,
