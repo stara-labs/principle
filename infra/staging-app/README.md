@@ -205,8 +205,13 @@ shared staging state. **publish-only** leaves the database and workloads alone.
    subsequent customer and smoke image changes. The API allows up to
    100 seconds for private connector setup and initial login within its
    120-second startup probe. That login cannot prove schema readiness.
-4. With the approved pin verified, dispatch **verify-candidate** on current
-   main. It runs the job again, then verifies the tagged app revision,
+4. Stop before candidate verification until the separate customer
+   transition is approved. Pin traffic to the original revision. Prepare
+   a zero-traffic revision with the compatible app, replacement connection
+   and new runtime credential together. This migration plan leaves the
+   service unchanged. Verify the new service template and job target the
+   same replacement before dispatching **verify-candidate** on current main.
+   It runs the job again, then verifies the tagged app revision,
    resolved digest, unchanged regular traffic and internal HTTP smoke.
    A failed migration stops candidate deployment. Record the exact revision
    and cold response. The private checks cannot establish browser sign-in.
