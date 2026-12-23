@@ -19,7 +19,7 @@ and the Cloud SQL Data API disabled.
    [backup and restore checklist](../../docs/engineering/preproduction.md#back-up-and-restore).
    Keep the source isolated and available until sign-off. A backup, restore
    rehearsal or later retirement each needs its own approval.
-3. Before transition, [hold releases](README.md#independent-migration-image-pri-84),
+3. Before merging the incompatible change, [hold releases](README.md#independent-migration-image-pri-84),
    drain active runs and writes, and restrict access. Keep delivery and purge
    off. Rehearse the complete setup, cleanup on failure and recovery in
    isolation. On any restored copy rotate inherited credentials under separate
@@ -168,3 +168,29 @@ eventual readiness. Keep traffic changes subject to explicit approval.
 
 [iap]: https://docs.cloud.google.com/compute/docs/connect/ssh-using-iap
 [proxy]: https://docs.cloud.google.com/sql/docs/postgres/sql-proxy
+
+
+## One private cutover receipt
+
+Record the entire transition in **one restricted release record**. Keep
+connection identifiers, secret version references and the migration list
+out of public logs, PRs and artifacts. Never capture credential values.
+
+1. Record the approved target, release SHA, release pause, drained runs,
+   recovery owner and original revision, database and still-valid secret
+   version references as one recovery unit. Preserve it through sign-off.
+2. Match the completed migration execution to the tools digest, instance,
+   database name, database OID, owner and migration login. From that exact
+   private target record the verified completed Prisma names and checksums,
+   status, catalog verification and confirmation of temporary grant removal.
+3. Record the same run and attempt, cold no-traffic revision and app digest,
+   runtime identity, numeric secret version, observed instance and database.
+   Verify a fresh runtime login against that instance and database, readiness
+   and the protected sample smoke. Compare its database identity to step 2.
+   The release guard checks instance metadata on both templates, the execution
+   and the revision. This cannot independently establish a live login or
+   replace the private ledger comparison.
+4. Stop on any mismatch or missing evidence. Keep automatic release disabled.
+   Do not promote, repoint credentials, restore a suspect secret or retire
+   the source. Have the release owner approve the matched receipt before
+   resuming releases. Record the serving check separately in that record.

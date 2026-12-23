@@ -135,6 +135,44 @@ check_role_drift() {
   done
 }
 
+check_privilege_drift() {
+  # Modify one grant at a time. The privilege checks run against the actual
+  # packaged job and use the same restricted login as a clean installation.
+  local reason grant
+  while IFS='|' read -r reason grant; do
+    fixture_sql "GRANT $grant"
+    reject "$reason"
+    fixture_sql "REVOKE ${grant/ TO / FROM }"
+  done <<'CASES'
+unrelated history reader|SELECT ON public._prisma_migrations TO other_owner
+history column reader|SELECT(id) ON public._prisma_migrations TO other_owner
+audit owner reads extra identity data|SELECT(subject) ON firm_access.identities TO principle_audit_owner
+unapproved staff acceptance writer|EXECUTE ON FUNCTION protected_audit.record_staff_acceptance(uuid) TO other_owner
+membership scope helper|EXECUTE ON FUNCTION firm_access.member_included(uuid,text[]) TO other_owner
+runtime role membership|other_owner TO principle_staging_runtime
+runtime can create schemas|CREATE ON DATABASE principle_staging TO principle_staging_runtime
+runtime temporary tables|TEMP ON DATABASE principle_staging TO principle_staging_runtime
+staff can connect|CONNECT ON DATABASE principle_staging TO principle_staff_issuer
+delegated schema owner|principle_access_owner TO other_owner
+CASES
+  fixture_sql 'GRANT SELECT(label) ON public.synthetic_records TO principle_staging_runtime WITH GRANT OPTION'
+  reject 'runtime can delegate a column read'
+  fixture_sql 'REVOKE SELECT(label) ON public.synthetic_records FROM principle_staging_runtime'
+  fixture_sql 'GRANT SELECT ON public.database_readiness TO principle_staging_runtime WITH GRANT OPTION'
+  reject 'runtime can delegate readiness'
+  fixture_sql 'REVOKE GRANT OPTION FOR SELECT ON public.database_readiness FROM principle_staging_runtime'
+  fixture_sql 'REVOKE SELECT ON firm_access.initial_checks FROM principle_audit_owner'
+  reject 'missing initial delivery audit read'
+  fixture_sql 'GRANT SELECT ON firm_access.initial_checks TO principle_audit_owner'
+  fixture_sql 'REVOKE USAGE ON SCHEMA protected_audit FROM principle_access_owner'
+  reject 'missing audit schema usage'
+  fixture_sql 'GRANT USAGE ON SCHEMA protected_audit TO principle_access_owner'
+  fixture_sql 'ALTER TABLE public.database_readiness ENABLE ROW LEVEL SECURITY'
+  reject 'readiness rows hidden from runtime'
+  fixture_sql 'ALTER TABLE public.database_readiness DISABLE ROW LEVEL SECURITY'
+  migration status
+}
+
 check_schema_drift() {
   local digest
   fixture_sql 'REVOKE SELECT ON public.database_readiness FROM principle_staging_runtime'
@@ -196,6 +234,7 @@ check_runtime
 verify_customer "$PRI20_APP_IMAGE"
 if [[ -n "${ROLLBACK_APP_IMAGE:-}" ]]; then verify_customer "$ROLLBACK_APP_IMAGE"; fi
 check_role_drift
+check_privilege_drift
 check_schema_drift
 migration migrate
 [[ $(ledger) == "$installed" ]] || fail_check 'Role or schema checks changed migration history'

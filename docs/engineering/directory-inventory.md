@@ -13,7 +13,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/api/src`](../../apps/api/src/README.md)
 
-- [`database-connection.ts`](../../apps/api/src/database-connection.ts) — `PrivateDatabaseStartupError`, `openDatabasePool`, `privateCredentials`
+- [`database-connection.ts`](../../apps/api/src/database-connection.ts) — `PrivateDatabaseStartupError`, `openDatabasePool`
 - [`db.ts`](../../apps/api/src/db.ts) — `createDatabase`, `databaseDeadlineMs`, `sampleRecordKey`
 - [`features.ts`](../../apps/api/src/features.ts) — `entryCapabilities`, `resolveFeatures`, `rolloutFirms`, `type FeatureSettings`, `type Features`, `type FirmEntitlement`, `type FirmFeatures`, `type Rollout`
 - [`identity.ts`](../../apps/api/src/identity.ts) — `activateFirstAdmin`, `activateStaff`, `returnSession`, `type AccountKey`, `type AccountReader`, `verifiedAccount`, `verifyFirstAdmin`, `verifyStaff`
@@ -54,6 +54,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`organization-features.sql`](../../apps/api/src/database/organization-features.sql) — `firm_access.organization_features`
 - [`organization.repository.ts`](../../apps/api/src/database/organization.repository.ts) — `organizationAccess`
 - [`own-profile.sql`](../../apps/api/src/database/own-profile.sql) — `firm_access.own_profile`
+- [`read-deadline.sql`](../../apps/api/src/database/read-deadline.sql)
 - [`reconcile-staff-send.sql`](../../apps/api/src/database/reconcile-staff-send.sql) — `firm_access.reconcile_staff_send`
 - [`records.repository.ts`](../../apps/api/src/database/records.repository.ts) — `createRecordRepository`, `sampleRecordKey`, `type ReadModels`
 - [`request-context.sql`](../../apps/api/src/database/request-context.sql) — `firm_access.request_context`

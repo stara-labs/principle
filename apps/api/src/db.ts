@@ -4,7 +4,9 @@ import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createRecordRepository, sampleRecordKey, type ReadModels } from './database/records.repository.ts';
+import { loadStatements } from './database/statements.ts';
 
+const statements = await loadStatements('read-deadline');
 const databaseDeadlineMs = 750;
 
 // PrismaPg accepts a pool. Route its reads to the connection already owned by
@@ -95,7 +97,7 @@ async function readSnapshot<T>(pool: Pool, read: (models: ReadModels, checkDeadl
     // Include pool wait and transaction setup in the remaining query budget.
     const remainingMs = Math.floor(deadline - performance.now());
     if (expired || remainingMs < 1) throw timedOut;
-    await acquired.query("SELECT set_config('statement_timeout', $1, true)", [`${remainingMs}ms`]);
+    await acquired.query(statements['read-deadline'], [`${remainingMs}ms`]);
     checkDeadline();
     const result = await read(modelsFor(acquired), checkDeadline);
     checkDeadline();

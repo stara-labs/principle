@@ -65,15 +65,34 @@ image="$(jq -er '
 ' <<<"$job")" || exit 1
 [[ "$image" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
 [[ "$image" == "${MIGRATION_DIGEST:-}" ]] || exit 1
+# Never infer the intended database from whichever workload was updated last.
+# Both images require principle_staging in connector mode. Check the private
+# instance before execution, on the completed execution and on the cold revision.
+matches_target() {
+  jq -e --arg instance "$MIGRATION_INSTANCE" '
+    .containers | select(length == 1) | .[0].env |
+    [.[] | select(.name == "CLOUD_SQL_INSTANCE") | .value] == [$instance]
+  ' >/dev/null
+}
+advance database-target
+[[ "${MIGRATION_INSTANCE:-}" =~ ^principle-staging-202611:us-central1:[a-z][a-z0-9-]*$ ]] || exit 1
+jq -ec '.spec.template.spec.template.spec' <<<"$job" | matches_target || exit 1
+jq -ec '.spec.template.spec' <<<"$before" | matches_target || exit 1
 advance migration
-gcloud run jobs execute "$migrate" "${flags[@]}" --wait >/dev/null
+execution="$(gcloud run jobs execute "$migrate" "${flags[@]}" --wait --format=json)"
+advance execution-target
+jq -ec --arg digest "$image" '
+  .spec.template.spec | select(.containers[0].image == $digest)
+' <<<"$execution" | matches_target || exit 1
 migration=confirmed
 advance candidate-update
 gcloud run services update "$service" "${flags[@]}" --image "$DIGEST" --no-traffic --tag "$tag" \
   --revision-suffix "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null
 advance revision-digest
-actual="$(gcloud run revisions describe "$revision" "${flags[@]}" --format='value(status.imageDigest)')"
-[[ "$actual" == "$DIGEST" ]] || exit 1
+cold="$(gcloud run revisions describe "$revision" "${flags[@]}" --format=json)"
+jq -e --arg digest "$DIGEST" '.status.imageDigest == $digest' <<<"$cold" >/dev/null || exit 1
+advance revision-target
+jq -ec '.spec' <<<"$cold" | matches_target || exit 1
 advance candidate-routing
 state="$(gcloud run services describe "$service" "${flags[@]}" --format=json)"
 [[ "$(allocations <<<"$state")" == "$baseline" ]] || exit 1

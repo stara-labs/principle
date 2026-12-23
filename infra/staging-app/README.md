@@ -243,9 +243,9 @@ require no planned change to the service, smoke job or their access. Review any 
 
 ## Independent migration image (PRI-84)
 
-1. **Hold releases before transition.** Confirm `STAGING_MAIN_RELEASE_ENABLED`
+1. **Hold releases before merging the incompatible change.** Confirm `STAGING_MAIN_RELEASE_ENABLED`
    is off, stop manual candidates and drain active or queued runs. Leave
-   `STAGING_PRISMA_DIGEST` unset until the dedicated job is independently
+   `STAGING_PRISMA_DIGEST` and `STAGING_PRISMA_INSTANCE` unset until the dedicated job is independently
    verified. Both [manual](../../.github/workflows/staging-app.yml) and
    [automatic](../../.github/workflows/staging-image-publish.yml) candidates
    [require an exact match](../../scripts/ci/verify-staging-app-candidate.sh)
@@ -268,11 +268,16 @@ require no planned change to the service, smoke job or their access. Review any 
 4. **Verify before resuming.** Independently read back the job target,
    digest, identity, numeric secret version and command. Complete installation
    and verification after retiring temporary grants. Set the repository
-   variable `STAGING_PRISMA_DIGEST` to the same full tools reference under
-   change control. Qualify the customer candidate before resuming releases.
+   variable `STAGING_PRISMA_DIGEST` to the same full tools reference and
+   `STAGING_PRISMA_INSTANCE` to the approved staging connection name
+   (`project:region:instance`) under change control. Qualify the cold
+   candidate and [bind the private receipt](private-db-bootstrap.md#one-private-cutover-receipt)
+   before resuming releases.
    Repeat pin and plan review for every tools change. Installing the schema
    grants no authority to enable the [admin panel](../staging-admin/README.md#ordered-qualification-gates).
-5. **Recover without downgrading.** Route traffic only to a separately
-   verified Prisma-compatible revision with valid credentials. Keep the
+5. **Recover without downgrading.** Preserve the prior revision, original
+   database and valid matching credentials together for initial fallback.
+   On the rebuilt database, route only to a separately verified
+   Prisma-compatible revision with valid credentials. Keep the
    tools pin and ledger intact. Use forward repairs or a separately approved
    rehearsed recovery. Never use the former runner against the new database.

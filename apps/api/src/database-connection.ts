@@ -151,4 +151,4 @@ async function openDatabasePool(
   }
 }
 
-export { openDatabasePool, privateCredentials, PrivateDatabaseStartupError };
+export { openDatabasePool, PrivateDatabaseStartupError };

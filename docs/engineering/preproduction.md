@@ -89,9 +89,11 @@ Record these results separately. A successful backup leaves recovery unverified.
   Retire all temporary authority even after failure. Prove a broken migration
   rolls back its transaction, blocks reuse and leaves prior work intact.
   Verify the private job, runtime and operator grants again after retirement.
-- [ ] Rehearse failures in an approved disposable environment. Before a
-  traffic change, verify the prior revision still works with the migrated
-  schema. Separately simulate [failed serving smoke after the switch](../decisions/pri-77-main-staging.md).
+- [ ] Rehearse failures in an approved disposable environment. For the first
+  rebuild, qualify the old revision, its original database and still-valid
+  credentials together. It cannot serve the replacement. For subsequent
+  compatible schema changes, verify the prior revision with the migrated
+  schema before a traffic change. Separately simulate [failed serving smoke after the switch](../decisions/pri-77-main-staging.md).
   Read back actual traffic and contain access. Verify the recovered revision,
   digest, traffic, serving smoke and two-firm isolation before reopening.
   A failed workflow can leave the new revision serving.

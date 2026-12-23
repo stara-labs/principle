@@ -4,6 +4,16 @@ SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999
   AND NOT EXISTS (
     SELECT FROM pg_roles WHERE rolname = 'principle_staging_migrator' AND rolname = current_user
       AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication))
+  -- Reject foreign history and grants before reading or extending the ledger.
+  AND NOT EXISTS (
+    SELECT FROM pg_class c WHERE c.oid = to_regclass('public._prisma_migrations')
+      AND (c.relowner <> current_user::regrole OR c.relkind <> 'r' OR c.relrowsecurity OR c.relforcerowsecurity
+        OR EXISTS (SELECT FROM aclexplode(c.relacl) WHERE grantee <> c.relowner)
+        OR EXISTS (
+          SELECT FROM pg_attribute a, LATERAL aclexplode(a.attacl) g
+          WHERE a.attrelid = c.oid AND g.grantee <> c.relowner
+        ))
+  )
   AND (to_regclass('public._prisma_migrations') IS NOT NULL OR NOT EXISTS (
     SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname IN ('public', 'firm_access', 'protected_audit')

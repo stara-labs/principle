@@ -25,6 +25,7 @@ config:
 flowchart TD
     Read["Readiness or sample"] --> Records["createRecordRepository"]
     Records -->|"Read-only snapshot"| Adapter["db.ts readSnapshot"]
+    Adapter --> Budget["read-deadline.sql"]
     Adapter -->|"One checked-out connection"| Prisma["Prisma Client"]
     Prisma --> Ready["database_readiness"]
     Prisma -->|"Only for the sample"| Sample["synthetic_records"]
@@ -66,6 +67,7 @@ flowchart LR
 | File | API and result |
 | --- | --- |
 | [records.repository.ts](records.repository.ts) | `createRecordRepository` uses the [Prisma models](../../../../deploy/database/prisma/schema.prisma) through the [adapter](../db.ts). Readiness requires the singleton row with ID 1. A ready database without a sample yields `null`. |
+| [read-deadline.sql](read-deadline.sql) | Set the remaining statement budget on the current read transaction. No tables or persistent settings change. |
 | [statements.ts](statements.ts) | `loadStatements` reads a repository’s fixed SQL files in parallel when the module loads. Only bound parameter values vary per call. |
 | [identifier.ts](identifier.ts) | `identifier` and `workEmail` narrow unknown values to strings with the expected UUID or address shape. They establish no identity or authority. |
 | [activation.repository.ts](activation.repository.ts) | `activationAccess` loads initial or staff invitation context, reads a label and submits verified activation with a session digest. `signIn` rotates handles for an existing membership. The [firm restoration contract](../../../../docs/engineering/firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53) passes the verified authentication time on initial activation too. |

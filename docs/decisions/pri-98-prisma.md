@@ -34,7 +34,7 @@ database. Never give the deployed migration account those development rights.
    into a new migration.
 4. Regenerate the client. Run `npm run db:erd` on a local Docker daemon.
    It deploys from zero in isolation and refreshes the diagrams and fingerprints
-   for columns, constraints, indexes, triggers and routines. Inspect the resulting
+   for columns, constraints, indexes, triggers, routines and cross-owner grants. Inspect the resulting
    diff against the migration. Never generate expectations from a shared system.
 5. Run `npm run db:migrate`, `npm run db:status` and the affected application
    tests. Run `npm run db:seed` only to add the synthetic sample. Use
@@ -61,13 +61,15 @@ for queries that depend on a protected database function.
 Build `database-tools` separately. The customer image has the generated client
 and the operator image contains only its permitted operations. Neither carries
 the migration CLI. Both manual and automatic candidate checks require the
-approved dedicated `STAGING_PRISMA_DIGEST`. The job runs
+approved dedicated `STAGING_PRISMA_DIGEST` and `STAGING_PRISMA_INSTANCE`. The job runs
 `node src/migrate.ts migrate && node src/migrate.ts seed` on synthetic staging.
 Use the migration command alone for a seed-free deployment. The CLI shares
 the private connector through a process-local Unix socket. A job must supply
 its approved instance and restricted database identity.
 
-Keep releases paused during [the initial rebuild](../../infra/staging-app/private-db-bootstrap.md#approve-the-development-rebuild).
+Pause and drain releases before merging the incompatible change. Maintain
+[one restricted cutover receipt](../../infra/staging-app/private-db-bootstrap.md#one-private-cutover-receipt)
+during [the initial rebuild](../../infra/staging-app/private-db-bootstrap.md#approve-the-development-rebuild).
 A fresh database on the old instance can still have colliding cluster roles.
 Approve the exact private target and recovery plan first. Confirm no data,
 holds or identity bindings need preservation. Verify the new role baseline,
@@ -81,13 +83,16 @@ the replacement have been verified.
 Once this history is in use, ship forward repairs in new migrations. Expand
 before contracting. Prove old and new app compatibility for subsequent changes.
 The pre-Prisma service expects an incompatible ledger. Its recovery requires
-the prior database and service together. Never direct it to the new schema.
+the prior database, service and valid credentials together. Never direct it to the new schema.
 
 Stop on checksum, catalog, privilege or incomplete migration errors. Inspect
 restricted evidence with the database owner. After a transactional failure,
 verify actual objects and the failed Prisma row before an approved
 [Prisma recovery](https://www.prisma.io/docs/orm/prisma-migrate/workflows/patching-and-hotfixing).
-Do not manually delete ledger rows or mark work applied without evidence.
+If the first migration fails, the wrapper holds even after a rolled-back
+first attempt because no completed baseline exists. Rehearse recovery on
+a separately approved empty target or have the database owner supervise
+native Prisma recovery before verifying status. Do not manually delete ledger rows or mark work applied without evidence.
 For destructive changes require the [restore rehearsal](../engineering/preproduction.md#back-up-and-restore)
 and hold verification first. Keep traffic and delivery stopped on uncertainty.
 
@@ -100,5 +105,7 @@ the job checks catalog metadata without reading protected rows. The
 [packaged release test](../../tests/ops/migration-runner.test.sh) and
 [onboarding proof](../../tests/ops/staging-onboarding.test.sh) exercise the
 real job command, repeat deployment, concurrent requests, transaction failure,
-temporary authority removal and drift. The private cloud connection, real
+temporary authority removal and drift. CI repeats the same compatible app by default. A
+different previous image requires an explicit `ROLLBACK_APP_IMAGE` rehearsal.
+The private cloud connection, real
 restore, live release and user acceptance each require independent evidence.

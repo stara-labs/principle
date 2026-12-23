@@ -13,6 +13,7 @@
 !apps/api/src/database/session.repository.ts
 !apps/api/src/database/staff-invitations.repository.ts
 !apps/api/src/database/statements.ts
+!apps/api/src/database/read-deadline.sql
 !apps/api/src/database/session-time.sql
 !apps/api/src/database/continue-session.sql
 !apps/api/src/database/request-context.sql

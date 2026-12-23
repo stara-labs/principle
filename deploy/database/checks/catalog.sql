@@ -2,11 +2,21 @@
 -- or routine. Compare definitions from the installed catalog, never row data.
 -- Stable names, byte ordering and a fixed search path keep OIDs and locale out.
 WITH relations AS (
-  SELECT c.oid, n.nspname || '.' || c.relname AS relation
+  SELECT c.oid, c.relowner, c.relacl, n.nspname, n.nspname || '.' || c.relname AS relation
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE c.relkind = 'r' AND (n.nspname IN ('firm_access', 'protected_audit')
     OR (n.nspname = 'public' AND c.relname IN ('database_readiness', 'synthetic_records')))
 ), definitions(kind, definition) AS (
+  -- Pin the exact owner-to-owner table and column contract. The reader
+  -- and writer can otherwise lose required grants or gain unrelated access.
+  SELECT 'table grants', concat_ws('|', relation, g.grantee::regrole, g.privilege_type, g.is_grantable)
+  FROM relations r, LATERAL aclexplode(r.relacl) g
+  WHERE nspname <> 'public' AND g.grantee <> r.relowner
+  UNION ALL
+  SELECT 'column grants', concat_ws('|', relation, a.attname, g.grantee::regrole, g.privilege_type, g.is_grantable)
+  FROM relations r JOIN pg_attribute a ON a.attrelid = r.oid, LATERAL aclexplode(a.attacl) g
+  WHERE nspname <> 'public' AND g.grantee <> r.relowner
+  UNION ALL
   SELECT 'columns', concat_ws('|', relation, a.attname, format_type(a.atttypid, a.atttypmod),
     a.attnotnull, a.attidentity, a.attcollation::regcollation, pg_get_expr(d.adbin, d.adrelid))
   FROM relations r JOIN pg_attribute a ON a.attrelid = r.oid

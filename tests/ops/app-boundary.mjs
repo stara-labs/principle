@@ -88,7 +88,7 @@ assert.ok(files.includes('apps/api/src/database/records.repository.ts'), 'custom
 assert.ok(!files.some(path => path.startsWith('deploy/') || path.endsWith('/migrate.ts') ||
   path.endsWith('/seed-demo.ts')), 'serving image has no deployment code');
 const statementNames = [
-  'session-time', 'continue-session', 'request-context', 'deny-staff-check', 'deny-staff-action',
+  'read-deadline', 'session-time', 'continue-session', 'request-context', 'deny-staff-check', 'deny-staff-action',
   'staff-action', 'list-staff', 'list-staff-for-firms', 'staff-delivery', 'check-staff',
   'finish-staff-send', 'confirm-staff-send', 'reconcile-staff-send',
 ];
