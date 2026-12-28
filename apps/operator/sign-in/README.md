@@ -4,7 +4,9 @@
 
 The server checks Google Identity-Aware Proxy (IAP) before serving this separate
 browser entry. It selects a named operator and the staging operator tenant.
-The form offers no editable email or tenant field. Only the server can issue
+The form offers no editable email or tenant field. A primary operator in a
+[time-limited setup window](../../../docs/engineering/operator-service.md#first-authenticator)
+can add their first authenticator after proving their password. Only the server can issue
 the operator session and authorize access to the [panel](../web/README.md).
 
 ```mermaid
@@ -26,6 +28,8 @@ flowchart TD
     Entry --> Main["src/main.tsx"]
     Main -->|Sign in| Auth["Password and authenticator code"]
     Main -->|Sign out| Confirm["Confirm sign-out"]
+    Auth -->|Approved first setup| Setup["Add authenticator"]
+    Setup -->|Fresh sign-in required| Auth
     Auth -->|Session confirmed| Panel["Operator panel"]
     Confirm -->|Sign-out confirmed| Start["Sign-in page"]
 

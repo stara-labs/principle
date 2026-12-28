@@ -2,7 +2,8 @@ import type { Profile } from './profile.ts';
 
 type OperatorTenant = Pick<Profile, 'project' | 'tenantId'>;
 type AccountLookup = (profile: OperatorTenant, uid: string, signal: AbortSignal) => Promise<unknown>;
-type AccountProof = { uid: string; email: string; factorId: string; authTime: number };
+type Authentication = { purpose: 'setup' } | { purpose: 'session'; factorId: string };
+type AccountProof = { uid: string; email: string; authentication: Authentication; authTime: number };
 
 const metadata = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 const accounts = 'https://identitytoolkit.googleapis.com/v1/projects/';
@@ -28,10 +29,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function currentTotp(enrollments: unknown, factorId: string) {
-  if (!Array.isArray(enrollments)) return false;
-  const matches = enrollments.filter(factor => factor?.mfaEnrollmentId === factorId);
-  return matches.length === 1 && isRecord(matches[0].totpInfo);
+function enrolledBeforeLogin(value: unknown, authTime: number) {
+  // Google emits UTC RFC3339 timestamps with up to nanosecond precision.
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)) return false;
+  const enrolled = new Date(value);
+  if (!Number.isFinite(enrolled.getTime())) return false;
+  if (enrolled.toISOString().slice(0, 19) !== value.slice(0, 19)) return false;
+  // A token returned during enrollment does not prove a subsequent sign-in.
+  return enrolled.getTime() < authTime * 1000;
+}
+
+function matchesEnrollment(user: Record<string, unknown>, proof: AccountProof) {
+  const { authentication, authTime } = proof;
+  const factors = user.mfaInfo;
+  if (authentication.purpose === 'setup') {
+    return !('mfaInfo' in user) || (Array.isArray(factors) && factors.length === 0);
+  }
+  if (!Array.isArray(factors) || factors.length !== 1) return false;
+  const [factor] = factors;
+  if (!isRecord(factor) || factor.mfaEnrollmentId !== authentication.factorId) return false;
+  return isRecord(factor.totpInfo) && enrolledBeforeLogin(factor.enrolledAt, authTime);
 }
 
 function enabledSinceLogin(user: Record<string, unknown>, authTime: number) {
@@ -47,8 +64,8 @@ function matchesCurrentAccount(result: unknown, tenantId: string, proof: Account
   const [user] = result.users;
   if (!isRecord(user) || user.tenantId !== tenantId || user.localId !== proof.uid) return false;
   if (user.email !== proof.email || user.emailVerified !== true) return false;
-  return enabledSinceLogin(user, proof.authTime) && currentTotp(user.mfaInfo, proof.factorId);
+  return enabledSinceLogin(user, proof.authTime) && matchesEnrollment(user, proof);
 }
 
 export { lookupAccount, matchesCurrentAccount };
-export type { AccountLookup, OperatorTenant };
+export type { AccountLookup, Authentication, OperatorTenant };

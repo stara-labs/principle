@@ -12,10 +12,15 @@ No separate operator database, provisioning command or schema is required.
 
 Run `npm run test:integration` from the repository root.
 
+[Issuer HTTP fixtures](issuer-http.ts) provide local signed IAP and identity
+assertions for isolated [server tests](../../../unit/operator/identity-server.test.ts).
+
 The [sign-in fixture](identity.mjs) models the two protected staging backends
 on loopback. Only the sign-in path and its descendants use the issuer.
-The [browser walkthrough](../../api/operator-browser.test.mjs) submits a
-verified assignment through the panel after synthetic MFA, checks the
-restricted delivery receipt and attributed audit event, then signs out.
+The [browser walkthrough](../../api/operator-browser.test.mjs) rejects a
+mismatched operator, sets up a first authenticator without creating a session
+and requires a fresh password and authenticator challenge. Captures mask the
+synthetic setup key. A returning operator submits a verified assignment,
+checks the restricted delivery receipt and attributed audit event, then signs out.
 [The packaged check](../../../ops/operator-identity.sh) requires a fresh
 disposable database. No identity provider or external mailbox is contacted.

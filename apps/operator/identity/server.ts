@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { identity, type JWTVerifyGetKey } from '../server/iap.ts';
-import { verifyOperatorProof, type ProofDependencies } from './proof.ts';
+import { verifyOperatorProof, verifySetupProof, type ProofDependencies } from './proof.ts';
 import type { issuerAccess } from './database/issuer.repository.ts';
-import type { OperatorBinding, Profile } from './profile.ts';
+import { activeSetupExpiry, type OperatorBinding, type Profile } from './profile.ts';
 
 type Host = {
   profile: Profile;
@@ -34,7 +34,8 @@ async function readPage(host: Host, operator: OperatorBinding, path: string, res
   if (path === '/internal/sign-in/config') {
     const { apiKey, tenantId } = host.profile;
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ email: operator.email, apiKey, tenantId }));
+    const setupExpiresAt = activeSetupExpiry(operator);
+    response.end(JSON.stringify({ email: operator.email, apiKey, tenantId, setupExpiresAt }));
     return;
   }
   const asset = /^\/internal\/sign-in\/(assets\/[\w-]+\.(?:js|css|woff2))$/.exec(path);
@@ -65,9 +66,8 @@ function digest(token: string) {
   return createHash('sha256').update(token).digest();
 }
 
-async function createSession(host: Host, operator: OperatorBinding, body: Record<string, unknown>) {
-  if (Object.keys(body).length !== 1 || typeof body.idToken !== 'string') return null;
-  const proof = await verifyOperatorProof(body.idToken, operator, host.profile, host.provider);
+async function createSession(host: Host, operator: OperatorBinding, idToken: string) {
+  const proof = await verifyOperatorProof(idToken, operator, host.profile, host.provider);
   if (!proof) return null;
   const token = randomBytes(32).toString('base64url');
   const saved = await host.sessions.issue(operator, digest(token), proof.authTime, proof.expiresAt);
@@ -87,12 +87,26 @@ async function endSession(host: Host, operator: OperatorBinding, request: Incomi
   return cookieName + '=; ' + cookieFlags + '; Max-Age=0';
 }
 
-async function submit(host: Host, operator: OperatorBinding, request: IncomingMessage) {
+function sessionResponse(response: ServerResponse, cookie: string | null) {
+  if (!cookie) return response.writeHead(403).end();
+  return response.writeHead(204, { 'Set-Cookie': cookie }).end();
+}
+
+async function submit(host: Host, operator: OperatorBinding, request: IncomingMessage, response: ServerResponse) {
   const body = await readSubmission(request, host.profile.origin);
-  if (!body) return null;
-  if (request.url === '/internal/sign-in/session') return createSession(host, operator, body);
-  if (request.url === '/internal/sign-in/logout') return endSession(host, operator, request, body);
-  return null;
+  if (!body) return response.writeHead(403).end();
+
+  if (request.url === '/internal/sign-in/logout') {
+    return sessionResponse(response, await endSession(host, operator, request, body));
+  }
+
+  if (Object.keys(body).length !== 1 || typeof body.idToken !== 'string') return response.writeHead(403).end();
+  if (request.url === '/internal/sign-in/setup') {
+    const allowed = await verifySetupProof(body.idToken, operator, host.profile, host.provider);
+    return response.writeHead(allowed ? 204 : 403).end();
+  }
+  if (request.url !== '/internal/sign-in/session') return response.writeHead(403).end();
+  return sessionResponse(response, await createSession(host, operator, body.idToken));
 }
 
 async function handle(host: Host, request: IncomingMessage, response: ServerResponse) {
@@ -104,9 +118,7 @@ async function handle(host: Host, request: IncomingMessage, response: ServerResp
   if (!operator) return response.writeHead(403).end();
   if (request.method === 'GET') return readPage(host, operator, request.url ?? '', response);
   if (request.method !== 'POST') return response.writeHead(405).end();
-  const cookie = await submit(host, operator, request);
-  if (!cookie) return response.writeHead(403).end();
-  response.writeHead(204, { 'Set-Cookie': cookie }).end();
+  return submit(host, operator, request, response);
 }
 
 function createIdentityServer(host: Host) {

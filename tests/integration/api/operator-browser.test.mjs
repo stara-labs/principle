@@ -3,7 +3,7 @@ import test from 'node:test';
 import pg from 'pg';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
 import { verifiedAssignments } from '../fixtures/operator/approvals.ts';
-import { origin, serveOperator } from '../fixtures/operator/identity.mjs';
+import { origin, serveOperator, setupKey } from '../fixtures/operator/identity.mjs';
 
 async function snapshot(page, state) {
   if (process.env.CAPTURE_OPERATOR !== '1') return;
@@ -11,15 +11,51 @@ async function snapshot(page, state) {
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
     await page.evaluate(() => globalThis.document.fonts.ready);
-    await page.screenshot({ path: root + state + '-' + colorScheme + '.jpg', quality: 88, fullPage: true });
+    await page.screenshot({
+      path: root + state + '-' + colorScheme + '.jpg', quality: 88, fullPage: true,
+      mask: [page.locator('code')], maskColor: '#777777',
+    });
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
+async function openOperator(t, browser, fixture, { setup = false, otherAccount = false } = {}) {
+  const binding = await registerOperator(t, fixture.admin);
+  if (setup) binding.setupExpiresAt = Math.floor(Date.now() / 1000) + 600;
+  const account = { uid: otherAccount ? 'another-operator' : binding.uid, enrolled: !setup };
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  t.after(() => context.close());
+  await serveOperator(t, context, binding, fixture, account);
+  context.setDefaultTimeout(10000);
+  const page = await context.newPage();
+  return { actor: binding.actor, context, page, posts: recordPosts(page) };
+}
+
+function recordPosts(page) {
+  const posts = [];
+  page.on('request', request => {
+    if (request.method() === 'POST') posts.push(new URL(request.url()).pathname);
+  });
+  return posts;
+}
+
+async function submitPassword(page) {
+  const password = page.getByLabel('Password');
+  await password.fill('fixture');
+  await password.press('Enter');
+}
+
+async function submitChallenge(page) {
+  const code = page.getByLabel('Authenticator code');
+  await code.fill('012345');
+  await code.press('Enter');
+  await page.waitForURL(origin + '/internal/onboarding');
+  await page.getByText('No current verified assignments.').waitFor();
+}
+
 async function signIn(t, page) {
   await page.goto(origin + '/internal/sign-in');
-  const password = page.getByLabel('Password');
-  await password.waitFor();
+  await page.getByLabel('Password').waitFor();
   await t.test('sign-in loads the local Inter typeface', async () => {
     const loaded = await page.evaluate(async () => {
       const fonts = globalThis.document.fonts;
@@ -29,8 +65,7 @@ async function signIn(t, page) {
     assert.equal(loaded, true);
   });
   await snapshot(page, 'operator-sign-in');
-  await password.fill('fixture');
-  await password.press('Enter');
+  await submitPassword(page);
   const code = page.getByLabel('Authenticator code');
   await code.waitFor();
   await t.test('keyboard focus advances to the authenticator', async () =>
@@ -40,10 +75,7 @@ async function signIn(t, page) {
   await t.test('authenticator fits a narrow screen', async () =>
     assert.equal(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), true));
   await page.setViewportSize({ width: 1280, height: 800 });
-  await code.fill('012345');
-  await code.press('Enter');
-  await page.waitForURL(origin + '/internal/onboarding');
-  await page.getByText('No current verified assignments.').waitFor();
+  await submitChallenge(page);
   await snapshot(page, 'operator-home');
 }
 
@@ -77,15 +109,97 @@ async function inviteAdministrator(t, page, admin, actor) {
   });
 }
 
-async function checkBrowser(t, fixture) {
-  const binding = await registerOperator(t, fixture.admin);
-  const { chromium } = await import(process.env.INVITE_BROWSER);
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: 'block' });
-  await serveOperator(t, context, binding, fixture);
-  const page = await context.newPage();
-  page.setDefaultTimeout(10000);
+async function mismatchedAccount(t, browser, fixture) {
+  const { page, posts } = await openOperator(t, browser, fixture, { setup: true, otherAccount: true });
+  await page.goto(origin + '/internal/sign-in');
+  await submitPassword(page);
+  await page.getByRole('alert').waitFor();
+  await t.test('a different signed UID stops at the issuer before Google enrollment', () =>
+    assert.deepEqual(posts, ['/v1/accounts:signInWithPassword', '/internal/sign-in/setup']));
+  await t.test('denial leaves no setup key on screen', async () =>
+    assert.equal(await page.locator('code').count(), 0));
+}
+
+async function startSetup(page) {
+  await page.goto(origin + '/internal/sign-in');
+  await submitPassword(page);
+  await page.getByRole('heading', { name: 'Set up your authenticator' }).waitFor();
+}
+
+async function submitSetup(page) {
+  const code = page.getByLabel('Setup code');
+  await code.fill('123456');
+  await code.press('Enter');
+}
+
+async function verifySetupScreen(t, page) {
+  const code = page.getByLabel('Setup code');
+  await code.waitFor();
+  await t.test('keyboard focus advances to the setup code', async () =>
+    assert.equal(await code.evaluate(el => el.matches(':focus')), true));
+  const key = page.locator('code');
+  await key.waitFor();
+  assert.equal((await key.textContent()).replaceAll(' ', '') === setupKey, true,
+    'The supplied key must appear inside the masked field before capture');
+  assert.equal(await code.inputValue() === '', true, 'Only capture the empty setup field');
+  await snapshot(page, 'operator-setup');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ forcedColors: 'active' });
+  await t.test('the setup key fits on a narrow screen', async () =>
+    assert.equal(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), true));
+  await t.test('setup confirmation remains available in forced colors', async () =>
+    assert.equal(await page.getByRole('button', { name: 'Confirm setup' }).isVisible(), true));
+  await submitSetup(page);
+  await page.getByText('Authenticator added. Sign in again with your password and a new code.').waitFor();
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function firstAuthenticator(t, browser, fixture) {
+  const { actor, context, page, posts } = await openOperator(t, browser, fixture, { setup: true });
+  // Both tabs see the same unenrolled account. Only one can still qualify
+  // after the other finishes, so keep their checks in the same context.
+  const pending = await context.newPage();
+  await startSetup(pending);
+  await page.bringToFront();
+  await startSetup(page);
+  await verifySetupScreen(t, page);
+  await t.test('the issuer rechecks before each enrollment step without a session request', () =>
+    assert.deepEqual(posts, [
+      '/v1/accounts:signInWithPassword', '/internal/sign-in/setup', '/v2/accounts/mfaEnrollment:start',
+      '/internal/sign-in/setup', '/v2/accounts/mfaEnrollment:finalize',
+    ]));
+  await t.test('setup never navigates to the panel', () => assert.equal(page.url(), origin + '/internal/sign-in'));
+  assert.equal(await page.locator('code').count(), 0, 'Setup key must be removed before capturing confirmation');
+  await t.test('setup sets no operator cookie', async () => assert.equal((await context.cookies()).length, 0));
+  await t.test('setup creates no database session for this operator', async () => {
+    const rows = await fixture.admin.query('SELECT FROM firm_access.operator_sessions WHERE actor_id = $1', [actor]);
+    assert.equal(rows.rowCount, 0);
+  });
+  const password = page.getByLabel('Password');
+  assert.equal(await password.inputValue() === '', true, 'A fresh password must be required before continuing');
+  await snapshot(page, 'operator-setup-complete');
+
+  const pendingPosts = recordPosts(pending);
+  await submitSetup(pending);
+  await pending.getByRole('alert').waitFor();
+  await t.test('the stale tab stops at the issuer without submitting another enrollment', () =>
+    assert.deepEqual(pendingPosts, ['/internal/sign-in/setup']));
+  await t.test('the stale tab clears the setup key on denial', async () =>
+    assert.equal(await pending.locator('code').count(), 0));
+
+  // Stay in the same tab. A reload could conceal stale setup state.
+  const afterSetup = posts.length;
+  await submitPassword(page);
+  await submitChallenge(page);
+  await t.test('only fresh password and TOTP open a panel session', () =>
+    assert.deepEqual(posts.slice(afterSetup), [
+      '/v1/accounts:signInWithPassword', '/v2/accounts/mfaSignIn:finalize', '/internal/sign-in/session',
+    ]));
+}
+
+async function returningOperator(t, browser, fixture) {
+  const { actor, context, page } = await openOperator(t, browser, fixture);
   const initial = await page.goto(origin + '/internal/onboarding');
   await t.test('IAP alone cannot read the panel', () => assert.equal(initial.status(), 403));
   await signIn(t, page);
@@ -96,7 +210,7 @@ async function checkBrowser(t, fixture) {
   await t.test('session stays outside JavaScript', () => assert.equal(session.httpOnly, true));
   await t.test('operator cookie requires TLS', () => assert.equal(session.secure, true));
   await t.test('operator cookie is same-site only', () => assert.equal(session.sameSite, 'Strict'));
-  await inviteAdministrator(t, page, fixture.admin, binding.actor);
+  await inviteAdministrator(t, page, fixture.admin, actor);
   await page.getByRole('link', { name: 'Sign out' }).click();
   const confirm = page.getByRole('button', { name: 'Sign out' });
   await confirm.waitFor();
@@ -120,6 +234,15 @@ async function checkBrowser(t, fixture) {
   await context.addCookies([session]);
   const ended = await page.goto(origin + '/internal/onboarding');
   await t.test('recorded revocation denies the previous session', () => assert.equal(ended.status(), 403));
+}
+
+async function checkBrowser(t, fixture) {
+  const { chromium } = await import(process.env.INVITE_BROWSER);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  await t.test('setup must match the approved operator', child => mismatchedAccount(child, browser, fixture));
+  await t.test('first authenticator and fresh sign-in', child => firstAuthenticator(child, browser, fixture));
+  await t.test('returning operator, invitation and sign-out', child => returningOperator(child, browser, fixture));
 }
 
 test('dedicated operator identity on disposable PostgreSQL 17', async t => {

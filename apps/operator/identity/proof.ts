@@ -1,7 +1,8 @@
 import { importX509, jwtVerify, type CryptoKey, type JWTPayload } from 'jose';
-import { lookupAccount, matchesCurrentAccount, type AccountLookup, type OperatorTenant } from './account.ts';
-import type { OperatorBinding } from './profile.ts';
+import { lookupAccount, matchesCurrentAccount, type AccountLookup, type Authentication, type OperatorTenant } from './account.ts';
+import { activeSetupExpiry, type OperatorBinding } from './profile.ts';
 
+type Purpose = Authentication['purpose'];
 type ProofDependencies = {
   signingKey: (kid: string, signal: AbortSignal) => Promise<CryptoKey>;
   lookup: AccountLookup;
@@ -31,18 +32,32 @@ function authenticationWindow({ auth_time: authTime, iat, exp }: JWTPayload) {
   return expiresAt > Date.now() / 1000 ? { authTime, expiresAt } : null;
 }
 
-function operatorFactor(firebase: unknown, tenantId: string) {
-  if (!firebase || typeof firebase !== 'object') return null;
-  if (!('tenant' in firebase) || firebase.tenant !== tenantId) return null;
-  if (!('sign_in_provider' in firebase) || firebase.sign_in_provider !== 'password') return null;
-  if (!('sign_in_second_factor' in firebase) || firebase.sign_in_second_factor !== 'totp') return null;
-  if (!('second_factor_identifier' in firebase)) return null;
+function passwordClaims(firebase: unknown, tenantId: string): firebase is Record<string, unknown> {
+  if (!firebase || typeof firebase !== 'object' || Array.isArray(firebase)) return false;
+  if (!('tenant' in firebase) || firebase.tenant !== tenantId) return false;
+  return 'sign_in_provider' in firebase && firebase.sign_in_provider === 'password';
+}
+
+function authenticationFor(firebase: unknown, tenantId: string, purpose: Purpose): Authentication | null {
+  if (!passwordClaims(firebase, tenantId)) return null;
+  if (purpose === 'setup') {
+    if ('sign_in_second_factor' in firebase || 'second_factor_identifier' in firebase) return null;
+    return { purpose };
+  }
+  if (firebase.sign_in_second_factor !== 'totp') return null;
   const id = firebase.second_factor_identifier;
-  return typeof id === 'string' && id.trim() ? id : null;
+  if (typeof id !== 'string' || !id.trim()) return null;
+  return { purpose, factorId: id };
+}
+
+function matchesOperator(payload: JWTPayload, binding: OperatorBinding, project: string) {
+  // Audience must be exactly this project, not an array that includes it.
+  return payload.aud === project && payload.sub === binding.uid &&
+    payload.email === binding.email && payload.email_verified === true;
 }
 
 async function verifiedProof(token: string, binding: OperatorBinding, profile: OperatorTenant,
-  dependencies: ProofDependencies, signal: AbortSignal) {
+  purpose: Purpose, dependencies: ProofDependencies, signal: AbortSignal) {
   const { project, tenantId } = profile;
   const { uid, email } = binding;
   const { payload } = await jwtVerify(token, ({ alg, kid }) => {
@@ -52,21 +67,23 @@ async function verifiedProof(token: string, binding: OperatorBinding, profile: O
     algorithms: ['RS256'], issuer: 'https://securetoken.google.com/' + project, audience: project,
     requiredClaims: ['sub', 'email', 'auth_time', 'iat', 'exp'],
   });
-  // Audience must be exactly this project, not an array that includes it.
-  if (payload.aud !== project || payload.sub !== uid || payload.email !== email || payload.email_verified !== true) return null;
-  const factorId = operatorFactor(payload.firebase, tenantId);
+  if (!matchesOperator(payload, binding, project)) return null;
+  const authentication = authenticationFor(payload.firebase, tenantId, purpose);
   const window = authenticationWindow(payload);
-  if (!window || !factorId || signal.aborted) return null;
+  if (!window || !authentication || signal.aborted) return null;
+  const { authTime } = window;
+  if (purpose === 'setup' && !activeSetupExpiry(binding, authTime)) return null;
 
   const account = await dependencies.lookup({ project, tenantId }, uid, signal);
-  if (!matchesCurrentAccount(account, tenantId, { uid, email, factorId, authTime: window.authTime })) return null;
-  // Account lookup can outlast either deadline.
+  if (!matchesCurrentAccount(account, tenantId, { uid, email, authentication, authTime })) return null;
+  // Never approve setup or a session from a decision that expired during the read.
+  if (purpose === 'setup' && !activeSetupExpiry(binding, authTime)) return null;
   return !signal.aborted && window.expiresAt > Date.now() / 1000 ? window : null;
 }
 
 // The caller first selects one named binding by verified IAP subject and email.
 // Keep a single budget across public key retrieval and the private account lookup.
-async function verifyOperatorProof(token: string, binding: OperatorBinding, profile: OperatorTenant,
+async function verifyFor(purpose: Purpose, token: string, binding: OperatorBinding, profile: OperatorTenant,
   dependencies: ProofDependencies = { signingKey, lookup: lookupAccount }) {
   const controller = new AbortController();
   const timeout = new Promise<null>(resolve => {
@@ -74,7 +91,7 @@ async function verifyOperatorProof(token: string, binding: OperatorBinding, prof
   });
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    return await Promise.race([verifiedProof(token, binding, profile, dependencies, controller.signal), timeout]);
+    return await Promise.race([verifiedProof(token, binding, profile, purpose, dependencies, controller.signal), timeout]);
   } catch {
     // Token, network and provider exceptions may contain private data.
     return null;
@@ -83,5 +100,15 @@ async function verifyOperatorProof(token: string, binding: OperatorBinding, prof
   }
 }
 
-export { verifyOperatorProof };
+function verifyOperatorProof(token: string, binding: OperatorBinding, profile: OperatorTenant, dependencies?: ProofDependencies) {
+  return verifyFor('session', token, binding, profile, dependencies);
+}
+
+// Setup returns only permission to proceed. It never supplies a session lifetime.
+async function verifySetupProof(token: string, binding: OperatorBinding, profile: OperatorTenant, dependencies?: ProofDependencies) {
+  if (!activeSetupExpiry(binding)) return false;
+  return await verifyFor('setup', token, binding, profile, dependencies) !== null;
+}
+
+export { verifyOperatorProof, verifySetupProof };
 export type { ProofDependencies };

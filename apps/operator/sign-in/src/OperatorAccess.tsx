@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState, type FormEvent } from 'react';
-import { loadOperator, requestChallenge, signIn, signOut, type Challenge, type Operator } from './authentication';
+import { confirmSetup, loadOperator, signIn, signOut, verifyPassword, type Operator, type PasswordStep } from './authentication';
 import styles from './OperatorAccess.module.css';
 
 type AccessProps = { page: AbortSignal };
 type Step =
   | { kind: 'loading' }
-  | { kind: 'password'; operator: Operator }
-  | { kind: 'code'; operator: Operator; challenge: Challenge }
-  | { kind: 'failed' };
+  | { kind: 'password'; operator: Operator; enrolled?: boolean }
+  | (PasswordStep & { operator: Operator })
+  | { kind: 'confirming' }
+  | { kind: 'failed'; message: string };
+
+const signInFailure = 'We couldn’t confirm sign-in. Start over or contact your administrator.';
+const setupFailure = 'We couldn’t confirm setup. Start over to check your account. If you’re stuck, contact your administrator.';
 
 function StartOver() {
   return <a href="/internal/sign-in">Start over</a>;
@@ -21,67 +25,114 @@ function useSignIn(page: AbortSignal) {
   useEffect(() => {
     loadOperator(page).then(
       operator => setStep({ kind: 'password', operator }),
-      () => setStep({ kind: 'failed' }),
+      () => setStep({ kind: 'failed', message: signInFailure }),
     );
   }, [page]);
 
+  useEffect(() => {
+    if (step.kind !== 'setup') return;
+    const timer = setTimeout(() => {
+      setStep({ kind: 'failed', message: 'Setup expired. Start over to request a new key.' });
+    }, step.setup.expiresAtMs - Date.now());
+    return () => clearTimeout(timer);
+  }, [step]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !field.current || (step.kind !== 'password' && step.kind !== 'code')) return;
+    if (busy || !field.current || !('operator' in step)) return;
     const value = field.current.value;
     field.current.value = '';
     setBusy(true);
     try {
+      const { operator } = step;
       if (step.kind === 'password') {
-        const challenge = await requestChallenge(page, step.operator, value);
-        setStep({ kind: 'code', operator: step.operator, challenge });
-        setBusy(false);
+        const next = await verifyPassword(page, operator, value);
+        setStep({ ...next, operator });
+      } else if (step.kind === 'setup') {
+        // Retire the visible key on submission. Never retry an uncertain enrollment.
+        setStep({ kind: 'confirming' });
+        await confirmSetup(page, operator, step.setup, value);
+        const { email, apiKey, tenantId } = operator;
+        setStep({ kind: 'password', operator: { email, apiKey, tenantId }, enrolled: true });
+      } else {
+        await signIn(page, operator, step.challenge, value);
+        location.replace('/internal/onboarding');
         return;
       }
-      await signIn(page, step.operator, step.challenge, value);
-      location.replace('/internal/onboarding');
     } catch {
-      setStep({ kind: 'failed' });
-      setBusy(false);
+      setStep({ kind: 'failed', message: step.kind === 'setup' ? setupFailure : signInFailure });
     }
+    setBusy(false);
   }
 
   return { step, field, busy, submit };
 }
 
-function SignIn({ page }: AccessProps) {
-  const { step, field, busy, submit } = useSignIn(page);
+function codePrompt(step: PasswordStep) {
+  if (step.kind === 'setup') {
+    return {
+      label: 'Setup code', button: 'Confirm setup',
+      instruction: 'Enter the six-digit code for the new account. Google will email you when setup is complete.',
+    };
+  }
+  return {
+    label: 'Authenticator code', button: 'Sign in',
+    instruction: 'Enter the six digits shown in your authenticator app.',
+  };
+}
+
+type Credentials = Extract<Step, { operator: Operator }>;
+type FormProps = Omit<ReturnType<typeof useSignIn>, 'step'> & { step: Credentials };
+
+function SignInForm({ step, field, busy, submit }: FormProps) {
+  const prompt = step.kind === 'password' ? null : codePrompt(step);
   return <>
-    <h1>Operator sign-in</h1>
+    <p id="operator">{step.operator.email}</p>
+    {step.kind === 'setup' && <>
+      <p className={styles.setup} id="setup">
+        In your authenticator app, add a time-based account using this setup key. Keep the key private.
+      </p>
+      <code tabIndex={0} aria-describedby="setup">{step.setup.key}</code>
+    </>}
+    <form key={step.kind} onSubmit={submit} method="post">
+      {step.kind === 'password' && <>
+        <label htmlFor="password">Password</label>
+        <input ref={field} id="password" type="password" autoComplete="current-password" aria-describedby="operator"
+          required disabled={busy} autoFocus={step.enrolled} />
+        <button disabled={busy} type="submit">Continue</button>
+      </>}
+      {prompt && <>
+        <label htmlFor="code">{prompt.label}</label>
+        <p id="instruction">{prompt.instruction}</p>
+        <input ref={field} id="code" type="text" inputMode="numeric" autoComplete="one-time-code"
+          pattern="[0-9]{6}" required disabled={busy} autoFocus
+          aria-describedby={step.kind === 'setup' ? 'operator setup instruction' : 'operator instruction'} />
+        <div className={styles.actions}>
+          <button disabled={busy} type="submit">{prompt.button}</button>
+          {!busy && <StartOver />}
+        </div>
+      </>}
+    </form>
+  </>;
+}
+
+function signInStatus(step: Step, busy: boolean) {
+  if (busy) return 'Verifying…';
+  if (step.kind === 'loading') return 'Checking operator access…';
+  if (step.kind === 'password' && step.enrolled) return 'Authenticator added. Sign in again with your password and a new code.';
+  return '';
+}
+
+function SignIn({ page }: AccessProps) {
+  const { step, ...form } = useSignIn(page);
+  return <>
+    <h1>{step.kind === 'setup' ? 'Set up your authenticator' : 'Operator sign-in'}</h1>
     {step.kind === 'failed' && <>
-      <p role="alert">We couldn’t confirm sign-in. Start over or contact your administrator.</p>
+      <p role="alert">{step.message}</p>
       <StartOver />
     </>}
-    {(step.kind === 'password' || step.kind === 'code') && <>
-      <p id="operator">{step.operator.email}</p>
-      <form onSubmit={submit}>
-        {step.kind === 'password' && <>
-          <label htmlFor="password">Password</label>
-          <input ref={field} id="password" type="password" autoComplete="current-password" aria-describedby="operator"
-            required disabled={busy} />
-          <button disabled={busy} type="submit">Continue</button>
-        </>}
-        {step.kind === 'code' && <>
-          <label htmlFor="code">Authenticator code</label>
-          <p id="instruction">Enter the six digits shown in your authenticator app.</p>
-          <input ref={field} id="code" type="text" inputMode="numeric" autoComplete="one-time-code"
-            pattern="[0-9]{6}" required disabled={busy} autoFocus aria-describedby="operator instruction" />
-          <div className={styles.actions}>
-            <button disabled={busy} type="submit">Sign in</button>
-            {!busy && <StartOver />}
-          </div>
-        </>}
-      </form>
-    </>}
-    <div role="status">
-      {step.kind === 'loading' && 'Checking operator access…'}
-      {busy && 'Verifying…'}
-    </div>
+    {'operator' in step && <SignInForm step={step} {...form} />}
+    <div role="status">{signInStatus(step, form.busy)}</div>
   </>;
 }
 

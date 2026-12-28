@@ -101,3 +101,15 @@
   .panel button:disabled { color: GrayText; border-color: GrayText; }
   .panel :focus-visible { outline-color: Highlight; }
 }
+
+.panel .setup { margin-top: var(--principle-space-4); }
+.panel code {
+  display: block;
+  margin-top: var(--principle-space-2);
+  padding: var(--principle-space-3);
+  border: 1px solid var(--principle-color-border-strong);
+  border-radius: var(--principle-radius-control);
+  font: 500 .875rem/1.5 ui-monospace, monospace;
+  letter-spacing: .08em;
+  user-select: all;
+}
