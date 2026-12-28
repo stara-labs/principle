@@ -4,6 +4,8 @@ DO $migration_access$
 DECLARE
   owner_id oid;
   system_grantor oid := (SELECT relowner FROM pg_class WHERE oid = 'pg_auth_members'::regclass);
+  installer oid := to_regrole('principle_schema_installer');
+  installing boolean := false;
   migrator oid;
   schema_owner oid;
   protected_schema text;
@@ -36,6 +38,31 @@ BEGIN
     RAISE EXCEPTION 'Unexpected migration authority';
   END IF;
 
+  -- Only a fresh installation gets CREATE via the scoped installer. The
+  -- previous staging database has neither this role nor standing CREATE.
+  IF installer IS NOT NULL THEN
+    installing := has_database_privilege(installer, current_database(), 'CREATE');
+    IF NOT EXISTS (
+      SELECT FROM pg_roles WHERE oid = installer
+        AND NOT (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+    ) OR EXISTS (SELECT FROM pg_auth_members WHERE member = installer)
+      OR EXISTS (
+        SELECT FROM pg_auth_members WHERE roleid = installer AND NOT (
+          (member = owner_id AND grantor = system_grantor AND admin_option AND NOT set_option AND NOT inherit_option)
+          OR (installing AND member IN ('principle_access_owner'::regrole, 'principle_audit_owner'::regrole)
+              AND grantor = owner_id AND inherit_option AND NOT set_option AND NOT admin_option)
+        )
+      ) THEN
+      RAISE EXCEPTION 'Unexpected installer privileges';
+    END IF;
+  END IF;
+  IF session_user::regrole = owner_id AND installing THEN
+    RAISE EXCEPTION 'Retire schema creation privileges before operator setup';
+  END IF;
+  IF NOT installing AND to_regclass('public._prisma_migrations') IS NULL THEN
+    RAISE EXCEPTION 'Expected an approved initial installation';
+  END IF;
+
   FOR protected_schema, expected_role IN VALUES
     ('firm_access', 'principle_access_owner'),
     ('protected_audit', 'principle_audit_owner')
@@ -44,7 +71,8 @@ BEGIN
       WHERE rolname = expected_role
         AND NOT (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls);
 
-    IF EXISTS (SELECT FROM pg_auth_members WHERE member = schema_owner)
+    IF (SELECT count(*) FROM pg_auth_members WHERE member = schema_owner) <> installing::integer
+       OR (installing AND NOT pg_has_role(schema_owner, installer, 'USAGE'))
        OR has_database_privilege(schema_owner, current_database(), 'CONNECT,TEMP') THEN
       RAISE EXCEPTION 'Unexpected schema owner privileges';
     END IF;
@@ -72,8 +100,12 @@ BEGIN
         RAISE EXCEPTION 'Unexpected schema ownership';
       END IF;
     END IF;
-    IF session_user::regrole = owner_id AND has_database_privilege(schema_owner, current_database(), 'CREATE') THEN
-      RAISE EXCEPTION 'Retire schema creation privileges before operator setup';
+    IF has_database_privilege(schema_owner, current_database(), 'CREATE') <> installing
+       OR EXISTS (
+         SELECT FROM pg_database d, LATERAL aclexplode(d.datacl) a WHERE d.datname = current_database()
+           AND a.grantee = schema_owner AND a.privilege_type = 'CREATE'
+       ) THEN
+      RAISE EXCEPTION 'Unexpected schema creation privileges';
     END IF;
   END LOOP;
 END

@@ -14,7 +14,13 @@ WITH principals AS (
 SELECT count(*) = 5 AND bool_and(
   NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
   AND rolcanlogin = (rolname LIKE 'principle_staff_%')
-  AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
+  -- The shared migration check verifies the fresh installer's exact grant.
+  AND NOT EXISTS (
+    SELECT FROM pg_auth_members m WHERE m.member = r.oid AND (
+      current_database() <> 'principle_staging' OR r.rolcanlogin
+      OR m.roleid IS DISTINCT FROM to_regrole('principle_schema_installer')
+    )
+  )
   AND (current_database() <> 'principle_staging' OR (
     EXISTS (SELECT FROM staging_owner WHERE eligible)
     AND NOT has_database_privilege(r.oid, current_database(), 'CONNECT, TEMP')

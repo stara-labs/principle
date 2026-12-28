@@ -96,10 +96,15 @@ check_runtime() {
 }
 
 check_role_drift() {
-  local staff
+  local staff action
   fixture_sql 'CREATE ROLE other_owner LOGIN CREATEROLE'
   # Each case changes one condition on the same approved schema, then
   # restores it before the next check. All role changes die with this cluster.
+  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_access_owner, principle_audit_owner'
+  for action in migrate status seed; do
+    reject "schema creation rights after installation ($action)" "$action"
+  done
+  sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_access_owner, principle_audit_owner'
   fixture_sql 'ALTER DATABASE principle_staging OWNER TO other_owner'
   reject 'staff administrator is not the database owner' migrate
   fixture_sql 'ALTER DATABASE principle_staging OWNER TO bootstrap_owner'

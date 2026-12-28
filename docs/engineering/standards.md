@@ -185,7 +185,10 @@ routine development.
   NOLOGIN roles. Require `SET TRUE, INHERIT FALSE, ADMIN FALSE` on each
   membership. No standing database CREATE for those three roles.
 - **Upgrade as the migrator.** Check the [tools pin and source](../../infra/staging-app/README.md#independent-migration-image-pri-84)
-  and effective grants before applying changes. Use `SET LOCAL ROLE` inside
+  and effective grants before applying changes. Repeat permission checks
+  after Prisma exits. Keep the preflight compatible with the previous schema
+  and avoid holding application table locks across deployment.
+  Use `SET LOCAL ROLE` inside
   a transaction for DDL owned by a protected schema role. Reset the role
   after its work. Hold on drift. Never reopen owner access for a routine
   upgrade or give switching rights to a person, runtime or panel account.

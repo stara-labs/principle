@@ -158,9 +158,11 @@ and cleanup.
 
 1. **Prepare once.** Use [infra/staging-app/prepare-onboarding.sql](prepare-onboarding.sql).
    The transaction creates two non-login schema owners and three staff roles
-   without passwords or staging CONNECT. It grants temporary schema creation
-   and role switching for installation. Stop on collisions. If the result is
-   uncertain, inspect actual grants before proceeding.
+   without passwords or staging CONNECT. On a new database only, the
+   NOLOGIN group `principle_schema_installer` holds database CREATE during
+   installation. The two schema owners inherit that right and cannot switch
+   to the group or delegate it. The migrator can explicitly switch to either
+   schema owner. Stop on collisions or uncertainty and inspect actual grants.
 2. **Install.** With the separately approved [tools pin](README.md#independent-migration-image-pri-84)
    and migration identity, run the existing single-task job. It runs
    `node src/migrate.ts migrate && node src/migrate.ts seed` in
@@ -170,7 +172,8 @@ and cleanup.
    even if deployment fails or never starts, drain migration sessions and use
    [infra/staging-app/retire-onboarding-grants.sql](retire-onboarding-grants.sql).
    Verify the migrator has no membership in either schema owner and neither
-   owner retains database CREATE. Repeat cleanup after an interruption.
+   owner retains database CREATE. The installer remains disconnected with
+   no CREATE or schema-owner members. Repeat cleanup after an interruption.
    Stop on failure. Reconcile actual history, grants and target before any retry.
 4. **After a successful install and cleanup**, proceed to the one-time
    configuration below. Keep releases paused if either step is uncertain.
@@ -180,7 +183,10 @@ and cleanup.
 PRI-99 replaces the temporary migration 21 grant window. On an existing
 installation, verify the expected Prisma history, schema owners and prior
 cleanup. For the 20 → 21 upgrade, require 20 successful migrations, migration
-21 still unapplied and no unresolved execution. Do not repeat bootstrap.
+21 still unapplied and no unresolved execution. Do not repeat bootstrap
+or add an installer group to an existing database. The panel setup can
+leave one inert self-grant from the database owner on the access role.
+It must have all three options off.
 For a new database, complete the [initial installation](#prepare-the-onboarding-upgrade)
 first.
 
@@ -205,7 +211,9 @@ After [release preflight](README.md#independent-migration-image-pri-84),
 run the dedicated job as the migrator. Before Prisma extends the ledger, the
 [runner](../../deploy/database/src/verify.ts) checks the target, applied
 migration checksums, [role grants](../../deploy/database/checks/migration-access.sql)
-and absence of temporary schema creation rights. On failure, hold release
+and absence of temporary schema creation rights. Runtime, staff and protected
+object permissions must be valid on both sides of an upgrade. Check the
+final catalog and readiness row after Prisma exits. On failure, hold release
 and promotion, inspect the target, ledger and grants, and follow
 [Prisma recovery](../../docs/decisions/pri-98-prisma.md#changes-and-recovery). Never retry with
 the database owner or grant extra rights in the pipeline.

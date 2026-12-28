@@ -53,6 +53,10 @@ check_retirement() {
     expect "$role no longer has database CREATE" "SELECT has_database_privilege('$role',current_database(),'CREATE')" f
     expect "Owner cannot switch into $role" "SELECT pg_has_role('bootstrap_owner','$role','SET')" f
   done
+  expect 'Installer has no database CREATE' \
+    "SELECT has_database_privilege('principle_schema_installer',current_database(),'CREATE')" f
+  expect 'Schema owners have no installer membership' \
+    "SELECT count(*) FROM pg_auth_members WHERE roleid='principle_schema_installer'::regrole AND NOT admin_option" 0
   expect 'Owner has no ledger read grant' \
     "SELECT has_table_privilege('bootstrap_owner','public._prisma_migrations','SELECT')" f
 }
@@ -118,7 +122,7 @@ configure_once() {
   reject_identity 'Configuration checks the approved database' "$script" bootstrap_owner "$owner_oid" 0
   sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
   expect_rejection 'Configuration rolls back both grants if CREATE remains' \
-    'Retire schema creation privileges' "$script"
+    'Unexpected schema creation privileges' "$script"
   expect 'Failed configuration leaves no role switches' \
     "SELECT count(*) FROM pg_auth_members WHERE member = 'principle_staging_migrator'::regrole" 0
   sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_audit_owner'

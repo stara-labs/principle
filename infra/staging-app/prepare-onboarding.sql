@@ -49,7 +49,12 @@ BEGIN
   END LOOP;
 END $$;
 
-GRANT CREATE ON DATABASE principle_staging TO principle_access_owner, principle_audit_owner;
+-- Keep the initial job's CREATE separate from the two standing role switches.
+-- The migrator cannot inherit or SET the installer, even via a schema owner.
+CREATE ROLE principle_schema_installer NOLOGIN;
+GRANT CREATE ON DATABASE principle_staging TO principle_schema_installer;
+GRANT principle_schema_installer TO principle_access_owner, principle_audit_owner
+  WITH INHERIT TRUE, SET FALSE, ADMIN FALSE;
 GRANT principle_access_owner, principle_audit_owner TO principle_staging_migrator
   WITH INHERIT FALSE, SET TRUE;
 COMMIT;

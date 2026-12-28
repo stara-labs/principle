@@ -8,6 +8,13 @@ source tests/ops/onboarding-scripts.sh
 
 install_previous_release() {
   owner_script staging-app/prepare-onboarding.sql
+  # Model the existing pre-PRI-99 grant layout, including no installer role.
+  sql -U bootstrap_owner <<'SQL'
+REVOKE CREATE ON DATABASE principle_staging FROM principle_schema_installer;
+REVOKE principle_schema_installer FROM principle_access_owner, principle_audit_owner;
+DROP ROLE principle_schema_installer;
+GRANT CREATE ON DATABASE principle_staging TO principle_access_owner, principle_audit_owner;
+SQL
   # Only the fixture uses the bare CLI. Copy an ordered prefix inside the
   # disposable container so neither the packaged files nor the ledger are edited.
   tools sh -ec '
@@ -65,6 +72,12 @@ check_preflight() {
   sql -U bootstrap_owner -c 'GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE'
   reject_upgrade 'unretired database owner role switch'
   sql -U bootstrap_owner -c 'REVOKE SET OPTION FOR principle_access_owner FROM CURRENT_USER'
+  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_staging_runtime'
+  reject_upgrade 'runtime database CREATE'
+  sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_staging_runtime'
+  fixture_sql 'GRANT USAGE ON SCHEMA protected_audit TO principle_staff_sender'
+  reject_upgrade 'unexpected staff audit access'
+  fixture_sql 'REVOKE USAGE ON SCHEMA protected_audit FROM principle_staff_sender'
   sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
   reject_upgrade 'unretired database CREATE'
   owner_script staging-app/retire-onboarding-grants.sql

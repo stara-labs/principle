@@ -23,11 +23,12 @@ function checkFile(name: string) {
   return readFile(new URL('../checks/' + name, import.meta.url), 'utf8');
 }
 
-const [target, authority, history, catalog, expected, checks] = await Promise.all([
+const [target, authority, history, catalog, expected, checks, readiness] = await Promise.all([
   checkFile('target.sql'), checkFile('migration-access.sql'),
   checkFile('history.sql'), checkFile('catalog.sql'),
   checkFile('catalog.json').then(value => JSON.parse(value) as Record<string, string>),
   Promise.all(['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile)),
+  checkFile('readiness.sql'),
 ]);
 
 function requireState(valid: boolean) {
@@ -49,17 +50,26 @@ async function pendingMigrations(db: Database) {
   // Never extend an existing ledger while bootstrap privileges remain.
   const pending = files.slice(rows.length);
   requireState(!state.creating_schemas || pending.length === 0);
+  // An upgrade must start with the previous release's restricted baseline.
+  // The catalog changes during deploy, so compare it only after Prisma exits.
+  if (pending.length) await verifyPermissions(db);
   return pending;
+}
+
+async function verifyPermissions(db: Database) {
+  for (const check of checks) {
+    const { rows: [state] } = await db.query(check);
+    requireState(state.valid === true);
+  }
 }
 
 async function verifySchema(db: Database) {
   requireState((await pendingMigrations(db)).length === 0);
   const { rows: [actual] } = await db.query(catalog);
   requireState(isDeepStrictEqual(actual.catalog, expected));
-  for (const check of checks) {
-    const { rows: [state] } = await db.query(check);
-    requireState(state.valid === true);
-  }
+  await verifyPermissions(db);
+  const { rows: [record] } = await db.query(readiness);
+  requireState(record.valid === true);
 }
 
 export { pendingMigrations, verifySchema };

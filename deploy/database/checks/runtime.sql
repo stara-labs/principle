@@ -6,8 +6,7 @@ WITH managed AS (
 ), runtime AS (
   SELECT * FROM pg_roles WHERE rolname = 'principle_staging_runtime'
 )
-SELECT (SELECT count(*) = 1 FROM public.database_readiness WHERE id = 1)
-  AND (SELECT count(*) = 3 AND bool_and(relkind = 'r' AND relpersistence = 'p'
+SELECT (SELECT count(*) = 3 AND bool_and(relkind = 'r' AND relpersistence = 'p'
     AND relowner = current_user::regrole AND NOT (relrowsecurity OR relforcerowsecurity OR relhasrules)) FROM managed)
   AND NOT EXISTS (
     SELECT FROM pg_inherits WHERE inhparent IN (SELECT oid FROM managed) OR inhrelid IN (SELECT oid FROM managed)
