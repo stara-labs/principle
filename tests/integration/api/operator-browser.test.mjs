@@ -5,6 +5,8 @@ import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
 import { verifiedAssignments } from '../fixtures/operator/approvals.ts';
 import { origin, serveOperator, setupKey } from '../fixtures/operator/identity.mjs';
 
+const keySelector = 'textarea#setup-key';
+
 async function snapshot(page, state) {
   if (process.env.CAPTURE_OPERATOR !== '1') return;
   const root = 'docs/engineering/evidence/pri-84/';
@@ -13,7 +15,7 @@ async function snapshot(page, state) {
     await page.evaluate(() => globalThis.document.fonts.ready);
     await page.screenshot({
       path: root + state + '-' + colorScheme + '.jpg', quality: 88, fullPage: true,
-      mask: [page.locator('code')], maskColor: '#777777',
+      mask: [page.locator(keySelector)], maskColor: '#777777',
     });
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -117,13 +119,34 @@ async function mismatchedAccount(t, browser, fixture) {
   await t.test('a different signed UID stops at the issuer before Google enrollment', () =>
     assert.deepEqual(posts, ['/v1/accounts:signInWithPassword', '/internal/sign-in/setup']));
   await t.test('denial leaves no setup key on screen', async () =>
-    assert.equal(await page.locator('code').count(), 0));
+    assert.equal(await page.locator(keySelector).count(), 0));
 }
 
 async function startSetup(page) {
   await page.goto(origin + '/internal/sign-in');
   await submitPassword(page);
   await page.getByRole('heading', { name: 'Set up your authenticator' }).waitFor();
+}
+
+async function expiredSetup(t, browser, fixture) {
+  const { context, page, posts } = await openOperator(t, browser, fixture, { setup: true });
+  await page.clock.install();
+  await startSetup(page);
+  await t.test('the staging banner limits synthetic delivery to invitations', async () =>
+    assert.equal(await page.locator('header strong').textContent(), 'Staging · Synthetic invitations only'));
+  await page.getByLabel('Setup code').press('Shift+Tab');
+  await t.test('Shift+Tab reaches the manual setup key', async () =>
+    assert.equal(await page.locator(keySelector).evaluate(el => el.matches(':focus')), true));
+
+  const beforeExpiry = posts.length;
+  await page.clock.fastForward(301_000);
+  await page.getByRole('alert').filter({ hasText: 'Setup expired.' }).waitFor();
+  await t.test('expiry removes the focused setup key', async () =>
+    assert.equal(await page.locator(keySelector).count(), 0));
+  await t.test('expiry sends no further request to enroll or sign in', () =>
+    assert.equal(posts.length, beforeExpiry));
+  await t.test('expiry leaves the operator without a cookie', async () =>
+    assert.equal((await context.cookies()).length, 0));
 }
 
 async function submitSetup(page) {
@@ -133,17 +156,29 @@ async function submitSetup(page) {
 }
 
 async function verifySetupScreen(t, page) {
+  const key = page.locator(keySelector);
   const code = page.getByLabel('Setup code');
-  await code.waitFor();
-  await t.test('keyboard focus advances to the setup code', async () =>
-    assert.equal(await code.evaluate(el => el.matches(':focus')), true));
-  const key = page.locator('code');
   await key.waitFor();
-  assert.equal((await key.textContent()).replaceAll(' ', '') === setupKey, true,
-    'The supplied key must appear inside the masked field before capture');
-  assert.equal(await code.inputValue() === '', true, 'Only capture the empty setup field');
+  assert.ok(await key.inputValue() === setupKey, 'The supplied key must be inside the masked field before capture');
+  assert.ok(await code.inputValue() === '', 'Only capture the empty setup field');
   await snapshot(page, 'operator-setup');
-  await page.setViewportSize({ width: 320, height: 640 });
+
+  await page.setViewportSize({ width: 320, height: 400 });
+  await page.evaluate(() => { globalThis.document.documentElement.style.fontSize = '200%'; });
+  const heading = page.getByRole('heading', { name: 'Set up your authenticator', level: 1 });
+  await t.test('setup begins with focus on the instructions heading', async () =>
+    assert.equal(await heading.evaluate(el => el.matches(':focus')), true));
+  await page.keyboard.press('Tab');
+  await t.test('Tab reaches the labeled setup key before the code', async () =>
+    assert.equal(await key.and(page.getByLabel('Setup key', { exact: true })).evaluate(el => el.matches(':focus')), true));
+  await t.test('the setup key is read-only', async () =>
+    assert.equal(await key.evaluate(el => el.readOnly), true));
+  await page.keyboard.press('ControlOrMeta+a');
+  await t.test('select all reaches the entire key without using the clipboard', async () =>
+    assert.deepEqual(await key.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, setupKey.length]));
+  await page.keyboard.press('Tab');
+  await t.test('Tab advances from the key to the setup code', async () =>
+    assert.equal(await code.evaluate(el => el.matches(':focus')), true));
   await page.emulateMedia({ forcedColors: 'active' });
   await t.test('the setup key fits on a narrow screen', async () =>
     assert.equal(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), true));
@@ -152,6 +187,7 @@ async function verifySetupScreen(t, page) {
   await submitSetup(page);
   await page.getByText('Authenticator added. Sign in again with your password and a new code.').waitFor();
   await page.emulateMedia({ forcedColors: 'none' });
+  await page.evaluate(() => { globalThis.document.documentElement.style.fontSize = ''; });
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
@@ -170,7 +206,7 @@ async function firstAuthenticator(t, browser, fixture) {
       '/internal/sign-in/setup', '/v2/accounts/mfaEnrollment:finalize',
     ]));
   await t.test('setup never navigates to the panel', () => assert.equal(page.url(), origin + '/internal/sign-in'));
-  assert.equal(await page.locator('code').count(), 0, 'Setup key must be removed before capturing confirmation');
+  assert.equal(await page.locator(keySelector).count(), 0, 'Setup key must be removed before capturing confirmation');
   await t.test('setup sets no operator cookie', async () => assert.equal((await context.cookies()).length, 0));
   await t.test('setup creates no database session for this operator', async () => {
     const rows = await fixture.admin.query('SELECT FROM firm_access.operator_sessions WHERE actor_id = $1', [actor]);
@@ -186,7 +222,7 @@ async function firstAuthenticator(t, browser, fixture) {
   await t.test('the stale tab stops at the issuer without submitting another enrollment', () =>
     assert.deepEqual(pendingPosts, ['/internal/sign-in/setup']));
   await t.test('the stale tab clears the setup key on denial', async () =>
-    assert.equal(await pending.locator('code').count(), 0));
+    assert.equal(await pending.locator(keySelector).count(), 0));
 
   // Stay in the same tab. A reload could conceal stale setup state.
   const afterSetup = posts.length;
@@ -241,6 +277,7 @@ async function checkBrowser(t, fixture) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   await t.test('setup must match the approved operator', child => mismatchedAccount(child, browser, fixture));
+  await t.test('idle setup expires without access', child => expiredSetup(child, browser, fixture));
   await t.test('first authenticator and fresh sign-in', child => firstAuthenticator(child, browser, fixture));
   await t.test('returning operator, invitation and sign-out', child => returningOperator(child, browser, fixture));
 }

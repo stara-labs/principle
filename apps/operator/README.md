@@ -4,8 +4,9 @@
 
 Named Principle operators use this separate web service to issue or replace a
 first administrator invitation and manage released features for assigned firms.
-Its staging profile supports synthetic delivery only. The customer application
-does not host these pages.
+Staging invitations use a synthetic sink. Google’s notification when an
+operator enrolls an authenticator is separate. The customer application does
+not host these pages.
 
 ```mermaid
 ---

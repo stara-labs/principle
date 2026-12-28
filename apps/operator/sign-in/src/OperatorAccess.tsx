@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type FormEvent } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { confirmSetup, loadOperator, signIn, signOut, verifyPassword, type Operator, type PasswordStep } from './authentication';
 import styles from './OperatorAccess.module.css';
 
@@ -32,7 +32,7 @@ function useSignIn(page: AbortSignal) {
   useEffect(() => {
     if (step.kind !== 'setup') return;
     const timer = setTimeout(() => {
-      setStep({ kind: 'failed', message: 'Setup expired. Start over to request a new key.' });
+      setStep({ kind: 'failed', message: 'Setup expired. Start over to check access or contact your administrator.' });
     }, step.setup.expiresAtMs - Date.now());
     return () => clearTimeout(timer);
   }, [step]);
@@ -92,7 +92,9 @@ function SignInForm({ step, field, busy, submit }: FormProps) {
       <p className={styles.setup} id="setup">
         In your authenticator app, add a time-based account using this setup key. Keep the key private.
       </p>
-      <code tabIndex={0} aria-describedby="setup">{step.setup.key}</code>
+      <label htmlFor="setup-key">Setup key</label>
+      <textarea id="setup-key" value={step.setup.key} readOnly rows={3} spellCheck={false}
+        autoComplete="off" autoCorrect="off" translate="no" aria-describedby="setup" />
     </>}
     <form key={step.kind} onSubmit={submit} method="post">
       {step.kind === 'password' && <>
@@ -105,8 +107,8 @@ function SignInForm({ step, field, busy, submit }: FormProps) {
         <label htmlFor="code">{prompt.label}</label>
         <p id="instruction">{prompt.instruction}</p>
         <input ref={field} id="code" type="text" inputMode="numeric" autoComplete="one-time-code"
-          pattern="[0-9]{6}" required disabled={busy} autoFocus
-          aria-describedby={step.kind === 'setup' ? 'operator setup instruction' : 'operator instruction'} />
+          pattern="[0-9]{6}" required disabled={busy} autoFocus={step.kind === 'code'}
+          aria-describedby="operator instruction" />
         <div className={styles.actions}>
           <button disabled={busy} type="submit">{prompt.button}</button>
           {!busy && <StartOver />}
@@ -125,8 +127,15 @@ function signInStatus(step: Step, busy: boolean) {
 
 function SignIn({ page }: AccessProps) {
   const { step, ...form } = useSignIn(page);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    // At high zoom, jumping straight to the code field hides the setup instructions.
+    if (step.kind === 'setup') heading.current?.focus();
+  }, [step.kind]);
   return <>
-    <h1>{step.kind === 'setup' ? 'Set up your authenticator' : 'Operator sign-in'}</h1>
+    <h1 tabIndex={-1} ref={heading}>
+      {step.kind === 'setup' ? 'Set up your authenticator' : 'Operator sign-in'}
+    </h1>
     {step.kind === 'failed' && <>
       <p role="alert">{step.message}</p>
       <StartOver />

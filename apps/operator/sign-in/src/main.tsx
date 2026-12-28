@@ -15,7 +15,7 @@ root.render(
   <main className={styles.panel}>
     <header>
       <span>Principle</span>
-      <strong>Staging · Synthetic delivery only</strong>
+      <strong>Staging · Synthetic invitations only</strong>
     </header>
     {logout ? <SignOut page={page.signal} /> : <SignIn page={page.signal} />}
   </main>,

@@ -175,7 +175,12 @@ cannot reset a lost authenticator or add another one.
 
 1. Before opening access, approve the exact IAP subject, verified work email,
    tenant UID and database actor. Establish the password privately. Keep
-   self-service signup and deletion off. Confirm the account has no factors.
+   self-service signup and deletion off. Verify `enableEmailLinkSignin=false`
+   on the [operator tenant](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v2/projects.tenants).
+   Firebase’s [password provider ID](https://firebase.google.com/docs/reference/js/auth.emailauthprovider)
+   also covers email links. Confirm the account is new and has no factors.
+   A current account read cannot establish prior enrollment history. Handle
+   a lost or removed factor through approved recovery.
    Obtain approval for [Google’s enrollment notification](https://firebase.google.com/docs/reference/js/auth.multifactoruser#multifactoruserenroll)
    to the operator. The synthetic invitation sink does not intercept it.
 2. With release approval, pin the optional `setupExpiresAt` on that operator

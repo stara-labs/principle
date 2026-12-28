@@ -56,13 +56,13 @@
   font: var(--principle-type-control-label);
 }
 
-.panel :is(input, button) {
+.panel :is(input, textarea, button) {
   border: 1px solid var(--principle-color-text-muted);
   border-radius: var(--principle-radius-control);
   padding: 0 var(--principle-button-padding-inline);
 }
 
-.panel input {
+.panel :is(input, textarea) {
   display: block;
   background: var(--principle-color-surface-primary);
   color: inherit;
@@ -102,14 +102,14 @@
   .panel :focus-visible { outline-color: Highlight; }
 }
 
-.panel .setup { margin-top: var(--principle-space-4); }
-.panel code {
-  display: block;
-  margin-top: var(--principle-space-2);
-  padding: var(--principle-space-3);
-  border: 1px solid var(--principle-color-border-strong);
-  border-radius: var(--principle-radius-control);
+.panel .setup { margin-block: var(--principle-space-4) var(--principle-space-3); }
+.panel textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  padding-block: var(--principle-space-2);
+  margin-bottom: var(--principle-space-4);
   font: 500 .875rem/1.5 ui-monospace, monospace;
   letter-spacing: .08em;
-  user-select: all;
+  overflow-wrap: anywhere;
+  resize: vertical;
 }
