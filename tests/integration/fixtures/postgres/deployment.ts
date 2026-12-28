@@ -5,14 +5,14 @@ import type { Pool } from 'pg';
 
 const run = promisify(execFile);
 const loginNames = [
-  'principle_staging_migrator', 'principle_staging_runtime',
+  'principle_integration_migrator', 'principle_staging_runtime',
   'principle_staff_issuer', 'principle_staff_observer', 'principle_staff_sender',
 ] as const;
 type LoginName = typeof loginNames[number];
 type Database = 'principle_integration' | 'invite_test';
 
-// Cluster roles are shared by both disposable databases. Only the verified
-// fixture administrator runs this setup. Each deployment uses the migrator.
+// Only the verified fixture administrator creates these shared cluster roles.
+// Use a local migrator because the staging login is bound to one database.
 async function createDeployment(cluster: Pool, connection: string) {
   const credentials = new Map<LoginName, string>();
   for (const name of loginNames) {
@@ -23,7 +23,7 @@ async function createDeployment(cluster: Pool, connection: string) {
   await cluster.query(`
     CREATE ROLE principle_access_owner NOLOGIN;
     CREATE ROLE principle_audit_owner NOLOGIN;
-    GRANT principle_access_owner, principle_audit_owner TO principle_staging_migrator
+    GRANT principle_access_owner, principle_audit_owner TO principle_integration_migrator
       WITH INHERIT FALSE, SET TRUE`);
 
   function url(name: LoginName, database: Database) {
@@ -36,13 +36,13 @@ async function createDeployment(cluster: Pool, connection: string) {
 
   async function prepare(db: Pool, database: Database) {
     await db.query(`
-      GRANT CREATE ON SCHEMA public TO principle_staging_migrator;
+      GRANT CREATE ON SCHEMA public TO principle_integration_migrator;
       GRANT CREATE ON DATABASE ${database} TO principle_access_owner, principle_audit_owner`);
   }
 
   async function deploy(database: Database, action: 'migrate' | 'seed') {
     await run(process.execPath, ['deploy/database/src/migrate.ts', action], {
-      env: { PATH: process.env.PATH, DATABASE_URL: url('principle_staging_migrator', database) },
+      env: { PATH: process.env.PATH, DATABASE_URL: url('principle_integration_migrator', database) },
       timeout: 60_000,
     });
   }

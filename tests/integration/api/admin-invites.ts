@@ -44,7 +44,7 @@ async function activate(db: pg.Pool) {
 }
 
 async function checkMigrationAndRoles(t: TestContext, db: pg.Pool, connect: (name: LoginName) => pg.Pool) {
-  const runner = connect('principle_staging_migrator');
+  const runner = connect('principle_integration_migrator');
   const issuer = connect('principle_staff_issuer');
   const observer = connect('principle_staff_observer');
   const sender = connect('principle_staff_sender');

@@ -16,13 +16,18 @@ migration_execution() {
       ]
     } as $container |
     {
-      metadata:{annotations:{
+      metadata:{labels:{
+        "run.googleapis.com/job":"principle-staging-app-migration",
+        "run.googleapis.com/jobUid":"fixture-uid",
+        "run.googleapis.com/jobGeneration":"67"
+      },annotations:{
         "run.googleapis.com/secrets":"fixture-alias:projects/\($project)/secrets/principle-staging-prisma-migration-database-url",
         "run.googleapis.com/network-interfaces":([{network:"principle-staging-app",subnetwork:"principle-staging-app-central"}] | tojson),
         "run.googleapis.com/vpc-access-egress":"private-ranges-only"
       }},
+      status:{conditions:[{type:"Completed",status:"True"}],succeededCount:1},
       spec:{taskCount:1,parallelism:1,template:{spec:{
-        maxRetries:0,
+        maxRetries:0,timeoutSeconds:"300",
         serviceAccountName:"stage-app-migration@principle-staging-202611.iam.gserviceaccount.com",
         containers:[$container]
       }}}
@@ -32,6 +37,16 @@ migration_execution() {
     account) jq '.spec.template.spec.serviceAccountName = "other@example.test"';;
     command) jq '.spec.template.spec.containers[0].command = ["node"]';;
     image) jq '.spec.template.spec.containers[0].image = "other"';;
+    working-dir) jq '.spec.template.spec.containers[0].workingDir = "/other"';;
+    volumes) jq '.spec.template.spec.volumes = [{name:"other"}]';;
+    mount) jq '.spec.template.spec.containers[0].volumeMounts = [{name:"other",mountPath:"/other"}]';;
+    extra-env) jq '.spec.template.spec.containers[0].env += [{name:"EXTRA",value:"unexpected"}]';;
+    timeout) jq '.spec.template.spec.timeoutSeconds = "900"';;
+    other-job) jq '.metadata.labels["run.googleapis.com/job"] = "other-job"';;
+    replaced) jq '.metadata.labels["run.googleapis.com/jobUid"] = "other-uid"';;
+    edited) jq '.metadata.labels["run.googleapis.com/jobGeneration"] = "68"';;
+    unfinished) jq '.status.conditions[0].status = "Unknown"';;
+    missing-result) jq 'del(.status.succeededCount)';;
     task-count) jq '.spec.taskCount = 2';;
     parallelism) jq '.spec.parallelism = 2';;
     retries) jq '.spec.template.spec.maxRetries = 1';;
@@ -81,7 +96,8 @@ case "$2 $3 $4" in
   "jobs describe principle-staging-app-migration")
     if [[ " $* " == *" --format=json "* ]]; then
       [[ "${FIXTURE_READ:-ok}" == ok ]] || exit 1
-      migration_execution "${FIXTURE_JOB_TARGET-$MIGRATION_INSTANCE}" "${FIXTURE_JOB_DRIFT:-none}" | jq '{spec:{template:.}}'
+      migration_execution "${FIXTURE_JOB_TARGET-$MIGRATION_INSTANCE}" "${FIXTURE_JOB_DRIFT:-none}" |
+        jq '{metadata:{uid:"fixture-uid",generation:67},spec:{template:del(.metadata.labels,.status)}}'
     else echo "$4"; fi;;
   "jobs describe principle-staging-app-smoke")
     if [[ " $* " == *" --format=value(spec.template.spec.template.spec.containers[0].image) "* ]]; then
@@ -89,6 +105,7 @@ case "$2 $3 $4" in
     else echo "$4"; fi;;
   "jobs update principle-staging-app-smoke") :;;
   "jobs execute principle-staging-app-migration")
+    if [[ "${FIXTURE_EXECUTION_DRIFT:-none}" == empty ]]; then exit 0; fi
     [[ "${FIXTURE_MIGRATE:-pass}" == pass ]] || exit 1
     migration_execution "${FIXTURE_EXECUTION_TARGET-$MIGRATION_INSTANCE}" "${FIXTURE_EXECUTION_DRIFT:-none}";;
   "services update principle-staging-app")

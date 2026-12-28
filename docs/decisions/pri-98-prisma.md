@@ -79,6 +79,11 @@ then repeat status and the app checks. Operator access and credentials need
 separate authorization. Do not retire the original target until recovery and
 the replacement have been verified.
 
+**PRI-99 update.** The procedure above covers the initial rebuild. After
+successful installation and cleanup, [configure migration access once](../../infra/staging-app/private-db-bootstrap.md#configure-migration-access-once).
+The [repeatable migration standard](../engineering/standards.md#repeatable-migrations)
+supersedes temporary grant windows for later upgrades, including migration 21.
+
 ### Updating Prisma
 
 Upgrade the client, adapter and CLI together. Prisma 7.10.1 pins two

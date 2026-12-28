@@ -82,13 +82,18 @@ Record these results separately. A successful backup leaves recovery unverified.
   Pause and drain releases. Check the exact private target, cutover plan,
   dedicated Prisma tools pin and approved compatible app revision. Hold
   releases on mismatch. Keep an intact recovery target during transition.
-- [ ] **Before onboarding migration.** Rehearse on an empty PostgreSQL 17
+- [ ] **Before first installation.** Rehearse on an empty PostgreSQL 17
   instance with a dedicated non-superuser owner. Check catalog and owner
   identity, role memberships, temporary privileges and bootstrap preconditions.
   Verify the Prisma deploy, repeat status, isolated seed and denial contracts.
   Retire all temporary authority even after failure. Prove a broken migration
   rolls back its transaction, blocks reuse and leaves prior work intact.
   Verify the private job, runtime and operator grants again after retirement.
+- [ ] **Before a routine upgrade.** Verify the [source and digest](../../infra/staging-app/README.md#independent-migration-image-pri-84),
+  [standing grants](standards.md#repeatable-migrations) and absence of
+  database CREATE. Rehearse the pending migration and rerun as the migrator.
+  Check for unchanged prior history, rows and permissions. Prove grant drift
+  stops the job before it writes a migration attempt.
 - [ ] Rehearse failures in an approved disposable environment. For the first
   rebuild, qualify the old revision, its original database and still-valid
   credentials together. It cannot serve the replacement. For subsequent

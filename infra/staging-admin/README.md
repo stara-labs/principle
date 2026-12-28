@@ -192,10 +192,12 @@ Require separate owner approval for each live change. No apply in CI.
    The VPC and subnet keep their original names. Reject an old instance in
    the pinned configuration even when the database name matches. Require [recovery evidence](../staging-app/private-db-bootstrap.md#approve-the-development-rebuild)
    and [staff login administration](../staging-app/private-db-bootstrap.md#staff-login-administration).
-   Follow the [owner procedure](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade).
-   Require the dedicated migration job, temporary grant retirement on every
-   exit and a successful rerun without elevated rights. Recheck the exact
-   instance in the admin connector condition. Stop on any mismatch.
+   On a fresh database follow the [initial installation](../staging-app/private-db-bootstrap.md#prepare-the-onboarding-upgrade)
+   and retire temporary grants on every exit. Require [standing migrator access](../staging-app/private-db-bootstrap.md#configure-migration-access-once)
+   before operator setup or upgrades. Verify the two SET-only memberships,
+   absence of database CREATE and a successful dedicated job rerun as the
+   migrator. Recheck the exact instance in the admin connector condition.
+   Stop on any mismatch.
    On a new database, separately approve [bootstrap.sql](bootstrap.sql).
    Never repeat this bootstrap on an existing panel installation.
    It validates the same owner and database, uses temporary role switching and
@@ -315,8 +317,9 @@ decision. Keep raw records in restricted storage.
 2. **Security and Platform** — match the saved plan, job and full repository
    pin `STAGING_PRISMA_DIGEST` to the release receipt. Verify the specific
    instance, role and database OIDs independently, including after any restore.
-   Require evidence that temporary migration rights were retired before
-   approving operator bootstrap and the synthetic sink. Verify a separate
+   Check that installation rights were retired and the migrator retains
+   only the approved memberships before approving operator bootstrap, the
+   synthetic sink or issuer setup. Verify a separate
    backend login per named operator with no role memberships or direct
    business, session or evidence table access. Record negative viewer,
    customer, expired-session and wrong-actor checks.

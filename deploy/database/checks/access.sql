@@ -1,6 +1,6 @@
 -- Inspect only the catalogs. No read access to protected rows is required.
 WITH namespaces AS (
-  SELECT oid, nspowner, nspname FROM pg_namespace
+  SELECT oid, nspowner, nspname, nspacl FROM pg_namespace
   WHERE (nspname, nspowner) IN (
     ('firm_access', 'principle_access_owner'::regrole),
     ('protected_audit', 'principle_audit_owner'::regrole)
@@ -19,6 +19,10 @@ WITH namespaces AS (
   WHERE a.grantee <> r.proowner
 )
 SELECT (SELECT count(*) = 2 FROM namespaces)
+  AND NOT EXISTS (
+    SELECT FROM namespaces n, LATERAL aclexplode(n.nspacl) g
+    WHERE g.grantee <> n.nspowner AND g.privilege_type = 'CREATE'
+  )
   AND has_schema_privilege('principle_audit_owner','firm_access','USAGE')
   AND has_schema_privilege('principle_access_owner','protected_audit','USAGE')
   AND NOT EXISTS (

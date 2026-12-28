@@ -53,6 +53,10 @@ check_retirement() {
     expect "$role no longer has database CREATE" "SELECT has_database_privilege('$role',current_database(),'CREATE')" f
     expect "Owner cannot switch into $role" "SELECT pg_has_role('bootstrap_owner','$role','SET')" f
   done
+  expect 'Installer has no database CREATE' \
+    "SELECT has_database_privilege('principle_schema_installer',current_database(),'CREATE')" f
+  expect 'Schema owners have no installer membership' \
+    "SELECT count(*) FROM pg_auth_members WHERE roleid='principle_schema_installer'::regrole AND NOT admin_option" 0
   expect 'Owner has no ledger read grant' \
     "SELECT has_table_privilege('bootstrap_owner','public._prisma_migrations','SELECT')" f
 }
@@ -99,6 +103,38 @@ SQL
   check_retirement
 )
 
+check_standing_access() {
+  local role
+  for role in principle_access_owner principle_audit_owner; do
+    expect "Migrator can switch into $role" "SELECT pg_has_role('principle_staging_migrator','$role','SET')" t
+    expect "Migrator cannot inherit $role" "SELECT pg_has_role('principle_staging_migrator','$role','USAGE')" f
+    expect "Migrator cannot delegate $role" "SELECT admin_option FROM pg_auth_members
+      WHERE member = 'principle_staging_migrator'::regrole AND roleid = '$role'::regrole" f
+    expect "Database CREATE retired for $role" "SELECT has_database_privilege('$role',current_database(),'CREATE')" f
+    expect "Owner cannot switch into $role" "SELECT pg_has_role('bootstrap_owner','$role','SET')" f
+    expect "Runtime cannot assume $role" "SELECT pg_has_role('principle_staging_runtime','$role','SET')" f
+  done
+}
+
+configure_once() {
+  local script=staging-app/configure-migration-access.sql
+  reject_identity 'Configuration checks the approved owner' "$script" bootstrap_owner 0
+  reject_identity 'Configuration checks the approved database' "$script" bootstrap_owner "$owner_oid" 0
+  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
+  expect_rejection 'Configuration rolls back both grants if CREATE remains' \
+    'Unexpected schema creation privileges' "$script"
+  expect 'Failed configuration leaves no role switches' \
+    "SELECT count(*) FROM pg_auth_members WHERE member = 'principle_staging_migrator'::regrole" 0
+  sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_audit_owner'
+
+  sql -U bootstrap_owner -c 'GRANT principle_access_owner TO principle_staging_migrator WITH INHERIT FALSE, SET TRUE'
+  expect_rejection 'Configuration refuses partial grants' 'Unexpected migration authority' "$script"
+  owner_script staging-app/retire-onboarding-grants.sql
+  owner_script "$script"
+  owner_script "$script"
+  check_standing_access
+}
+
 check_operator_setup() {
   local role
   # A conflicting sink name must not leave partial logins or temporary authority.
@@ -107,14 +143,14 @@ check_operator_setup() {
     staging-admin/bootstrap.sql
   expect 'Failed setup rolls back operator roles' "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'principle_staging_operator_%'" 0
   expect 'Failed setup leaves the owner without direct schema usage' "SELECT has_schema_privilege('bootstrap_owner','firm_access','USAGE')" f
-  check_retirement
+  check_standing_access
   fixture_sql 'DROP SCHEMA operator_test'
   owner_script staging-admin/bootstrap.sql
   for role in principle_staging_operator_primary principle_staging_operator_backup principle_staging_operator_observer; do
     expect "$role remains disabled" "SELECT rolcanlogin FROM pg_roles WHERE rolname='$role'" f
   done
   expect 'Successful setup leaves the owner without direct schema usage' "SELECT has_schema_privilege('bootstrap_owner','firm_access','USAGE')" f
-  check_retirement
+  check_standing_access
 }
 
 successful_install() (
@@ -128,9 +164,10 @@ successful_install() (
   installed=$(ledger)
   reject_identity 'Retirement checks the approved owner OID' staging-app/retire-onboarding-grants.sql bootstrap_owner 0
   expect_rejection 'Bootstrap refuses outstanding migration privileges' \
-    'Retire migration privileges before operator setup' staging-admin/bootstrap.sql
+    'Retire schema creation privileges before operator setup' staging-admin/bootstrap.sql
   owner_script staging-app/retire-onboarding-grants.sql
   check_retirement
+  configure_once
   reject_identity 'Bootstrap checks the approved database OID' staging-admin/bootstrap.sql bootstrap_owner "$owner_oid" 0
   check_operator_setup
   tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed'
@@ -141,6 +178,16 @@ successful_install() (
   sample=$(sql -U principle_staging_runtime -c "SELECT label FROM public.synthetic_records WHERE key='sample-return'")
   [[ $sample == 'Sample return' ]] || fail_check 'Customer sample did not match'
   sql -U postgres < tests/ops/operator-sink.sql
+
+  echo 'Explicit suspension removes standing authority and stops subsequent jobs'
+  owner_script staging-app/retire-onboarding-grants.sql
+  check_retirement
+  local action diagnostic
+  for action in migrate status seed; do
+    if diagnostic=$(trap - ERR; migration "$action" 2>&1); then fail_check "$action accepted revoked authority"; fi
+    [[ "$diagnostic" == "Database $action failed." ]] || fail_check "Unexpected suspension diagnostic for $action"
+  done
+  [[ $(ledger) == "$installed" ]] || fail_check 'Suspension changed migration history'
 )
 
 failed_install

@@ -35,6 +35,7 @@
 !deploy/database/prisma/migrations/*/migration.sql
 !deploy/database/checks/*.sql
 !deploy/database/checks/catalog.json
+!deploy/database/checks/grants.json
 !deploy/database/src/migrate.ts
 !deploy/database/src/verify.ts
 !deploy/database/src/seed-demo.ts

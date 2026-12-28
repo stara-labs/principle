@@ -58,6 +58,9 @@ matches_migration_image() {
     .spec.template.spec |
     .serviceAccountName == "stage-app-migration@principle-staging-202611.iam.gserviceaccount.com" and
     (.containers | length == 1) and
+    (.volumes // []) == [] and
+    (.containers[0].volumeMounts // []) == [] and
+    (.containers[0].workingDir // "") == "" and
     .containers[0].image == $digest and
     .containers[0].command == ["sh","-c"] and
     .containers[0].args == ["node src/migrate.ts migrate && node src/migrate.ts seed"]
@@ -83,9 +86,11 @@ matches_migration_target() {
     # Cloud Run maps the secretKeyRef name to a Secret Manager path by alias.
     def migration_secret:
       .metadata.annotations["run.googleapis.com/secrets"] as $binding |
-      [.spec.template.spec.containers[0].env[] | select(.name == "DATABASE_URL" or .valueFrom.secretKeyRef != null)] as $urls |
+      .spec.template.spec.containers[0].env as $env |
+      [$env[] | select(.name == "DATABASE_URL")] as $urls |
       $urls[0].valueFrom.secretKeyRef.name as $alias |
       "principle-staging-prisma-migration-database-url" as $secret |
+      ($env | length == 2) and
       ($alias | test("^[a-zA-Z0-9_-]+$")) and
       $urls == [{name:"DATABASE_URL",valueFrom:{secretKeyRef:{name:$alias,key:$version}}}] and
       ($binding == "\($alias):projects/principle-staging-202611/secrets/\($secret)" or
@@ -93,25 +98,43 @@ matches_migration_target() {
 
     .spec.taskCount == 1 and .spec.parallelism == 1 and
     .spec.template.spec.maxRetries == 0 and
+    (.spec.template.spec.timeoutSeconds | tostring) == "300" and
     (.metadata.annotations | private_network) and migration_secret
   ' <<<"$run" >/dev/null
 }
 
+# Do not accept a successful CLI exit with an empty or ambiguous readback.
+one_record() {
+  jq -cs 'if length == 1 then .[0] else error("Expected one Cloud Run record") end'
+}
+
 advance migration-image
 # Only a reviewed infrastructure change can replace the migration image.
-[[ "${MIGRATION_DIGEST:-}" =~ ^us-central1-docker\.pkg\.dev/principle-staging-202611/staging-app-images/database-tools@sha256:[0-9a-f]{64}$ ]] || exit 1
-job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json | jq -ec '.spec.template')" || exit 1
-matches_migration_image <<<"$job" || exit 1
+bash "$(dirname "$0")/staging-migration-source.sh" verify || exit 1
+job="$(gcloud run jobs describe "$migrate" "${flags[@]}" --format=json | one_record)" || exit 1
+job_uid="$(jq -er '.metadata.uid | select(type == "string" and length > 0)' <<<"$job")" || exit 1
+generation="$(jq -er '.metadata.generation | select(type == "number" and . > 0)' <<<"$job")" || exit 1
+template="$(jq -ec '.spec.template' <<<"$job")" || exit 1
+matches_migration_image <<<"$template" || exit 1
 
 advance database-target
 # A matching old job, service and operator pin still target the wrong database.
 [[ "${MIGRATION_INSTANCE:-}" == "principle-staging-202611:us-central1:principle-staging-prisma" ]] || exit 1
 [[ "${MIGRATION_DB_SECRET_VERSION:-}" =~ ^[1-9][0-9]*$ ]] || exit 1
-matches_migration_target "$job" || exit 1
+matches_migration_target "$template" || exit 1
 jq -ec '.spec.template.spec' <<<"$before" | matches_target || exit 1
 advance migration
 execution="$(gcloud run jobs execute "$migrate" "${flags[@]}" --wait --format=json)"
 advance execution-target
+execution="$(one_record <<<"$execution")" || exit 1
+# The name alone would also match a replaced or edited job.
+jq -e --arg job "$migrate" --arg uid "$job_uid" --arg generation "$generation" '
+  .metadata.labels["run.googleapis.com/job"] == $job and
+  .metadata.labels["run.googleapis.com/jobUid"] == $uid and
+  .metadata.labels["run.googleapis.com/jobGeneration"] == $generation and
+  .status.succeededCount == 1 and
+  [.status.conditions[] | select(.type == "Completed").status] == ["True"]
+' <<<"$execution" >/dev/null || exit 1
 matches_migration_image <<<"$execution" || exit 1
 matches_migration_target "$execution" || exit 1
 migration=confirmed

@@ -170,12 +170,41 @@ function or PostgreSQL-specific behavior. Transaction control belongs in the
 adapter. [Sample reads](../../apps/api/src/database/records.repository.ts)
 show the ordinary path.
 
-Keep credentials and deployment tools out of serving images. Apply migrations
-once through the private tools job. Seed synthetic data separately. Repair
-applied Prisma history with a new migration. The initial development rebuild
-is a one-time decision. Never reset a shared target as routine development.
-Exercise migrations and the actual application entry point on disposable
-PostgreSQL with the intended roles, including failures and denials.
+### Repeatable migrations
+
+Keep credentials and deployment tools out of serving images. Run Prisma
+Migrate through the private tools job. Keep synthetic seed separate. Applied
+migrations are immutable. Ship forward repairs in a new migration. The initial
+development rebuild was a one-time decision. Never reset a shared target as
+routine development.
+
+- **Bootstrap once.** Retire temporary installation rights on every exit.
+  On staging, [configure standing access](../../infra/staging-app/private-db-bootstrap.md#configure-migration-access-once)
+  only after a verified installation. Only `principle_staging_migrator`
+  receives standing SET rights on `principle_access_owner` and `principle_audit_owner`. Both are
+  NOLOGIN roles. Require `SET TRUE, INHERIT FALSE, ADMIN FALSE` on each
+  membership. No standing database CREATE for those three roles.
+- **Upgrade as the migrator.** Check the [tools pin and source](../../infra/staging-app/README.md#independent-migration-image-pri-84)
+  and effective grants before applying changes. Repeat permission checks
+  after Prisma exits. Keep the preflight compatible with the previous schema
+  and avoid holding application table locks across deployment. The
+  [protected table and column grants](../../deploy/database/checks/grants.sql)
+  are verified separately from the final schema. If a migration changes
+  those grants, review and test the previous and resulting permissions
+  explicitly before updating the expected values.
+  Use `SET LOCAL ROLE` inside
+  a transaction for DDL owned by a protected schema role. Reset the role
+  after its work. Hold on drift. Never reopen owner access for a routine
+  upgrade or give switching rights to a person, runtime or panel account.
+- **Protect the job.** Anyone able to change its image or command, override
+  execution, read its credential or act as its service account can affect
+  protected schemas. Treat those capabilities as privileged deployment
+  access. Review effective and inherited grants and require separate approval
+  for changes.
+- **Prove the upgrade.** Exercise fresh install, a pending migration,
+  rerun, failures and denials on disposable PostgreSQL with the intended
+  roles. Verify the [packaged job](testing.md#release-checks) and the application
+  entry point, including preservation of existing rows and grants.
 
 ## Design and frontend
 
