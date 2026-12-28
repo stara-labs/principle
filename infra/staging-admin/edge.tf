@@ -35,7 +35,7 @@ resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
 }
 
 resource "google_iap_web_backend_service_iam_member" "reviewer" {
-  count               = local.enabled * nonsensitive(length(var.operators))
+  count               = local.reviewer_count
   project             = local.project
   web_backend_service = google_compute_backend_service.edge.name
   role                = "roles/iap.httpsResourceAccessor"
@@ -56,6 +56,26 @@ resource "google_compute_url_map" "edge" {
   path_matcher {
     name            = "staging"
     default_service = google_compute_backend_service.edge.id
+
+    dynamic "path_rule" {
+      for_each = local.services_paired ? google_compute_backend_service.issuer : []
+      content {
+        paths   = ["/internal/sign-in", "/internal/sign-in/*"]
+        service = path_rule.value.id
+      }
+    }
+  }
+
+  # Check even bootstrap plans, where there are no services or reviewers.
+  lifecycle {
+    precondition {
+      condition     = var.issuer_release == null || local.services_paired
+      error_message = "Prepare the issuer backend and specify the panel release before releasing the issuer."
+    }
+    precondition {
+      condition     = length(var.operators) == 0 || local.services_paired
+      error_message = "Named access requires both the panel and issuer releases."
+    }
   }
 }
 
@@ -89,6 +109,8 @@ resource "google_compute_global_forwarding_rule" "https" {
   depends_on = [
     google_iap_web_backend_service_iam_member.reviewer,
     google_cloud_run_v2_service_iam_member.iap_invoker,
+    google_iap_web_backend_service_iam_member.issuer_reviewer,
+    google_cloud_run_v2_service_iam_member.issuer_invoker,
   ]
 }
 

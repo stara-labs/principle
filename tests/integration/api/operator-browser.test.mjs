@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
+import { verifiedAssignments } from '../fixtures/operator/approvals.ts';
 import { origin, serveOperator } from '../fixtures/operator/identity.mjs';
 
 async function snapshot(page, state) {
@@ -46,6 +47,36 @@ async function signIn(t, page) {
   await snapshot(page, 'operator-home');
 }
 
+async function inviteAdministrator(t, page, admin, actor) {
+  const recipient = 'first@example.test';
+  const { approve, verify } = verifiedAssignments(admin, actor);
+  const { approval } = await approve(recipient);
+  await verify(approval, 'River CPA');
+  await page.getByRole('button', { name: 'Check status' }).click();
+  const assignment = page.locator('section').filter({ hasText: 'River CPA' });
+  await assignment.getByLabel('Confirm exact work email').fill(recipient);
+  await assignment.getByRole('checkbox').check();
+  await assignment.getByRole('button', { name: 'Create firm and invite administrator' }).press('Enter');
+  await assignment.getByText('Accepted for test delivery').waitFor();
+  await t.test('the named operator sees the new firm ID', async () =>
+    assert.match(await assignment.getByText(/^Firm ID /).textContent(), /^Firm ID [a-f0-9-]{36}$/));
+  await t.test('the assigned recipient has one receipt in the staging sink', async () => {
+    const result = await admin.query(`SELECT FROM operator_test.receipts r
+      JOIN firm_access.initial_handoffs h ON h.attempt = r.attempt
+      JOIN firm_access.invitations i ON i.id = h.invitation_id
+      WHERE i.approval_id = $1 AND i.work_email = $2`, [approval, recipient]);
+    assert.equal(result.rowCount, 1);
+  });
+  await t.test('protected delivery evidence attributes the accepted attempt to the signed-in operator', async () => {
+    const result = await admin.query(`SELECT e.actor_id FROM protected_audit.initial_delivery d
+      JOIN protected_audit.events e USING (receipt_id)
+      JOIN firm_access.initial_handoffs h ON h.reference = d.reference
+      JOIN firm_access.invitations i ON i.id = h.invitation_id
+      WHERE i.approval_id = $1 AND d.outcome = 'accepted'`, [approval]);
+    assert.deepEqual(result.rows, [{ actor_id: actor }]);
+  });
+}
+
 async function checkBrowser(t, fixture) {
   const binding = await registerOperator(t, fixture.admin);
   const { chromium } = await import(process.env.INVITE_BROWSER);
@@ -65,6 +96,7 @@ async function checkBrowser(t, fixture) {
   await t.test('session stays outside JavaScript', () => assert.equal(session.httpOnly, true));
   await t.test('operator cookie requires TLS', () => assert.equal(session.secure, true));
   await t.test('operator cookie is same-site only', () => assert.equal(session.sameSite, 'Strict'));
+  await inviteAdministrator(t, page, fixture.admin, binding.actor);
   await page.getByRole('link', { name: 'Sign out' }).click();
   const confirm = page.getByRole('button', { name: 'Sign out' });
   await confirm.waitFor();

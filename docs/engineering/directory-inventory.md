@@ -176,12 +176,16 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`bootstrap.sql`](../../infra/staging-admin/bootstrap.sql) — `firm_access.approvals`, `firm_access.initial_handoffs`, `firm_access.invitations`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.organizations`, `firm_access.panel_issue`, `firm_access.pending_staff`, `operator_test.receipts`, `operator_test.receive`
 - [`edge.tf`](../../infra/staging-admin/edge.tf)
 - [`federation.tf`](../../infra/staging-admin/federation.tf)
+- [`issuer.tf`](../../infra/staging-admin/issuer.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
 
 ## [`infra/staging-admin/tests`](../../infra/staging-admin/tests/README.md)
 
+- [`bootstrap.tftest.hcl`](../../infra/staging-admin/tests/bootstrap.tftest.hcl)
 - [`contract.tftest.hcl`](../../infra/staging-admin/tests/contract.tftest.hcl)
+- [`paired-release.json`](../../infra/staging-admin/tests/paired-release.json)
+- [`routing.tftest.hcl`](../../infra/staging-admin/tests/routing.tftest.hcl)
 
 ## [`infra/staging-app`](../../infra/staging-app/README.md)
 

@@ -1,8 +1,15 @@
 # Operator infrastructure plans
 
-[contract.tftest.hcl](contract.tftest.hcl) runs mock Google provider plans
-from the [operator root](../main.tf). Use the
-[offline checks](../README.md#check-without-a-cloud-account) from its directory.
+Run the [offline checks](../README.md#check-without-a-cloud-account) from the
+[operator root](../main.tf). Each case plans against a mock Google provider.
+Use `tofu test -filter=tests/contract.tftest.hcl` to repeat just the service checks.
+
+| File | Starting state and expected behavior |
+| --- | --- |
+| [bootstrap.tftest.hcl](bootstrap.tftest.hcl) | Leave both releases unset. The default omits the issuer. With `issuer_bootstrap`, reserve its identity, empty secret container and protected backend for the audience ID. Keep the service, route and access grants absent. |
+| [paired-release.json](paired-release.json) | Synthetic panel and issuer inputs use different image digests and numbered config versions. |
+| [contract.tftest.hcl](contract.tftest.hcl) | Check service ingress, startup, workload identities, secret mounts, deployment grants and instance restrictions. Reject incompatible or mutable pins. |
+| [routing.tftest.hcl](routing.tftest.hcl) | Follow the sign-in paths through IAP to the issuer. Verify matching named admission, then reject incomplete releases and disallowed reviewers. |
 
 ```mermaid
 ---
@@ -15,19 +22,23 @@ config:
     wrappingWidth: 400
 ---
 flowchart TD
-    Inputs["Release and operators"] --> Plan["Mock operator plan"]
-    Plan --> Bootstrap["No service or runtime grants"]
-    Plan --> Protected["IAP and pinned config"]
-    Plan --> Rejected["Expected input error"]
+    Inputs["Release and operator inputs"] --> Plan["Mock operator plan"]
+    Plan --> Bootstrap["Default or issuer bootstrap"]
+    Plan --> Protected["Pinned panel and issuer"]
+    Protected --> Route["Sign-in paths to issuer"]
+    Protected --> Access["Same named users on both backends"]
+    Plan --> Rejected["Expected input or pairing error"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
     class Inputs entry
 ```
 
-The bootstrap checks require no service, config access, reviewer binding
-or SQL grant. The release checks verify load balancer ingress, disabled
-default URL, IAP, the invocation identity, reviewer count, private-range VPC
-egress and the config version. A production image or public
-reviewer must fail. These checks cannot establish effective access or
-qualify a real operator session.
+Distinct synthetic identities, backend IDs and config versions make swaps
+visible. The [edge](../edge.tf) must send only `/internal/sign-in` and its
+descendants to the [issuer](../issuer.tf). The panel remains the default.
+With no named operators, neither backend grants reviewer access.
+
+The plans check declarations only. Verify inherited permissions, issuer
+account-lookup scope, mounted credentials, signed audiences and an actual
+operator session through the [qualification gates](../README.md#ordered-qualification-gates).
