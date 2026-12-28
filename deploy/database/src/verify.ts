@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 
 type Database = Pool | PoolClient;
+type Target = { valid: boolean; initialized: boolean; creating_schemas: boolean };
 type Migration = { name: string; checksum: string; complete: boolean };
 
 const directory = new URL('../prisma/migrations/', import.meta.url);
@@ -22,8 +23,9 @@ function checkFile(name: string) {
   return readFile(new URL('../checks/' + name, import.meta.url), 'utf8');
 }
 
-const [target, history, catalog, expected, checks] = await Promise.all([
-  checkFile('target.sql'), checkFile('history.sql'), checkFile('catalog.sql'),
+const [target, authority, history, catalog, expected, checks] = await Promise.all([
+  checkFile('target.sql'), checkFile('migration-access.sql'),
+  checkFile('history.sql'), checkFile('catalog.sql'),
   checkFile('catalog.json').then(value => JSON.parse(value) as Record<string, string>),
   Promise.all(['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile)),
 ]);
@@ -36,13 +38,18 @@ function requireState(valid: boolean) {
 // reject edited applied files. Verify its ledger against the packaged bytes.
 async function pendingMigrations(db: Database) {
   const [files, { rows: [state] }] = await Promise.all([
-    migrations(), db.query<{ valid: boolean; initialized: boolean }>(target),
+    migrations(), db.query<Target>(target),
   ]);
   requireState(state.valid);
+  await db.query(authority);
   if (!state.initialized) return files;
   const { rows } = await db.query<Migration>(history);
   requireState(rows.length > 0 && isDeepStrictEqual(rows, files.slice(0, rows.length)));
-  return files.slice(rows.length);
+  // A fresh install still has CREATE during its post-deploy checks and seed.
+  // Never extend an existing ledger while bootstrap privileges remain.
+  const pending = files.slice(rows.length);
+  requireState(!state.creating_schemas || pending.length === 0);
+  return pending;
 }
 
 async function verifySchema(db: Database) {

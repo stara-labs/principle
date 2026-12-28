@@ -1,12 +1,15 @@
 # Bootstrap the private staging database
 
-Use the [Prisma baseline](../../docs/decisions/pri-98-prisma.md) only on a fresh
-private PostgreSQL 17 cluster for synthetic development. This is a database
-release procedure. Provisioning operators use the web panel. Keep public IPv4
-and the Cloud SQL Data API disabled.
+Choose the path that matches the independently verified database state.
+Keep public IPv4 and the Cloud SQL Data API disabled. Provisioning operators
+use the web panel and need no database login.
 
-For [retirement](#retire-the-previous-cluster), skip installation. Never
-rerun bootstrap, migration or seed to validate retirement.
+| Starting point | Action |
+| --- | --- |
+| New private PostgreSQL 17 cluster for synthetic development | [Approve the rebuild](#approve-the-development-rebuild) and install the [Prisma baseline](../../docs/decisions/pri-98-prisma.md) once. |
+| Installed database with temporary grants retired, including the 20-migration baseline | [Configure migration access once](#configure-migration-access-once) before the next upgrade. Skip role creation and first install. |
+| Configured database | Use the [routine release](#routine-upgrades) without an owner session. |
+| Stopped original cluster | Use [retirement](#retire-the-previous-cluster) only. Never run bootstrap, migration or seed to validate retirement. |
 
 ## Approve the development rebuild
 
@@ -129,17 +132,29 @@ fails the migration checks. It cannot end existing sessions. Keep releases
 paused until recovery is verified. Never restore a suspect credential to
 satisfy a check.
 
-## Prepare the onboarding upgrade
+## Run an approved owner script
 
-Keep a separate working owner connection for cleanup. Use one reviewed
-checkout and `psql -f` so relative includes resolve. For each authorized step,
-run the following from the repository root with the specified script path
-in `owner_script`. Supply connection settings privately.
+Pause releases and drain queued and running jobs. Independently verify the
+project, instance, database and approved owner and database OIDs. Use the
+[approved private connection](#verify-the-administration-path-before-applying)
+only for the authorized change. Keep a separate owner connection for cleanup.
+Preserve the repository layout when copying scripts. Relative includes
+depend on both the sibling owner check and
+[deploy/database/checks/migration-access.sql](../../deploy/database/checks/migration-access.sql).
+
+From the reviewed checkout root, set `owner_script` to the approved script
+path. Supply connection settings privately.
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -v expected_owner_oid="$owner_oid" \
   -v expected_database_oid="$database_oid" -f "$owner_script"
 ```
+
+## Prepare the onboarding upgrade
+
+Use this procedure only on the fresh destination. Follow the
+[owner script instructions](#run-an-approved-owner-script) for preparation
+and cleanup.
 
 1. **Prepare once.** Use [infra/staging-app/prepare-onboarding.sql](prepare-onboarding.sql).
    The transaction creates two non-login schema owners and three staff roles
@@ -157,22 +172,62 @@ psql -X -v ON_ERROR_STOP=1 -v expected_owner_oid="$owner_oid" \
    Verify the migrator has no membership in either schema owner and neither
    owner retains database CREATE. Repeat cleanup after an interruption.
    Stop on failure. Reconcile actual history, grants and target before any retry.
-4. **Verify without temporary authority.** After success, rerun the same
-   approved job and confirm unchanged history, expected schema, role checks
-   and one sample. Verify that the runtime can read `public.database_readiness`
-   and `public.synthetic_records` but cannot read `public._prisma_migrations`,
-   create objects or write data. Check cold customer readiness and sample
-   responses through the [candidate path](README.md#first-release-sequence).
-5. **Qualify the panel separately.** Only after independent approval use
-   [infra/staging-admin/bootstrap.sql](../staging-admin/bootstrap.sql).
-   This transaction creates disabled operator principals and the synthetic
-   receipt sink. Recheck temporary rights on a fresh connection after success
-   or failure. Verify all operator principals remain NOLOGIN and reverify the
-   tools job after success. Keep access off pending the
-   [admin gates](../staging-admin/README.md#ordered-qualification-gates).
+4. **After a successful install and cleanup**, proceed to the one-time
+   configuration below. Keep releases paused if either step is uncertain.
 
-The [packaged rehearsal](../../tests/ops/migration-runner.test.sh) uses
-disposable PostgreSQL. Never run a test fixture against staging.
+## Configure migration access once
+
+PRI-99 replaces the temporary migration 21 grant window. On an existing
+installation, verify the expected Prisma history, schema owners and prior
+cleanup. For the 20 → 21 upgrade, require 20 successful migrations, migration
+21 still unapplied and no unresolved execution. Do not repeat bootstrap.
+For a new database, complete the [initial installation](#prepare-the-onboarding-upgrade)
+first.
+
+1. Obtain separate approval for the standing grants. Follow the
+   [owner script instructions](#run-an-approved-owner-script) with
+   [infra/staging-app/configure-migration-access.sql](configure-migration-access.sql).
+   The transaction checks the installed ledger owner and schema ownership.
+   It adds both memberships if absent or verifies the existing pair. Stop
+   on partial grants, extra authority or an unexpected owner.
+2. Verify that only `principle_staging_migrator` has standing SET rights
+   on the NOLOGIN roles `principle_access_owner` and `principle_audit_owner`.
+   Require `SET TRUE, INHERIT FALSE, ADMIN FALSE` for both. The database
+   owner retains ADMIN only. Neither schema owner nor the migrator may
+   create schemas in the database. Record the checks and close the owner
+   path, removing all temporary access.
+3. Use the [approved tools pin](README.md#independent-migration-image-pri-84)
+   and the routine release below. Keep the standing grants across releases.
+
+## Routine upgrades
+
+After [release preflight](README.md#independent-migration-image-pri-84),
+run the dedicated job as the migrator. Before Prisma extends the ledger, the
+[runner](../../deploy/database/src/verify.ts) checks the target, applied
+migration checksums, [role grants](../../deploy/database/checks/migration-access.sql)
+and absence of temporary schema creation rights. On failure, hold release
+and promotion, inspect the target, ledger and grants, and follow
+[Prisma recovery](../../docs/decisions/pri-98-prisma.md#changes-and-recovery). Never retry with
+the database owner or grant extra rights in the pipeline.
+
+- Verify the expected history, catalog and synthetic sample. On a rerun
+  require unchanged history and grants. Confirm runtime reads only the
+  approved readiness and sample tables, cannot read the Prisma ledger and
+  cannot create objects or write data. Check cold readiness and sample
+  responses through the [candidate path](README.md#first-release-sequence).
+- Qualify the panel separately under the [admin gates](../staging-admin/README.md#ordered-qualification-gates).
+  Only a new panel installation needs [bootstrap.sql](../staging-admin/bootstrap.sql).
+  Recheck temporary rights on a fresh connection after success or failure.
+  Verify disabled logins and the tools job after successful setup.
+- **Emergency suspension only.** With separate approval, stop callers, drain
+  runs and close active migration sessions. Use the [owner procedure](#run-an-approved-owner-script)
+  with [retire-onboarding-grants.sql](retire-onboarding-grants.sql) and verify
+  both memberships are gone. Subsequent upgrades must stop. Resolve the cause
+  and obtain fresh approval before restoring access.
+
+Rehearse [installation](../../tests/ops/migration-runner.test.sh) and
+[upgrade](../../tests/ops/migration-upgrade.test.sh) on disposable PostgreSQL.
+Never run a test fixture against staging.
 
 ## Retire the previous cluster
 
@@ -291,7 +346,8 @@ out of public logs, PRs and artifacts. Never capture credential values.
 2. Match the completed migration execution to the tools digest, instance,
    database name, database OID, owner and migration login. From that exact
    private target record the verified completed Prisma names and checksums,
-   status, catalog verification and confirmation of temporary grant removal.
+   status, catalog verification, removal of temporary installation grants
+   and confirmation of the approved standing access.
 3. Record the same run and attempt, cold no-traffic revision and app digest,
    runtime identity, numeric secret version, observed instance and database.
    Verify a fresh runtime login against that instance and database, readiness

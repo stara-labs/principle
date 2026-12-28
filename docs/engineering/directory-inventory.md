@@ -191,6 +191,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`.terraform.lock.hcl`](../../infra/staging-app/.terraform.lock.hcl)
 - [`bootstrap-roles.sql`](../../infra/staging-app/bootstrap-roles.sql)
+- [`configure-migration-access.sql`](../../infra/staging-app/configure-migration-access.sql)
 - [`database-access.tf`](../../infra/staging-app/database-access.tf)
 - [`main.tf`](../../infra/staging-app/main.tf)
 - [`prepare-onboarding.sql`](../../infra/staging-app/prepare-onboarding.sql)

@@ -4,17 +4,7 @@ BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
 \ir ../staging-app/verify-onboarding-owner.sql
 
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT FROM pg_roles r WHERE rolname IN ('principle_access_owner', 'principle_audit_owner')
-      AND (pg_has_role('principle_staging_migrator', r.oid, 'MEMBER')
-        OR pg_has_role(current_user, r.oid, 'SET, USAGE')
-        OR has_database_privilege(r.oid, current_database(), 'CREATE'))
-  ) THEN
-    RAISE EXCEPTION 'Retire migration privileges before operator setup';
-  END IF;
-END $$;
+\ir ../../deploy/database/checks/migration-access.sql
 
 -- Resolve protected routines as their owner. The database owner never
 -- receives direct USAGE on firm_access. Temporary rights end before commit.

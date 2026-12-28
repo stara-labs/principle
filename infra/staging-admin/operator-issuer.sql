@@ -4,16 +4,10 @@ BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
 \ir ../staging-app/verify-onboarding-owner.sql
 
+\ir ../../deploy/database/checks/migration-access.sql
+
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM pg_roles r
-      WHERE rolname IN ('principle_access_owner','principle_audit_owner')
-        AND NOT (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
-        AND NOT pg_has_role('principle_staging_migrator', r.oid, 'MEMBER')
-        AND NOT pg_has_role(current_user, r.oid, 'SET, USAGE')
-        AND NOT has_database_privilege(r.oid, current_database(), 'CREATE')) <> 2 THEN
-    RAISE EXCEPTION 'Retire migration privileges before issuer setup';
-  END IF;
   IF NOT EXISTS (SELECT FROM pg_namespace
       WHERE nspname = 'operator_test' AND nspowner = 'principle_access_owner'::regrole)
     OR (SELECT count(*) FROM pg_roles WHERE rolname IN (

@@ -25,6 +25,7 @@ else
   migration migrate
 fi
 owner_script staging-app/retire-onboarding-grants.sql
+owner_script staging-app/configure-migration-access.sql
 owner_script staging-admin/bootstrap.sql
 # Require successful catalog collection before allowing a documentation write.
 expected=deploy/database/checks/catalog.json

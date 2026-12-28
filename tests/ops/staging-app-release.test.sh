@@ -142,6 +142,20 @@ FIXTURE_REGISTRY_DIGEST=unexpected expect_rejection 'unexpected registry digest'
 DIGEST="example.invalid/app@${DIGEST##*@}" expect_rejection 'foreign image' bash scripts/ci/staging-image-handoff.sh
 GITHUB_RUN_ATTEMPT=2 expect_rejection 'repeat run' bash scripts/ci/staging-image-handoff.sh
 EXPECTED_SHA=wrong expect_rejection 'wrong commit' bash scripts/ci/staging-image-handoff.sh
+# The mock consumes the committed archive. The readback must request the
+# independent digest and use the same label that publish-only just built.
+cp "$root/tests/ops/staging-app-docker.sh" "$tmp/docker"
+chmod 700 "$tmp/docker"
+[[ "$(command -v docker)" == "$tmp/docker" ]] || { echo 'Expected local docker fixture' >&2; exit 1; }
+echo 'Publish-only builds checked tools from the committed migration inputs'
+grep -Fq 'bash scripts/ci/staging-migration-source.sh build' .github/workflows/staging-app.yml
+echo 'Publish-only verifies the packaged upgrade path'
+grep -Fq 'bash tests/ops/migration-upgrade.test.sh' .github/workflows/staging-app.yml
+DATABASE_TOOLS_IMAGE=principle-database-tools:checked bash scripts/ci/staging-migration-source.sh build
+for input in package-lock.json deploy/database/checks/target.sql deploy/database/src/migrate.ts; do
+  grep -Fxq "$input" "$tmp/migration-inputs" || { echo "Omitted tools input: $input" >&2; exit 1; }
+done
+grep -Eq '^deploy/database/prisma/migrations/[^/]+/migration.sql$' "$tmp/migration-inputs"
 check_candidate() {
   local expected="$1" attempted="$2" confirmed="$3" migration="$4" result=passed status=0
   shift 4
@@ -161,6 +175,8 @@ rm "$tmp/deployed"
 check_candidate 1 configuration none unconfirmed DIGEST=invalid
 # Both paths execute the job without ever replacing its image.
 for fixture in FIXTURE_READ=fail FIXTURE_ACTION=migrate-onboarding FIXTURE_JOB_IMAGE="$DIGEST" FIXTURE_JOB_DRIFT=account \
+    FIXTURE_JOB_DRIFT=command FIXTURE_JOB_DRIFT=working-dir FIXTURE_JOB_DRIFT=volumes FIXTURE_JOB_DRIFT=mount \
+    FIXTURE_SOURCE=missing FIXTURE_SOURCE=stale FIXTURE_SOURCE=other-platform FIXTURE_SOURCE=failed FIXTURE_SOURCE=empty \
     MIGRATION_DIGEST= MIGRATION_DIGEST="$DIGEST" FIXTURE_JOB_IMAGE="${MIGRATION_DIGEST%:*}:$(printf '%064d' 2)"; do
   : > "$tmp/calls"
   echo "Reject migration drift: $fixture"
@@ -190,14 +206,14 @@ reject_target 'wrong secret project' FIXTURE_SECRET_PROJECT=another
 for drift in MIGRATION_INSTANCE= FIXTURE_SERVICE_TARGET=another FIXTURE_JOB_TARGET=another FIXTURE_JOB_TARGET=; do
   reject_target "$drift" "$drift"
 done
-target_drift=(task-count parallelism retries network egress duplicate-target missing-url duplicate-url alias secret version)
+target_drift=(task-count parallelism retries timeout extra-env network egress duplicate-target missing-url duplicate-url alias secret version)
 for drift in "${target_drift[@]}"; do
   reject_target "$drift" FIXTURE_JOB_DRIFT="$drift"
 done
 check_candidate 1 migration database-target unconfirmed FIXTURE_MIGRATE=fail
 check_candidate 1 execution-target migration unconfirmed FIXTURE_EXECUTION_TARGET=another
 [[ ! -e "$tmp/deployed" ]]
-for drift in account command image "${target_drift[@]}"; do
+for drift in empty account command image working-dir mount volumes other-job replaced edited unfinished missing-result "${target_drift[@]}"; do
   : > "$tmp/calls"
   echo "Reject completed execution drift: $drift"
   check_candidate 1 execution-target migration unconfirmed FIXTURE_EXECUTION_DRIFT="$drift"
@@ -232,6 +248,9 @@ for fixture in FIXTURE_EDGE_READ=denied FIXTURE_NEG_TARGET=marker FIXTURE_EDGE_H
   check_candidate 1 edge-preflight job-preflight unconfirmed "$fixture"
   expect_rejection 'unexpected changes during readback' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
 done
+: > "$tmp/calls"
+check_candidate 1 migration-image edge-preflight unconfirmed FIXTURE_SOURCE=stale
+expect_rejection 'automatic release with stale tools must stop before writes' grep -Eq '^(jobs (update|execute)|services update)' "$tmp/calls"
 : > "$tmp/calls"
 check_candidate 37 candidate-smoke smoke-image confirmed FIXTURE_SMOKE=fail
 rm "$tmp/deployed"

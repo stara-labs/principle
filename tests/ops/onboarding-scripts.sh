@@ -1,11 +1,12 @@
 # Preserve the psql relative includes in the test's disposable database container.
 copy_onboarding_scripts() {
   local container=$1 file
-  docker exec "$container" mkdir /tmp/staging-app /tmp/staging-admin
-  for file in bootstrap-roles verify-onboarding-owner prepare-onboarding retire-onboarding-grants; do
-    docker cp "infra/staging-app/$file.sql" "$container:/tmp/staging-app/"
+  docker exec "$container" mkdir -p /tmp/infra/staging-app /tmp/infra/staging-admin /tmp/deploy/database/checks
+  docker cp deploy/database/checks/migration-access.sql "$container:/tmp/deploy/database/checks/"
+  for file in bootstrap-roles verify-onboarding-owner configure-migration-access prepare-onboarding retire-onboarding-grants; do
+    docker cp "infra/staging-app/$file.sql" "$container:/tmp/infra/staging-app/"
   done
-  docker cp infra/staging-admin/bootstrap.sql "$container:/tmp/staging-admin/"
+  docker cp infra/staging-admin/bootstrap.sql "$container:/tmp/infra/staging-admin/"
 }
 
 sql() {
@@ -30,7 +31,7 @@ expect() {
 owner_script() {
   local file=$1 principal=${2:-bootstrap_owner} owner=${3:-$owner_oid} database=${4:-$database_oid}
   local target=${5:-principle_staging}
-  sql -U "$principal" -d "$target" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/$file"
+  sql -U "$principal" -d "$target" -v expected_owner_oid="$owner" -v expected_database_oid="$database" -f "/tmp/infra/$file"
 }
 
 expect_rejection() {

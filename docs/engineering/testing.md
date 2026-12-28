@@ -273,7 +273,9 @@ job run for the exact PR revision, including the results of `Test API health` an
 ## Release checks
 
 For staging and package changes, run the affected offline tests with Docker,
-Bash and jq. The release guard test uses stubs.
+Bash and jq. The [release guard test](../../tests/ops/staging-app-release.test.sh)
+uses stubs to check the tools image source, job configuration and execution
+before customer promotion.
 
 ```sh
 bash tests/ops/staging-db-roles.test.sh
@@ -294,6 +296,7 @@ its temporary Compose volume. The following tests reuse the local images.
   export DATABASE_TOOLS_IMAGE="$PRI20_APP_IMAGE-tools"
   bash scripts/ci/check-staging-app-image.sh
   bash tests/ops/migration-runner.test.sh
+  bash tests/ops/migration-upgrade.test.sh
   bash tests/ops/staging-onboarding.test.sh
   node tests/ops/app-boundary.mjs "$PRI20_APP_IMAGE" "$DATABASE_TOOLS_IMAGE"
 )
@@ -304,7 +307,11 @@ installation, reruns, privilege and catalog drift, migration history and the
 serving role. Set `ROLLBACK_APP_IMAGE` only to a locally available, Prisma-compatible
 candidate to exercise recovery. The pre-transition service cannot read the new
 schema. The [owner rehearsal](../../tests/ops/staging-onboarding.test.sh)
-checks temporary owner access and retirement on disposable clusters.
+checks temporary owner access and retirement on disposable clusters. The
+[upgrade rehearsal](../../tests/ops/migration-upgrade.test.sh) leaves the last
+migration pending. It checks that missing or excessive grants stop the job
+before a new ledger entry, then runs the packaged upgrade and rerun without
+a further owner session. It compares prior history, rows and grants.
 
 Only the tools image runs migrations. The customer image starts the API or
 runs `node src/staging-smoke.mjs` in the verification job. Keep production

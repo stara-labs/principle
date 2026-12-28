@@ -29,8 +29,9 @@ use that instance.
 | [bootstrap-roles.sql](bootstrap-roles.sql) | Creates the two database roles with login disabled and limits public access. |
 | [verify-onboarding-owner.sql](verify-onboarding-owner.sql) | Checks the signed-off database and owner OIDs inside each owner transaction. |
 | [prepare-onboarding.sql](prepare-onboarding.sql) | Prepares roles and temporary migration grants on an empty staging database. |
-| [retire-onboarding-grants.sql](retire-onboarding-grants.sql) | Revokes migration authority and checks effective rights on completion or abort. |
-| [private-db-bootstrap.md](private-db-bootstrap.md) | Approved owner path, verification and cleanup for the initial private database. |
+| [retire-onboarding-grants.sql](retire-onboarding-grants.sql) | Revokes installation rights on every exit. Also supports approved emergency suspension. |
+| [configure-migration-access.sql](configure-migration-access.sql) | Grants or verifies the migrator’s two explicit role switches after a successful install and cleanup. |
+| [private-db-bootstrap.md](private-db-bootstrap.md) | Initial installation, one-time migration access, routine upgrades and approved retirement. |
 | [tests/](tests/) | Mock release plans, observed workloads, database isolation and invalid inputs. |
 
 Supply `network_name` and `subnet_name` from the
@@ -69,14 +70,15 @@ flowchart TD
     Tools["Database tools"] --> Migration["Migration job"]
     Roles["bootstrap-roles.sql"] -->|Before role creation| Check["verify-onboarding-owner.sql"]
     Prepare["prepare-onboarding.sql"] -->|Before install| Check
-    Retire["retire-onboarding-grants.sql"] -->|After attempt| Check
+    Retire["retire-onboarding-grants.sql"] -->|After install attempt| Check
+    Configure["configure-migration-access.sql"] -->|Once per database| Check
     Check -->|Verify owner and database| DB["Private Prisma database"]
     Service --> Runtime["Runtime role"] --> DB
     Migration --> Migrator["Migrator role"] --> DB
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class App,Tools,Roles,Prepare,Retire entry
+    class App,Tools,Roles,Prepare,Retire,Configure entry
 ```
 
 The smoke job has no database secret. The owner scripts create no tables.
@@ -133,10 +135,14 @@ tofu test
   the environment variable `STAGING_APP_WIF_PROVIDER` with that provider.
   Grant Artifact Registry write only to the app repository and only the
   workload-level permissions needed for these three workloads. Both release
-  identities need only read and execute on migration. Reserve updates for the
-  service and smoke job. Verify effective permissions before cutover. The smoke Job needs execution overrides for the
-  target, not database access. No release identity state-bucket, load balancer,
-  IAP, Cloud SQL administration or marker permissions are needed.
+  identities need registry read and only read and execute on the migration
+  job. Reserve workload updates for the service and smoke job. Execution
+  overrides are for the smoke target only. Keep migration job edits,
+  overrides, migration credential reads and `actAs` on the migration
+  identity outside routine release authority. Verify effective permissions
+  including inherited grants. Require separate approval for access changes.
+  No release identity state-bucket, load balancer, IAP, Cloud SQL
+  administration or marker permissions are needed.
 - The `principle-staging-app-smoke` Job is the candidate caller. It uses the
   approved staging subnet, Direct VPC egress and a service-scoped Run Invoker
   grant. Verify Private Google Access and DNS/routing for the service's
@@ -160,8 +166,10 @@ verify CREATEROLE. The script creates two NOLOGIN
 roles, grants both CONNECT and schema USAGE, limits public schema CREATE
 to the migrator among these roles, and revokes PUBLIC access. Set credentials
 and enable LOGIN separately over the approved private administration path.
-Never pass passwords in command arguments, commit them or save them in state. The two roles must not
-be direct or indirect members of any administrative role.
+Never pass passwords in command arguments, commit them or save them in state. Neither login may
+inherit administrative privileges. After successful installation and cleanup,
+[configure migration access once](private-db-bootstrap.md#configure-migration-access-once).
+Only the migrator receives the two reviewed SET-only memberships.
 
 Test the policy with `bash tests/ops/staging-db-roles.test.sh` at the repo root.
 The test uses a disposable PostgreSQL 17 container with no network and verifies
@@ -212,8 +220,9 @@ workloads and cannot bootstrap an empty environment.
    [job pin](#independent-migration-image-pri-84) and credential references
    before any workload change. Keep public access and promotion off.
 3. Follow the [private owner procedure](private-db-bootstrap.md#apply-and-verify)
-   through migration, seed and grant retirement on the approved fresh
-   cluster only. OpenTofu owns the job image, identities, secret references
+   through initial migration, seed, temporary grant retirement and
+   [standing access verification](private-db-bootstrap.md#configure-migration-access-once)
+   on the approved fresh cluster only. OpenTofu owns the job image, identities, secret references
    and networking. The release workflow owns subsequent customer and smoke
    image changes. The API allows up to 100 seconds for private connector
    setup and login within its 120-second startup probe. That login cannot
@@ -316,6 +325,19 @@ require no planned change to the service, smoke job or their access. Review any 
    staging app candidate** on the reviewed main SHA with **publish-only**.
    Check both test results, immutable tags (`SHA-run-attempt`), registry
    digests and the run receipt. Publication alone cannot authorize cutover.
+
+   The [source check](../../scripts/ci/staging-migration-source.sh) labels
+   the tools image with `tax.principle.migration-source`, a SHA-256 hash of
+   the reviewed commit’s `git ls-tree -r -z` entries for the build inputs
+   listed in that script. The build uses a Git archive of those inputs.
+   Both candidate paths inspect the pinned Linux AMD64 image and compare
+   its label with the candidate commit before executing migrations. Stop
+   on a missing platform, absent label, registry read failure or mismatch.
+   An unlabeled digest cannot qualify for migration 21. Republish and
+   review a fresh pin when any input changes, including the Dockerfile,
+   lockfile, migration SQL or checks. Customer-only changes outside those
+   inputs can reuse the approved digest. The label supplements the immutable
+   pin and independent build review.
 3. **Review the exact plan.** Follow the [Prisma rebuild decision](../../docs/decisions/pri-98-prisma.md)
    and [private owner procedure](private-db-bootstrap.md) for any initial
    installation. For a tools upgrade, drain executions and hold every
@@ -332,8 +354,11 @@ require no planned change to the service, smoke job or their access. Review any 
    digest, identity, numeric secret version, private network and command.
    Use only the [approved owner procedure](private-db-bootstrap.md#prepare-the-onboarding-upgrade)
    for the first installation. Match the execution to the reviewed job and
-   retire temporary grants even on failure. Leave normal releases paused
-   until the service also targets the replacement with a compatible image
+   retire temporary installation grants even on failure. After a successful
+   first install or on an existing baseline, verify [standing access](private-db-bootstrap.md#configure-migration-access-once)
+   before any [routine upgrade](private-db-bootstrap.md#routine-upgrades).
+   Keep the grant change separate from the job update. Leave normal releases
+   paused until the service also targets the replacement with a compatible image
    and its own credentials. Set the repository
    variable `STAGING_PRISMA_DIGEST` to the same full tools reference and
    `STAGING_PRISMA_INSTANCE` to `principle-staging-202611:us-central1:principle-staging-prisma`

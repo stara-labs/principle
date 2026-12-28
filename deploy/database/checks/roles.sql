@@ -21,7 +21,7 @@ SELECT count(*) = 5 AND bool_and(
     AND NOT pg_has_role(to_regrole('principle_staging_runtime'), r.oid, 'MEMBER')
     AND NOT pg_has_role(to_regrole('principle_staging_migrator'), r.oid, 'USAGE')
     -- Schema owners can be administered by the approved custodian. Only
-    -- the migrator may temporarily SET ROLE for reviewed DDL, never inherit.
+    -- the migrator may SET ROLE for reviewed DDL, never inherit or delegate.
     AND NOT EXISTS (
       SELECT FROM pg_auth_members m WHERE m.roleid = r.oid AND NOT (
         (m.member IN (SELECT oid FROM staging_owner)

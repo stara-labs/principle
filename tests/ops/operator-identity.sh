@@ -10,8 +10,9 @@ start_fixture browser
 owner_script staging-app/prepare-onboarding.sql
 migration migrate
 owner_script staging-app/retire-onboarding-grants.sql
+owner_script staging-app/configure-migration-access.sql
 owner_script staging-admin/bootstrap.sql
-docker cp infra/staging-admin/operator-issuer.sql "$cid:/tmp/staging-admin/"
+docker cp infra/staging-admin/operator-issuer.sql "$cid:/tmp/infra/staging-admin/"
 owner_script staging-admin/operator-issuer.sql
 tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed && node src/migrate.ts status'
 endpoint=$(docker port "$cid" 5432/tcp)

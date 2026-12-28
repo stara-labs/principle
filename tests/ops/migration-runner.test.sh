@@ -219,6 +219,7 @@ owner_script staging-app/prepare-onboarding.sql
 concurrent_install
 check_default_authority
 owner_script staging-app/retire-onboarding-grants.sql
+owner_script staging-app/configure-migration-access.sql
 installed=$(ledger)
 fixture_sql "INSERT INTO public.synthetic_records VALUES ('preserved','Before release')"
 
