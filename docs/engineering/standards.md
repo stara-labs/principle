@@ -187,7 +187,11 @@ routine development.
 - **Upgrade as the migrator.** Check the [tools pin and source](../../infra/staging-app/README.md#independent-migration-image-pri-84)
   and effective grants before applying changes. Repeat permission checks
   after Prisma exits. Keep the preflight compatible with the previous schema
-  and avoid holding application table locks across deployment.
+  and avoid holding application table locks across deployment. The
+  [protected table and column grants](../../deploy/database/checks/grants.sql)
+  are verified separately from the final schema. If a migration changes
+  those grants, review and test the previous and resulting permissions
+  explicitly before updating the expected values.
   Use `SET LOCAL ROLE` inside
   a transaction for DDL owned by a protected schema role. Reset the role
   after its work. Hold on drift. Never reopen owner access for a routine

@@ -78,6 +78,12 @@ check_preflight() {
   fixture_sql 'GRANT USAGE ON SCHEMA protected_audit TO principle_staff_sender'
   reject_upgrade 'unexpected staff audit access'
   fixture_sql 'REVOKE USAGE ON SCHEMA protected_audit FROM principle_staff_sender'
+  fixture_sql 'GRANT SELECT(subject) ON firm_access.identities TO principle_audit_owner'
+  reject_upgrade 'unexpected protected column read'
+  fixture_sql 'REVOKE SELECT(subject) ON firm_access.identities FROM principle_audit_owner'
+  fixture_sql 'REVOKE SELECT ON firm_access.initial_checks FROM principle_audit_owner'
+  reject_upgrade 'missing protected table read'
+  fixture_sql 'GRANT SELECT ON firm_access.initial_checks TO principle_audit_owner'
   sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
   reject_upgrade 'unretired database CREATE'
   owner_script staging-app/retire-onboarding-grants.sql

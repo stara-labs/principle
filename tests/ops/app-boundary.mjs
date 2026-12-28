@@ -41,7 +41,8 @@ function imageFiles(tag, tools) {
     const resources = {};
     for (const path of files) {
       if (path.startsWith('apps/operator/')) process.exit(1);
-      if (path.endsWith('.sql') || path === 'deploy/database/checks/catalog.json') {
+      if (path.endsWith('.sql') || path === 'deploy/database/checks/catalog.json' ||
+          path === 'deploy/database/checks/grants.json') {
         const bytes = fs.readFileSync('/app/' + path);
         if (!bytes.length) process.exit(1);
         resources[path] = createHash('sha256').update(bytes).digest('hex');
@@ -107,7 +108,8 @@ if (process.argv[3]) {
   const checks = globSync('deploy/database/checks/*.sql');
   assert.ok(migrations.length, 'the Prisma history must not be empty');
   assert.ok(checks.length, 'owner and role checks are packaged');
-  verifyResources(toolResources, [...migrations, ...checks, 'deploy/database/checks/catalog.json']);
+  verifyResources(toolResources, [...migrations, ...checks,
+    'deploy/database/checks/catalog.json', 'deploy/database/checks/grants.json']);
   for (const path of ['prisma.config.ts', 'prisma/schema.prisma', 'prisma/migrations/migration_lock.toml',
     'src/migrate.ts', 'src/verify.ts', 'src/seed-demo.ts']) {
     assert.ok(tools.includes('deploy/database/' + path), 'tooling contains ' + path);

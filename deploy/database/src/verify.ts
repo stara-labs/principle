@@ -23,10 +23,18 @@ function checkFile(name: string) {
   return readFile(new URL('../checks/' + name, import.meta.url), 'utf8');
 }
 
-const [target, authority, history, catalog, expected, checks, readiness] = await Promise.all([
-  checkFile('target.sql'), checkFile('migration-access.sql'),
-  checkFile('history.sql'), checkFile('catalog.sql'),
-  checkFile('catalog.json').then(value => JSON.parse(value) as Record<string, string>),
+async function fingerprint(name: 'catalog' | 'grants') {
+  const [query, json] = await Promise.all([checkFile(name + '.sql'), checkFile(name + '.json')]);
+  const expected = JSON.parse(json) as Record<string, string>;
+  return async (db: Database) => {
+    const { rows: [actual] } = await db.query(query);
+    requireState(isDeepStrictEqual(actual.catalog, expected));
+  };
+}
+
+const [target, authority, history, verifyCatalog, verifyGrants, checks, readiness] = await Promise.all([
+  checkFile('target.sql'), checkFile('migration-access.sql'), checkFile('history.sql'),
+  fingerprint('catalog'), fingerprint('grants'),
   Promise.all(['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile)),
   checkFile('readiness.sql'),
 ]);
@@ -57,6 +65,7 @@ async function pendingMigrations(db: Database) {
 }
 
 async function verifyPermissions(db: Database) {
+  await verifyGrants(db);
   for (const check of checks) {
     const { rows: [state] } = await db.query(check);
     requireState(state.valid === true);
@@ -65,8 +74,7 @@ async function verifyPermissions(db: Database) {
 
 async function verifySchema(db: Database) {
   requireState((await pendingMigrations(db)).length === 0);
-  const { rows: [actual] } = await db.query(catalog);
-  requireState(isDeepStrictEqual(actual.catalog, expected));
+  await verifyCatalog(db);
   await verifyPermissions(db);
   const { rows: [record] } = await db.query(readiness);
   requireState(record.valid === true);

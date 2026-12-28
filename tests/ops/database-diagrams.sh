@@ -29,11 +29,15 @@ owner_script staging-app/configure-migration-access.sql
 owner_script staging-admin/bootstrap.sql
 # Require successful catalog collection before allowing a documentation write.
 expected=deploy/database/checks/catalog.json
+permissions=deploy/database/checks/grants.json
+grants=$(sql -U principle_staging_migrator < deploy/database/checks/grants.sql)
+[[ -n "$grants" ]] || fail_check 'Expected protected grants'
 integrity=$(sql -U principle_staging_migrator < deploy/database/checks/catalog.sql)
 [[ -n "$integrity" ]] || fail_check 'Expected a PostgreSQL integrity catalog'
 catalog=$(sql -U postgres < scripts/database/catalog.sql)
 if [[ "$1" == --check ]]; then
   diff -u "$expected" - <<< "$integrity"
+  diff -u "$permissions" - <<< "$grants"
   # PostgreSQL introspection needs visibility across all three schemas.
   # Use the owner only on this isolated fixture, without granting the job access.
   migrator=postgresql://postgres@127.0.0.1/principle_staging \
@@ -41,6 +45,7 @@ if [[ "$1" == --check ]]; then
       --to-schema prisma/schema.prisma --config prisma.config.ts --exit-code
 else
   printf '%s\n' "$integrity" > "$expected"
+  printf '%s\n' "$grants" > "$permissions"
 fi
 node scripts/database/erd.ts "$1" <<< "$catalog"
 if [[ "$1" == --check ]]; then

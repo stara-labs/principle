@@ -182,9 +182,10 @@ successful_install() (
   echo 'Explicit suspension removes standing authority and stops subsequent jobs'
   owner_script staging-app/retire-onboarding-grants.sql
   check_retirement
-  local action
+  local action diagnostic
   for action in migrate status seed; do
-    if migration "$action" >/dev/null 2>&1; then fail_check "$action accepted revoked authority"; fi
+    if diagnostic=$(trap - ERR; migration "$action" 2>&1); then fail_check "$action accepted revoked authority"; fi
+    [[ "$diagnostic" == "Database $action failed." ]] || fail_check "Unexpected suspension diagnostic for $action"
   done
   [[ $(ledger) == "$installed" ]] || fail_check 'Suspension changed migration history'
 )
