@@ -10,25 +10,29 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 
 | File or directory | Responsibility |
 | --- | --- |
-| [main.tf](main.tf) | Staging registry, runtime and release identities, secret container, scoped grants and the optional service. |
-| [edge.tf](edge.tf) | Separate IP, TLS frontend, IAP backend, named access and the service attachment. |
+| [main.tf](main.tf) | Staging registry, panel runtime and release identities, secret container, scoped grants and the optional panel. |
+| [issuer.tf](issuer.tf) | Separate sign-in backend, runtime identity, secret and optional issuer service. |
+| [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing between the two IAP backends. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
-A null `release` omits the service. A release requires a staging admin
+A null `release` omits both services. A panel release requires a staging admin
 `image` digest and a numeric config `version`. `operators` supplies up to
 two named IAP reviewers. `enable_release_identity` permits federation only
-with a release. The outputs are `staging_a_record` for DNS and
-`audience_backend_id` for verifying the IAP audience.
+with a panel release. Use `staging_a_record` for DNS and
+`audience_backend_id` for verifying the panel's IAP audience.
 
 ```mermaid
 ---
 config:
   themeCSS: |
     .node, .node *, .actor { filter: none !important; }
+    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
+    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
+    .edgeLabels text { font-size: 14px; }
   htmlLabels: false
   flowchart:
     htmlLabels: false
@@ -36,14 +40,16 @@ config:
 ---
 flowchart TD
     Operator["Named operator"] --> IAP["Admin HTTPS and IAP"]
-    IAP --> Panel["Operator service"]
-    Config["Pinned config"] --> Panel
+    IAP -->|Sign-in paths| Issuer["Session issuer"]
+    IAP -->|Other paths| Panel["Operator panel"]
+    IdentityConfig["Issuer config"] --> Issuer
+    Config["Panel config"] --> Panel
     Panel --> Principal["Principal functions"]
     Panel --> Observer["Observer functions"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Operator,Config entry
+    class Operator,IdentityConfig,Config entry
 ```
 
 IAP admission alone grants no panel action. The service also checks the
@@ -122,7 +128,31 @@ deployment decision. After the [session migration](../../deploy/database/prisma/
 and disabled panel bootstrap, review the exact database and owner OIDs before
 running `operator-issuer.sql` as that owner. It adds no password, actor or
 table grant. See the [release gates](../../docs/engineering/operator-service.md#operator-sign-in).
-The current infrastructure does not route or deploy that service.
+
+## Protected sign-in release
+
+1. Keep `issuer_bootstrap = false` and `issuer_release = null` for the original
+   bootstrap. With separate approval, set only `issuer_bootstrap = true`.
+   This creates only the `stage-admin-identity` account, empty
+   `staging-admin-identity-config` secret and an IAP backend without a target.
+   Check `issuer_audience_backend_id` against the backend's exact decimal ID
+   before pinning the [issuer profile](../../docs/engineering/operator-service.md#operator-sign-in).
+   Keep bootstrap enabled in later plans.
+2. This root grants no account lookup. Before release, verify the exact
+   issuer's effective `firebaseauth.users.get` scope, including inherited
+   grants. Require a successful synthetic account lookup in the operator
+   tenant and an out-of-scope denial with that same identity.
+   If isolation cannot be proved, hold release and review an
+   operator-only identity project. Never broaden access on a shared project.
+3. After database and identity qualification, review both releases with
+   `operators = []`. Pin `issuer_release.image` to the reviewed
+   `staging-admin-images/operator-identity` digest and `issuer_release.version`
+   to the numeric version mounted at `/var/run/operator-identity/config.json`.
+   Verify that only `/internal/sign-in` and `/internal/sign-in/*` reach the issuer.
+   Independently verify both digests, config pins, distinct IAP audiences,
+   ingress and effective IAM before admitting the same approved users on
+   both backends. OpenTofu pins the issuer image. The panel workflow
+   can publish to the shared registry but receives no issuer deployment rights.
 
 ## Check without a cloud account
 
@@ -166,17 +196,21 @@ Require separate owner approval for each live change. No apply in CI.
    Require the dedicated migration job, temporary grant retirement on every
    exit and a successful rerun without elevated rights. Recheck the exact
    instance in the admin connector condition. Stop on any mismatch.
-   Only then separately approve [bootstrap.sql](bootstrap.sql).
+   On a new database, separately approve [bootstrap.sql](bootstrap.sql).
+   Never repeat this bootstrap on an existing panel installation.
    It validates the same owner and database, uses temporary role switching and
    database CREATE only inside its transaction and leaves all operator logins
-   disabled. Reverify the pinned job and schema after bootstrap. Require
+   disabled. Verify migration 21 with compatible tools. While all three
+   panel roles still have NOLOGIN, separately approve
+   [operator-issuer.sql](operator-issuer.sql) and verify the disabled
+   issuer role. Recheck the pinned job and schema afterward. Require
    isolated database permissions, no inherited privileges and private
    connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
    identity service can register a revocable MFA session. The trusted approval
-   process must supply verified firm and recipient evidence. Neither exists in
-   this infrastructure. Keep access off until both are qualified.
-3. Provision distinct backend credentials for the observer and each authorized
+   process must supply verified firm and recipient evidence. This root does
+   not provide that intake. Keep access off until both are qualified.
+3. Provision distinct credentials for the issuer, observer and each authorized
    principal outside OpenTofu. Leave unused roles NOLOGIN. Pin the dedicated
    secret version per the service contract using the numeric backend ID output.
    Keep only authorized versions enabled. The runtime can read the dedicated
@@ -187,8 +221,8 @@ Require separate owner approval for each live change. No apply in CI.
    outcomes require protected review against receipts before resolution. Never
    retry a send automatically. Maintain restricted receipts with the staging
    evidence and its approved retention and purge process.
-4. Bootstrap a separately reviewed staging image by digest. Set release.image
-   and release.version, initially without users. Verify direct URL disabled,
+4. Follow the [protected sign-in release](#protected-sign-in-release) with
+   independently pinned panel and issuer images. Verify direct URLs disabled,
    only IAP invoker, restricted environment and instance access, fail-closed
    identity, negative role checks, and effective inherited policies. Admit
    only approved individual Stara users matching the server bindings. Qualify
@@ -199,7 +233,7 @@ Require separate owner approval for each live change. No apply in CI.
    set the protected environment variable `STAGING_ADMIN_CONFIG_VERSION`
    to the approved numeric `release.version`. Enable the repository variable
    `STAGING_ADMIN_RELEASE_ENABLED=true` only after review.
-   [Automatic delivery](../../.github/workflows/staging-admin.yml) runs on a
+   [Automatic panel delivery](../../.github/workflows/staging-admin.yml) runs on a
    new main push. It checks the packaged web tree in Chromium, transfers the
    checked image by artifact ID and hash to an isolated OIDC job, pushes a
    unique immutable tag, and verifies the no-traffic revision, digest, service
