@@ -24,6 +24,7 @@ SELECT count(*) = 5 AND bool_and(
   AND (current_database() <> 'principle_staging' OR (
     EXISTS (SELECT FROM staging_owner WHERE eligible)
     AND NOT has_database_privilege(r.oid, current_database(), 'CONNECT, TEMP')
+    AND (NOT r.rolcanlogin OR NOT has_database_privilege(r.oid, current_database(), 'CREATE'))
     AND NOT pg_has_role(to_regrole('principle_staging_runtime'), r.oid, 'MEMBER')
     AND NOT pg_has_role(to_regrole('principle_staging_migrator'), r.oid, 'USAGE')
     -- Schema owners can be administered by the approved custodian. Only

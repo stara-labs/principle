@@ -72,9 +72,28 @@ check_preflight() {
   sql -U bootstrap_owner -c 'GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE'
   reject_upgrade 'unretired database owner role switch'
   sql -U bootstrap_owner -c 'REVOKE SET OPTION FOR principle_access_owner FROM CURRENT_USER'
+  check_application_permissions
+  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
+  reject_upgrade 'unretired database CREATE'
+  owner_script staging-app/retire-onboarding-grants.sql
+}
+
+check_application_permissions() {
   sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_staging_runtime'
   reject_upgrade 'runtime database CREATE'
   sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_staging_runtime'
+  fixture_sql 'GRANT CREATE ON SCHEMA protected_audit TO principle_staging_runtime'
+  reject_upgrade 'runtime can create objects in a protected schema'
+  fixture_sql 'REVOKE CREATE ON SCHEMA protected_audit FROM principle_staging_runtime'
+  fixture_sql 'GRANT USAGE ON SCHEMA firm_access TO principle_staging_runtime'
+  reject_upgrade 'unexpected runtime access to the firm schema'
+  fixture_sql 'REVOKE USAGE ON SCHEMA firm_access FROM principle_staging_runtime'
+  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_staff_sender'
+  reject_upgrade 'staff database CREATE'
+  sql -U bootstrap_owner -c 'REVOKE CREATE ON DATABASE principle_staging FROM principle_staff_sender'
+  fixture_sql 'GRANT CREATE ON SCHEMA firm_access TO principle_audit_owner'
+  reject_upgrade 'audit owner can create objects in another schema'
+  fixture_sql 'REVOKE CREATE ON SCHEMA firm_access FROM principle_audit_owner'
   fixture_sql 'GRANT USAGE ON SCHEMA protected_audit TO principle_staff_sender'
   reject_upgrade 'unexpected staff audit access'
   fixture_sql 'REVOKE USAGE ON SCHEMA protected_audit FROM principle_staff_sender'
@@ -84,9 +103,6 @@ check_preflight() {
   fixture_sql 'REVOKE SELECT ON firm_access.initial_checks FROM principle_audit_owner'
   reject_upgrade 'missing protected table read'
   fixture_sql 'GRANT SELECT ON firm_access.initial_checks TO principle_audit_owner'
-  sql -U bootstrap_owner -c 'GRANT CREATE ON DATABASE principle_staging TO principle_audit_owner'
-  reject_upgrade 'unretired database CREATE'
-  owner_script staging-app/retire-onboarding-grants.sql
 }
 
 migration_grants() {

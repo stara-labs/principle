@@ -18,6 +18,9 @@ SELECT (SELECT count(*) = 3 AND bool_and(relkind = 'r' AND relpersistence = 'p'
       OR (current_database() = 'principle_staging' AND (
         has_database_privilege(r.oid,current_database(),'CREATE,TEMP')
         OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
+        OR EXISTS (SELECT FROM pg_namespace n WHERE has_schema_privilege(r.oid, n.oid, 'CREATE'))
+        OR has_schema_privilege(r.oid, 'firm_access', 'USAGE')
+        OR has_schema_privilege(r.oid, 'protected_audit', 'USAGE')
       ))
       OR NOT has_database_privilege(r.oid, current_database(), 'CONNECT')
       OR NOT has_schema_privilege(r.oid, 'public', 'USAGE')
