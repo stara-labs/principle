@@ -150,24 +150,64 @@ test('an unconfirmed Google response cannot report successful setup or retry the
     assert.equal(requests.mock.callCount(), 2));
 });
 
-for (const [message, reason] of [
-  ['INVALID_CODE', 'invalid-code'],
-  ['SESSION_EXPIRED', 'expired'],
+for (const [label, status, message, reason, providerStatus] of [
+  ['an invalid code', 400, 'INVALID_CODE', 'invalid-code'],
+  ['an invalid code with detail', 400, 'INVALID_CODE : fixture detail', 'invalid-code', 'INVALID_ARGUMENT'],
+  ['an expired enrollment', 400, 'SESSION_EXPIRED', 'expired'],
+  ['an expired enrollment with detail', 400, 'SESSION_EXPIRED : fixture detail', 'expired'],
+  ['an expired token', 401, 'TOKEN_EXPIRED', 'expired', 'UNAUTHENTICATED'],
+  ['stale sign-in', 400, 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN', 'expired'],
+  ['an unverified email', 400, 'UNVERIFIED_EMAIL', 'restricted'],
+  ['an unsupported first factor', 400, 'UNSUPPORTED_FIRST_FACTOR', 'restricted'],
+  ['a full factor list', 403, 'SECOND_FACTOR_LIMIT_EXCEEDED', 'factor', 'PERMISSION_DENIED'],
+  ['a disabled operation', 400, 'OPERATION_NOT_ALLOWED', 'restricted'],
+  ['a disabled account', 400, 'USER_DISABLED', 'restricted'],
+  ['an existing factor', 400, 'SECOND_FACTOR_EXISTS', 'factor'],
+  ['a retry limit', 400, 'TOO_MANY_ATTEMPTS_TRY_LATER', 'throttled'],
+  ['an HTTP rate limit', 429, 'TOO_MANY_ATTEMPTS_TRY_LATER : fixture detail', 'throttled'],
+  ['an unauthenticated request', 401, 'UNAUTHENTICATED', 'rejected', 'UNAUTHENTICATED'],
+  ['an unspecified argument', 400, 'INVALID_ARGUMENT', 'rejected'],
+  ['a different code with a familiar prefix', 400, 'INVALID_CODE_OTHER', 'rejected'],
+  ['a known code only in the detail', 400, 'UNLISTED_CODE : INVALID_CODE', 'rejected'],
 ] as const) {
-  test('finalizing setup maps only the exact rejection to ' + reason, async t => {
-    const response = Response.json({ error: { code: 400, message } }, { status: 400 });
+  test('confirmation maps ' + label + ' to ' + reason, async t => {
+    const response = Response.json({ error: { code: status, status: providerStatus, message } }, { status });
     replies(t, allowed(), response);
     const result: unknown = await confirmSetup(t.signal, operator, setup, '000123').catch(error => error);
     assert.ok(result instanceof SetupRejection && result.reason === reason);
   });
 }
 
+test('the rejection carries only local guidance metadata', async t => {
+  const error = { code: 400, message: 'INVALID_CODE : fixture-private-detail' };
+  replies(t, allowed(), Response.json({ error }, { status: 400 }));
+  const result: unknown = await confirmSetup(t.signal, operator, setup, '000123').catch(error => error);
+  assert.ok(result instanceof SetupRejection && result.message === 'Operator setup rejected'
+    && JSON.stringify(result) === '{"reason":"invalid-code"}');
+});
+
+const codeError = { code: 400, message: 'INVALID_CODE' };
 for (const [label, response] of [
-  ['generic rejection', Response.json({ error: { code: 400, message: 'INVALID_ARGUMENT' } }, { status: 400 })],
-  ['decorated message', Response.json({ error: { code: 400, message: 'INVALID_CODE : detail' } }, { status: 400 })],
-  ['contradictory success', Response.json({ idToken: 'discard', error: { code: 400, message: 'INVALID_CODE' } }, { status: 400 })],
+  ['contradictory success', Response.json({ idToken: 'discard', error: codeError }, { status: 400 })],
+  ['success carrying an error', Response.json({ idToken: 'discard', error: codeError })],
+  ['conflicting success marker', Response.json({ idToken: 'discard', errorMessage: 'INVALID_CODE' })],
+  ['confirmation still required', Response.json({ idToken: 'discard', needConfirmation: true })],
+  ['malformed success', new Response('unparseable detail')],
+  ['nonstandard delimiter', Response.json({ error: { code: 400, message: 'INVALID_CODE: detail' } }, { status: 400 })],
+  ['blank detail', Response.json({ error: { code: 400, message: 'INVALID_CODE :  ' } }, { status: 400 })],
+  ['inconsistent authentication', Response.json({
+    error: { code: 401, message: 'INVALID_CODE', status: 'UNAUTHENTICATED' },
+  }, { status: 401 })],
+  ['mismatched rejection', Response.json({ error: { code: 429, message: 'INVALID_CODE' } }, { status: 429 })],
   ['missing code', Response.json({ error: { message: 'INVALID_CODE' } }, { status: 400 })],
-  ['inconsistent status', Response.json({ error: { code: 400, message: 'INVALID_CODE' } }, { status: 500 })],
+  ['string code', Response.json({ error: { code: '400', message: 'INVALID_CODE' } }, { status: 400 })],
+  ['missing message', Response.json({ error: { code: 400 } }, { status: 400 })],
+  ['blank message', Response.json({ error: { code: 400, message: '  ' } }, { status: 400 })],
+  ['non-text message', Response.json({ error: { code: 400, message: ['INVALID_CODE'] } }, { status: 400 })],
+  ['mismatched provider status', Response.json({ error: { ...codeError, status: 'PERMISSION_DENIED' } }, { status: 400 })],
+  ['mismatched rate limit', Response.json({ error: codeError }, { status: 429 })],
+  ['mismatched HTTP status', Response.json({ error: codeError }, { status: 500 })],
+  ['server failure', Response.json({ error: { code: 500, message: 'INVALID_CODE' } }, { status: 500 })],
   ['malformed body', new Response('unparseable detail', { status: 400 })],
 ] as const) {
   test('setup retains a generic error for a ' + label, async t => {

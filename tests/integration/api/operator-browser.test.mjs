@@ -3,14 +3,15 @@ import test from 'node:test';
 import pg from 'pg';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
 import { inviteAdministrator, verifyAfterInterruption } from './operator-invitations.mjs';
-import { verifyExit, verifyQr, verifyRejection, watchSetup } from './operator-setup.mjs';
+import { confirmationCases, submitSetup, verifyExit, verifyQr, verifyRejection, watchSetup } from './operator-setup.mjs';
 import { origin, serveOperator, setupKey } from '../fixtures/operator/identity.mjs';
 
 const keySelector = 'textarea#setup-key';
 
 async function snapshot(page, state) {
   const capture = process.env.CAPTURE_OPERATOR;
-  const setupState = state === 'operator-setup' || state === 'operator-setup-invalid';
+  const setupState = state === 'operator-setup' || confirmationCases.some(item =>
+    item.capture && state === 'operator-setup-' + item.capture);
   if (capture !== '1' && !(capture === 'setup' && setupState)) return;
   const root = 'docs/engineering/evidence/pri-84/';
   for (const colorScheme of ['light', 'dark']) {
@@ -124,12 +125,6 @@ async function expiredSetup(t, browser, fixture) {
     assert.equal(posts.length, beforeExpiry));
   await t.test('expiry leaves the operator without a cookie', async () =>
     assert.equal((await context.cookies()).length, 0));
-}
-
-async function submitSetup(page) {
-  const code = page.getByLabel('Setup code');
-  await code.fill('123456');
-  await code.press('Enter');
 }
 
 async function verifySetupScreen(t, page) {
@@ -295,16 +290,19 @@ async function checkBrowser(t, fixture) {
   await t.test('first authenticator and fresh sign-in', child => firstAuthenticator(child, browser, fixture));
   await t.test('manual setup without QR support', child => manualSetup(child, browser, fixture));
   await t.test('abandon setup', child => abandonSetup(child, browser, fixture));
-  for (const [setupError, expected, captureFailure] of [
-    ['INVALID_CODE', 'The setup code wasn’t accepted.', snapshot],
-    ['SESSION_EXPIRED', 'Setup expired.'],
-    ['INVALID_ARGUMENT', 'We couldn’t confirm setup.'],
-  ]) {
-    await t.test('setup reports ' + expected, async child => {
-      const { page, posts } = await openOperator(child, browser, fixture, { setup: true, setupError });
+  for (const scenario of confirmationCases) {
+    await t.test('setup recovery after ' + scenario.label, async child => {
+      const { page, posts } = await openOperator(child, browser, fixture, { setup: true, setupError: scenario.setupError });
+      const evidence = watchSetup(page);
       await startSetup(page);
       await submitSetup(page);
-      await verifyRejection(child, page, posts, expected, captureFailure);
+      await verifyRejection(child, page, posts, scenario, evidence, snapshot);
+      if (scenario.setupError === 'interrupted') {
+        await submitPassword(page);
+        await page.getByLabel('Authenticator code').waitFor();
+        await child.test('a fresh password finds the existing factor without a second enrollment', () =>
+          assert.equal(posts.filter(path => path === '/v2/accounts/mfaEnrollment:finalize').length, 1));
+      }
     });
   }
   await t.test('lost verification reply', child => interruptedVerification(child, browser, fixture));

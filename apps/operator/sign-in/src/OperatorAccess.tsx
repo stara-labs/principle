@@ -4,26 +4,48 @@ import { SetupInstructions } from './SetupInstructions';
 import styles from './OperatorAccess.module.css';
 
 type AccessProps = { page: AbortSignal };
+type Recovery = { message: string; link?: 'Return to sign-in' };
 type Step =
   | { kind: 'loading' }
   | { kind: 'password'; operator: Operator; enrolled?: boolean }
   | (PasswordStep & { operator: Operator })
   | { kind: 'confirming' }
-  | { kind: 'failed'; message: string };
+  | ({ kind: 'failed' } & Recovery);
 
 const signInFailure = 'We couldn’t confirm sign-in. Start over or contact your administrator.';
 const setupFailure = 'We couldn’t confirm setup. Start over to check your account. If you’re stuck, contact your administrator.';
 
 const expiredSetup = 'Setup expired. Start over to check access or contact your administrator.';
 
-function setupMessage(error: unknown) {
-  if (!(error instanceof SetupRejection)) return setupFailure;
-  if (error.reason === 'expired') return expiredSetup;
-  return 'The setup code wasn’t accepted. Check your phone’s clock and start over. Use the newest setup key and a fresh six-digit code.';
+const setupGuidance: Record<SetupRejection['reason'], Recovery> = {
+  'invalid-code': {
+    message: 'The setup code wasn’t accepted. Check your phone’s clock and start over. Use the newest setup key and a fresh six-digit code.',
+  },
+  expired: { message: expiredSetup },
+  factor: {
+    message: 'An authentication method is already registered. Stop setup and ask your administrator to check it.',
+    link: 'Return to sign-in',
+  },
+  restricted: {
+    message: 'This account can’t complete setup. Ask your administrator to check the account and its authenticator settings.',
+    link: 'Return to sign-in',
+  },
+  throttled: {
+    message: 'Too many setup attempts. Pause here and ask your administrator when you can continue.',
+    link: 'Return to sign-in',
+  },
+  rejected: {
+    message: 'Google rejected the setup request. Ask your administrator to check enrollment before trying again.',
+    link: 'Return to sign-in',
+  },
+};
+
+function setupRecovery(error: unknown): Recovery {
+  return error instanceof SetupRejection ? setupGuidance[error.reason] : { message: setupFailure };
 }
 
-function StartOver() {
-  return <a href="/internal/sign-in">Start over</a>;
+function SignInLink({ label = 'Start over' }: { label?: string }) {
+  return <a href="/internal/sign-in">{label}</a>;
 }
 
 function useSignIn(page: AbortSignal) {
@@ -69,7 +91,8 @@ function useSignIn(page: AbortSignal) {
         return;
       }
     } catch (error) {
-      setStep({ kind: 'failed', message: step.kind === 'setup' ? setupMessage(error) : signInFailure });
+      const recovery = step.kind === 'setup' ? setupRecovery(error) : { message: signInFailure };
+      setStep({ kind: 'failed', ...recovery });
     }
     setBusy(false);
   }
@@ -113,7 +136,7 @@ function SignInForm({ step, field, busy, submit }: FormProps) {
           aria-describedby="operator instruction" />
         <div className={styles.actions}>
           <button disabled={busy} type="submit">{prompt.button}</button>
-          {!busy && <StartOver />}
+          {!busy && <SignInLink />}
         </div>
       </>}
     </form>
@@ -140,7 +163,7 @@ function SignIn({ page }: AccessProps) {
     </h1>
     {step.kind === 'failed' && <>
       <p role="alert">{step.message}</p>
-      <StartOver />
+      <SignInLink label={step.link} />
     </>}
     {'operator' in step && <SignInForm step={step} {...form} />}
     <div role="status">{signInStatus(step, form.busy)}</div>

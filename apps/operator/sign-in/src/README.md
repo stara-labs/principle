@@ -8,7 +8,7 @@
 | [OperatorAccess.tsx](OperatorAccess.tsx) | `SignIn` displays the fixed operator email and asks for each factor in turn. `SignOut` asks for confirmation before ending the operator session. |
 | [SetupInstructions.tsx](SetupInstructions.tsx) | `SetupInstructions` draws a QR code on a local canvas and keeps the same key available for manual entry. |
 | [OperatorAccess.module.css](OperatorAccess.module.css) | Uses the [shared theme](../../../web/src/Theme.module.css) for legible fields, keyboard focus and status in light, dark and forced colors. |
-| [authentication.ts](authentication.ts) | `loadOperator` reads the bound `Operator`. `verifyPassword` selects first setup or the existing challenge. `operatorTotp` defines the supported profile. `confirmSetup` discards enrollment tokens and reports only recognized rejections through `SetupRejection`. `signIn` completes verification and requests a session. `signOut` requests its removal. |
+| [authentication.ts](authentication.ts) | `loadOperator` reads the bound `Operator`. `verifyPassword` selects first setup or the existing challenge. `operatorTotp` defines the supported profile. `confirmSetup` discards enrollment tokens and reports confirmed rejections through `SetupRejection`. `signIn` completes verification and requests a session. `signOut` requests its removal. |
 
 ```mermaid
 ---
@@ -63,10 +63,15 @@ query. The URI never becomes a link or an image request. The QR code and key
 leave the screen on submission, timeout or page exit. A missing canvas leaves
 manual entry available. Never capture either credential in review evidence.
 
-Only a confirmation HTTP 400 with a matching numeric error code and exact
-[Firebase error](https://github.com/firebase/firebase-js-sdk/blob/e1836b11e640215524f569b3bece650842c29178/packages/auth/src/api/errors.ts)
-`INVALID_CODE` or `SESSION_EXPIRED` selects more specific guidance. A generic
-400 cannot identify a cause. Never log or display provider response details.
+For enrollment confirmation, check the HTTP response against the numeric
+error code and any [Google status](https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto).
+On a consistent 400, 401, 403 or 429 response the browser uses only the
+[Firebase identifier](https://github.com/firebase/firebase-js-sdk/blob/e1836b11e640215524f569b3bece650842c29178/packages/auth/src/api/errors.ts)
+before the [optional detail](https://github.com/firebase/firebase-js-sdk/blob/e1836b11e640215524f569b3bece650842c29178/packages/auth/src/api/index.ts#L237).
+Only recognized identifiers select specific guidance. An unrecognized identifier
+confirms rejection without establishing a cause. Missing, malformed or
+contradictory replies leave the outcome uncertain. Never log or display
+provider response details.
 
 Failures show a short recovery message. Starting over reads the current IAP
 binding again. There is no automatic request replay. Sign-out uses

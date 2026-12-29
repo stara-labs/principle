@@ -197,7 +197,9 @@ cannot reset a lost authenticator or add another one.
    it. The [staging edge](../../infra/staging-admin/README.md#protected-sign-in-release)
    admits the same named IAP users to both backends. Keep that list empty
    until both services and the approval intake are qualified and access is
-   separately approved. Verify that IAP alone cannot open the panel.
+   separately approved. After policy changes propagate, verify effective
+   access for the named operator on both IAP backends before announcing
+   readiness. Verify that IAP alone cannot open the panel.
 3. At `/internal/sign-in`, check the locked address and enter the password.
    Set the device clock to automatic. In the authenticator app, scan the QR
    code or add a time-based account with the newest setup key. Enter it
@@ -207,16 +209,20 @@ cannot reset a lost authenticator or add another one.
    The issuer rechecks the signed IAP binding, verified password proof,
    deadline and current account before both Google enrollment calls.
    The browser clears both setup methods by the earliest of the setup deadline,
-   five-minute password limit or Google’s deadline. If confirmation is
-   uncertain, start over and check current enrollment before attempting setup
-   again. Stop on an unexpected factor or notification.
+   five-minute password limit or Google’s deadline. For a confirmed rejection,
+   follow the on-screen guidance. A rejection alone cannot identify a bad
+   code. If confirmation is uncertain, start over to check current enrollment.
+   Never replay confirmation or collect provider error details. Stop and
+   check with the identity owner on an unexpected factor or notification.
 4. Confirm a single expected TOTP enrollment with the identity owner. Remove
    the setup deadline on the next approved configuration pin. Require fresh
    password and TOTP sign-in using a new code. Verify Google returns
    [the factor ID and enrollment timestamp](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/MfaEnrollment).
    Missing timestamps and authentication in or before the enrollment second
    fail closed. Confirm a revoked session stays revoked. Keep firm assignments
-   withheld during the first sign-in check.
+   withheld during the first sign-in check. When closing access, allow the
+   policy changes to propagate and verify effective denial on both IAP
+   backends, including inherited grants.
 
 The issuer controls Principle’s flow and session issuance. Google controls its
 enrollment API. A browser key restriction cannot enforce the operator window

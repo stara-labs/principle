@@ -24,7 +24,7 @@ and requires a fresh password and authenticator challenge. The
 with an independent test-only decoder and compare its account and key to the
 synthetic inputs. The fixture tests manual fallback, expiry, page exit and
 confirmation failures. Set `CAPTURE_OPERATOR=setup` on the packaged check to
-capture only first setup and rejected-code recovery in light and dark mode.
+capture first setup and each recovery message in light and dark mode.
 Captures mask both the canvas and manual key.
 A returning operator submits a verified assignment,
 checks the restricted delivery receipt and attributed audit event, then signs out.
