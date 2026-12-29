@@ -1,44 +1,23 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { request, type IncomingMessage } from 'node:http';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import { generateKeyPair, SignJWT, type JWTPayload } from 'jose';
-import { issuerAccess } from '../../../apps/operator/identity/database/issuer.repository.ts';
+import { generateKeyPair } from 'jose';
 import { issuerSettings } from '../../../apps/operator/identity/profile.ts';
-import { createIdentityServer } from '../../../apps/operator/identity/server.ts';
-import { returnedRows } from '../../integration/fixtures/repository.ts';
+import {
+  assertion, backup, listen, primary, session, settings, staging, type Submission,
+} from '../../integration/fixtures/operator/issuer-http.ts';
 
-const primary = {
-  subject: 'accounts.google.com:1234567890', email: 'fixture.primary@stara.co', uid: 'operator-a',
-  actor: '11111111-1111-4111-8111-111111111111', user: 'principle_staging_operator_primary',
-};
-const backup = {
-  subject: 'accounts.google.com:9876543210', email: 'fixture.backup@stara.co', uid: 'operator-b',
-  actor: '22222222-2222-4222-8222-222222222222', user: 'principle_staging_operator_backup',
-};
-const staging = {
-  environment: 'staging', origin: 'https://admin.staging.principle.tax', project: 'principle-staging-202611',
-  instance: 'principle-staging-202611:us-central1:principle-staging-prisma', database: 'principle_staging',
-  audience: '/projects/819610010044/global/backendServices/123456',
-  tenantId: 'operators', apiKey: 'AIza' + 'x'.repeat(35), issuerPassword: 'x'.repeat(32),
-  operators: [primary, backup],
-};
-
-function settings(changes = {}) {
-  return issuerSettings('staging', JSON.stringify({ ...staging, ...changes }));
-}
+const configurationError = { message: 'Operator identity configuration unavailable' };
 
 test('issuer settings retain two distinct named operators', () => {
   assert.equal(settings().operators.length, 2);
 });
 
 test('the staging issuer cannot start in production', () => {
-  assert.throws(() => issuerSettings('production', JSON.stringify(staging)));
+  assert.throws(() => issuerSettings('production', JSON.stringify(staging)), configurationError);
 });
 
 for (const [reason, changes] of Object.entries({
@@ -53,91 +32,83 @@ for (const [reason, changes] of Object.entries({
   'a shared IAP subject': { operators: [primary, { ...backup, subject: primary.subject }] },
   'a shared account UID': { operators: [primary, { ...backup, uid: primary.uid }] },
   'a shared database role': { operators: [primary, { ...backup, user: primary.user }] },
+  'a setup deadline for the backup operator': {
+    operators: [primary, { ...backup, setupExpiresAt: Math.floor(Date.now() / 1000) + 300 }],
+  },
+  'a setup deadline in milliseconds': { operators: [{ ...primary, setupExpiresAt: 1_800_000_000_000 }] },
+  'a fractional setup second': { operators: [{ ...primary, setupExpiresAt: 1.5 }] },
+  'a setup deadline as text': { operators: [{ ...primary, setupExpiresAt: '1800000000' }] },
+  'a null setup deadline': { operators: [{ ...primary, setupExpiresAt: null }] },
+  'a nonpositive setup deadline': { operators: [{ ...primary, setupExpiresAt: 0 }] },
   'an operator password': { operators: [{ ...primary, password: staging.issuerPassword }] },
 })) {
-  test('issuer startup rejects ' + reason, () => assert.throws(() => settings(changes)));
+  test('issuer startup rejects ' + reason, () => assert.throws(() => settings(changes), configurationError));
 }
 
-const [iap, provider] = await Promise.all([generateKeyPair('ES256'), generateKeyPair('RS256')]);
-const session = '/internal/sign-in/session';
 const logout = '/internal/sign-in/logout';
 const config = '/internal/sign-in/config';
-
-function assertion(changes: JWTPayload = {}, key = iap.privateKey) {
-  const now = Math.floor(Date.now() / 1000);
-  const claims = {
-    sub: primary.subject, email: primary.email, iss: 'https://cloud.google.com/iap', aud: staging.audience,
-    iat: now, exp: now + 300,
-  };
-  return new SignJWT({ ...claims, ...changes }).setProtectedHeader({ alg: 'ES256' }).sign(key);
-}
-
-function idToken(now: number) {
-  const firebase = {
-    tenant: staging.tenantId, sign_in_provider: 'password',
-    sign_in_second_factor: 'totp', second_factor_identifier: 'factor',
-  };
-  return new SignJWT({
-    iss: 'https://securetoken.google.com/' + staging.project, aud: staging.project,
-    sub: primary.uid, email: primary.email, email_verified: true, firebase,
-    auth_time: now - 10, iat: now, exp: now + 3600,
-  }).setProtectedHeader({ alg: 'RS256', kid: 'fixture' }).sign(provider.privateKey);
-}
-
-type Submission = {
-  path?: string; method?: string; headers?: Record<string, string>;
-  body?: string | ((token: string) => string); iapToken?: string | null;
-};
-
-async function listen(t: TestContext, rows: unknown[] = [{ changed: true }]) {
-  const profile = settings();
-  const now = Math.floor(Date.now() / 1000);
-  const webRoot = await mkdtemp(join(tmpdir(), 'identity-server-'));
-  t.after(() => rm(webRoot, { recursive: true, force: true }));
-  const [signed, token] = await Promise.all([assertion(), idToken(now)]);
-  const account = {
-    localId: primary.uid, email: primary.email, emailVerified: true, tenantId: profile.tenantId,
-    validSince: String(now - 300), mfaInfo: [{ mfaEnrollmentId: 'factor', totpInfo: {} }],
-  };
-  const sessions = issuerAccess(returnedRows(t, rows));
-  const issue = t.mock.method(sessions, 'issue');
-  const revoke = t.mock.method(sessions, 'revoke');
-  const server = createIdentityServer({
-    profile, webRoot, sessions, iapKey: async () => iap.publicKey,
-    provider: { signingKey: async () => provider.publicKey, lookup: async () => ({ users: [account] }) },
-  });
-  t.after(() => server[Symbol.asyncDispose]());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('A loopback listener is required');
-  const port = address.port;
-
-  async function send({ path = session, method = 'POST', headers, body, iapToken = signed }: Submission = {}) {
-    const requestHeaders: Record<string, string> = {
-      host: new URL(profile.origin).host, origin: profile.origin, 'sec-fetch-site': 'same-origin',
-      'content-type': 'application/json', ...headers,
-    };
-    if (iapToken) requestHeaders['x-goog-iap-jwt-assertion'] = iapToken;
-    const client = request({
-      hostname: '127.0.0.1', port, method, path, headers: requestHeaders, agent: false, signal: t.signal,
-    });
-    const received = once(client, 'response');
-    const content = typeof body === 'function' ? body(token) : body ?? JSON.stringify({ idToken: token });
-    client.end(method === 'POST' ? content : undefined);
-    const [response] = await received as [IncomingMessage];
-    let text = '';
-    for await (const chunk of response) text += chunk;
-    return { status: response.statusCode, headers: response.headers, text };
-  }
-  return { send, issue, revoke, webRoot };
-}
+const setup = '/internal/sign-in/setup';
 
 test('the signed-in operator receives only the three browser sign-in fields', async t => {
   const { send } = await listen(t);
   const result = await send({ path: config, method: 'GET' });
   const expected = { email: primary.email, apiKey: staging.apiKey, tenantId: staging.tenantId };
   assert.ok(isDeepStrictEqual(JSON.parse(result.text), expected), 'Unexpected browser configuration');
+});
+
+function firstLogin(t: TestContext) {
+  const setupExpiresAt = Math.floor(Date.now() / 1000) + 300;
+  return listen(t, { enrolled: false, setupExpiresAt });
+}
+
+test('the approved operator receives only the sign-in fields and setup deadline', async t => {
+  const setupExpiresAt = Math.floor(Date.now() / 1000) + 300;
+  const { send } = await listen(t, { enrolled: false, setupExpiresAt });
+  const result = await send({ path: config, method: 'GET' });
+  const expected = { email: primary.email, apiKey: staging.apiKey, tenantId: staging.tenantId, setupExpiresAt };
+  assert.ok(isDeepStrictEqual(JSON.parse(result.text), expected), 'Unexpected setup configuration');
+});
+
+test('another named operator receives no setup deadline', async t => {
+  const { send } = await firstLogin(t);
+  const iapToken = await assertion({ sub: backup.subject, email: backup.email });
+  const result = await send({ path: config, method: 'GET', iapToken });
+  assert.equal(Object.hasOwn(JSON.parse(result.text), 'setupExpiresAt'), false);
+});
+
+test('expired setup is omitted from sign-in configuration', async t => {
+  const { send } = await listen(t, { enrolled: false, setupExpiresAt: Math.floor(Date.now() / 1000) });
+  const result = await send({ path: config, method: 'GET' });
+  assert.equal(Object.hasOwn(JSON.parse(result.text), 'setupExpiresAt'), false);
+});
+
+test('first setup confirms eligibility without granting panel access', async t => {
+  const { send, issue, revoke } = await firstLogin(t);
+  const result = await send({ path: setup });
+  await t.test('approved', () => assert.equal(result.status, 204));
+  await t.test('empty response', () => assert.equal(result.text.length, 0));
+  await t.test('no session cookie', () => assert.ok(!result.headers['set-cookie']));
+  await t.test('no issue', () => assert.equal(issue.mock.callCount(), 0));
+  await t.test('no revocation', () => assert.equal(revoke.mock.callCount(), 0));
+});
+
+test('password-only proof cannot issue a session even during setup', async t => {
+  const { send, issue } = await firstLogin(t);
+  const result = await send({ path: session });
+  await t.test('denied', () => assert.equal(result.status, 403));
+  await t.test('no issue', () => assert.equal(issue.mock.callCount(), 0));
+  await t.test('no cookie', () => assert.ok(!result.headers['set-cookie']));
+});
+
+test('a first login requires explicit setup approval', async t => {
+  const { send } = await listen(t, { enrolled: false });
+  assert.equal((await send({ path: setup })).status, 403);
+});
+
+test('a different named operator cannot use the approved setup', async t => {
+  const { send } = await firstLogin(t);
+  const iapToken = await assertion({ sub: backup.subject, email: backup.email });
+  assert.equal((await send({ path: setup, iapToken })).status, 403);
 });
 
 test('sign-in configuration is never cacheable', async t => {
@@ -211,6 +182,12 @@ const deniedSubmissions: Record<string, Submission> = {
 };
 
 for (const [reason, submission] of Object.entries(deniedSubmissions)) {
+  test('setup submission rejects ' + reason, async t => {
+    const { send } = await firstLogin(t);
+    const result = await send({ path: setup, ...submission });
+    assert.equal(result.status, 403);
+  });
+
   test('session submission rejects ' + reason, async t => {
     const { send, issue } = await listen(t);
     const result = await send(submission);
@@ -241,7 +218,7 @@ for (const [reason, rows] of Object.entries({
   'an invalid acknowledgement': [{ changed: 1 }],
 })) {
   test('the issuer withholds the cookie after ' + reason, async t => {
-    const { send, issue } = await listen(t, rows);
+    const { send, issue } = await listen(t, { rows });
     const result = await send();
     await t.test('single write attempt', () => assert.equal(issue.mock.callCount(), 1));
     await t.test('neutral denial', () => assert.equal(result.status, 403));
@@ -297,7 +274,7 @@ for (const [reason, cookie] of Object.entries({ missing: 'other=fixture', short:
 }
 
 test('unconfirmed revocation cannot clear the browser cookie', async t => {
-  const { send } = await listen(t, []);
+  const { send } = await listen(t, { rows: [] });
   const result = await send({ path: logout, body: '{}', headers: { cookie: sample } });
   assert.ok(!result.headers['set-cookie']);
 });

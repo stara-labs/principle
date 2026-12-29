@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { buffer } from 'node:stream/consumers';
+import { isDeepStrictEqual } from 'node:util';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createIdentityServer } from '../../../../apps/operator/identity/server.ts';
 import { createOperatorServer } from '../../../../apps/operator/server/operator-panel.ts';
@@ -9,31 +10,35 @@ import { principal, syntheticSink } from '../../../../apps/operator/server/servi
 const origin = 'https://operator.example.test';
 const project = 'operator-fixture';
 const tenantId = 'operators-only';
-const factor = { mfaEnrollmentId: 'first', totpInfo: {} };
 const audience = '/projects/1/global/backendServices/';
 const apiKey = 'local-client';
+const setupKey = 'EXAMPLEONLYEXAMPLEONLYEXAMPLEABC';
 
-async function assertions(binding) {
+// The simulated clock orders the password, enrollment and later MFA sign-in
+// in distinct seconds, even when the browser completes all three within one.
+async function assertions(binding, { uid, enrolled }) {
   const [iap, tenant] = await Promise.all([generateKeyPair('ES256'), generateKeyPair('RS256')]);
   const now = Math.floor(Date.now() / 1000);
-  const { email, subject, uid } = binding;
+  const { email, subject } = binding;
   const assertion = audience => new SignJWT({ email })
     .setProtectedHeader({ alg: 'ES256' }).setSubject(subject).setIssuer('https://cloud.google.com/iap')
     .setAudience(audience).setIssuedAt(now).setExpirationTime(now + 600).sign(iap.privateKey);
-  const idToken = await new SignJWT({
-    email, email_verified: true, auth_time: now - 1,
-    firebase: {
-      tenant: tenantId, sign_in_provider: 'password', sign_in_second_factor: 'totp',
-      second_factor_identifier: factor.mfaEnrollmentId,
-    },
+  const factor = { mfaEnrollmentId: 'first', totpInfo: {}, enrolledAt: new Date((now - 3) * 1000).toISOString() };
+  const sign = (authTime, claims) => new SignJWT({
+    email, email_verified: true, auth_time: authTime,
+    firebase: { tenant: tenantId, sign_in_provider: 'password', ...claims },
   }).setProtectedHeader({ alg: 'RS256', kid: 'local' }).setSubject(uid)
     .setIssuer('https://securetoken.google.com/' + project).setAudience(project)
     .setIssuedAt(now).setExpirationTime(now + 3600).sign(tenant.privateKey);
+  const [passwordToken, mfaToken] = await Promise.all([
+    sign(now - 5, {}),
+    sign(now - 1, { sign_in_second_factor: 'totp', second_factor_identifier: factor.mfaEnrollmentId }),
+  ]);
   const user = {
-    localId: uid, email, emailVerified: true, tenantId, validSince: String(now - 30), mfaInfo: [factor],
+    localId: uid, email, emailVerified: true, tenantId, validSince: String(now - 30), mfaInfo: enrolled ? [factor] : [],
   };
   return {
-    idToken, assertion, iapKey: async () => iap.publicKey,
+    user, factor, passwordToken, mfaToken, assertion, iapKey: async () => iap.publicKey,
     provider: {
       signingKey: async () => tenant.publicKey,
       lookup: async (profile, id) => {
@@ -71,24 +76,49 @@ async function localService(route, service) {
   return route.fulfill({ status: result.statusCode, headers: output, body: await buffer(result) });
 }
 
-function syntheticTenant(route, url, binding, idToken) {
+function tenantReply(path, data, { user, factor, passwordToken, mfaToken }) {
+  const matches = fields => isDeepStrictEqual(data, { tenantId, ...fields });
+  if (path === '/v1/accounts:signInWithPassword' &&
+    matches({ email: user.email, password: 'fixture', returnSecureToken: true })) {
+    if (!user.mfaInfo.length) return { idToken: passwordToken };
+    return { mfaPendingCredential: 'local', mfaInfo: user.mfaInfo };
+  }
+  if (!user.mfaInfo.length) {
+    if (path === '/v2/accounts/mfaEnrollment:start' && matches({ idToken: passwordToken, totpEnrollmentInfo: {} })) {
+      return { totpSessionInfo: {
+        sessionInfo: 'setup', sharedSecretKey: setupKey,
+        finalizeEnrollmentTime: new Date(Date.now() + 300_000).toISOString(),
+        verificationCodeLength: 6, periodSec: 30, hashingAlgorithm: 'SHA1',
+      } };
+    }
+    if (path === '/v2/accounts/mfaEnrollment:finalize' && matches({
+      idToken: passwordToken, totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '123456' },
+    })) {
+      user.mfaInfo = [factor];
+      return { idToken: passwordToken };
+    }
+    return null;
+  }
+  if (path === '/v2/accounts/mfaSignIn:finalize' && matches({
+    mfaPendingCredential: 'local', mfaEnrollmentId: factor.mfaEnrollmentId,
+    totpVerificationInfo: { verificationCode: '012345' },
+  })) return { idToken: mfaToken };
+  return null;
+}
+
+function syntheticTenant(route, url, tenant) {
   const request = route.request();
   const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-  const data = request.postDataJSON();
-  if (data.tenantId !== tenantId || url.searchParams.get('key') !== apiKey) return route.abort();
-  if (url.pathname === '/v1/accounts:signInWithPassword' && data.email === binding.email && data.password === 'fixture') {
-    return route.fulfill({ headers, json: { mfaPendingCredential: 'local', mfaInfo: [factor] } });
-  }
-  if (url.pathname === '/v2/accounts/mfaSignIn:finalize' && data.mfaPendingCredential === 'local' &&
-    data.mfaEnrollmentId === factor.mfaEnrollmentId && data.totpVerificationInfo.verificationCode === '012345') {
-    return route.fulfill({ headers, json: { idToken } });
-  }
-  return route.fulfill({ status: 400, headers });
+  if (request.method() !== 'POST' || url.search !== '?key=' + apiKey) return route.abort();
+  const json = tenantReply(url.pathname, request.postDataJSON(), tenant);
+  if (!json) return route.fulfill({ status: 400, headers });
+  return route.fulfill({ headers, json });
 }
 
-async function serveOperator(t, context, binding, { sessions, panel, deliveries }) {
-  const { idToken, assertion, iapKey, provider } = await assertions(binding);
+async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account) {
+  const tenant = await assertions(binding, account);
+  const { assertion, iapKey, provider } = tenant;
   const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: [binding] };
   const identity = createIdentityServer({
     profile, sessions, iapKey, provider, webRoot: process.env.IDENTITY_WEB_ROOT ?? 'apps/operator/sign-in/dist',
@@ -105,11 +135,11 @@ async function serveOperator(t, context, binding, { sessions, panel, deliveries 
   ]);
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, binding, idToken);
+    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, tenant);
     if (url.origin !== origin) return route.abort();
     const signIn = url.pathname === '/internal/sign-in' || url.pathname.startsWith('/internal/sign-in/');
     return localService(route, signIn ? issuer : operator);
   });
 }
 
-export { origin, serveOperator };
+export { origin, serveOperator, setupKey };

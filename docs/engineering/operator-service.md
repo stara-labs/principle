@@ -120,8 +120,9 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    separately creates a passwordless NOLOGIN role with usage and execute on
    just the two entry points. Check both grants before activating any login.
 2. **Named identities.** Use a dedicated staging Identity Platform tenant with
-   password and mandatory TOTP. Pre-enroll one approved operator with verified
-   email and one authenticator. Keep self-service registration, customer
+   password and mandatory TOTP. Use one approved operator with verified email.
+   For an account without an enrolled factor, follow
+   [first authenticator](#first-authenticator) before panel access. Keep self-service registration, customer
    accounts and the backup operator out of this path. Verify the signed UID,
    tenant, factor ID, current enrollment and account revocation response
    against the [tenant account lookup](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/projects.tenants.accounts/lookup).
@@ -135,8 +136,8 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    dedicated `tenantId`, browser `apiKey` restricted to Identity Toolkit and
    the admin origin, and only the `issuerPassword`. Each entry in `operators`
    contains the panel's exact `subject`, `email`, `actor` and `user`, plus its
-   bound tenant `uid`. The browser gets only its own email, tenant ID and
-   public client key. The issuer cannot read the panel's secret.
+   bound tenant `uid`. The browser gets only its own email, tenant ID,
+   public client key and any active setup deadline. The issuer cannot read the panel's secret.
 4. **Protected routing.** Route exactly `/internal/sign-in` and its descendants
    to the issuer behind IAP on the same admin origin. Keep the panel on its
    own protected backend. Check both signed audiences, the same approved IAP
@@ -166,6 +167,54 @@ version. Never restore suspect credentials. Requalify both services before
 admitting anyone. Withdrawing the route itself requires a separate reviewed
 routing change. Clearing a release or disabling bootstrap can plan resource
 deletion, including a protected service.
+
+### First authenticator
+
+Setup is off by default. It is for the named primary operator only. It
+cannot reset a lost authenticator or add another one.
+
+1. Before opening access, approve the exact IAP subject, verified work email,
+   tenant UID and database actor. Establish the password privately. Keep
+   self-service signup and deletion off. Verify `enableEmailLinkSignin=false`
+   on the [operator tenant](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v2/projects.tenants).
+   Firebase’s [password provider ID](https://firebase.google.com/docs/reference/js/auth.emailauthprovider)
+   also covers email links. Confirm the account is new and has no factors.
+   A current account read cannot establish prior enrollment history. Handle
+   a lost or removed factor through approved recovery.
+   Obtain approval for [Google’s enrollment notification](https://firebase.google.com/docs/reference/js/auth.multifactoruser#multifactoruserenroll)
+   to the operator. The synthetic invitation sink does not intercept it.
+2. With release approval, pin the optional `setupExpiresAt` on that operator
+   in the **issuer** profile only. Use integer UTC Unix seconds. Setup opens
+   15 minutes before this fixed deadline. Reloads and cold starts cannot extend
+   it. The [staging edge](../../infra/staging-admin/README.md#protected-sign-in-release)
+   admits the same named IAP users to both backends. Keep that list empty
+   until both services and the approval intake are qualified and access is
+   separately approved. Verify that IAP alone cannot open the panel.
+3. At `/internal/sign-in`, check the locked address and enter the password.
+   Add the displayed key as a time-based account in the authenticator app
+   and confirm the six-digit code. Never record the key, codes or tokens.
+   The issuer rechecks the signed IAP binding, verified password proof,
+   deadline and current account before both Google enrollment calls.
+   The browser clears the key by the earliest of the setup deadline,
+   five-minute password limit or Google’s deadline. If confirmation is
+   uncertain, start over and check current enrollment before attempting setup
+   again. Stop on an unexpected factor or notification.
+4. Confirm a single expected TOTP enrollment with the identity owner. Remove
+   the setup deadline on the next approved configuration pin. Require fresh
+   password and TOTP sign-in using a new code. Verify Google returns
+   [the factor ID and enrollment timestamp](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/MfaEnrollment).
+   Missing timestamps and authentication in or before the enrollment second
+   fail closed. Confirm a revoked session stays revoked. Keep firm assignments
+   withheld during the first sign-in check.
+
+The issuer controls Principle’s flow and session issuance. Google controls its
+enrollment API. A browser key restriction cannot enforce the operator window
+on Google. Two checks cannot serialize concurrent provider writes. Protect
+initial credentials and qualify the provider’s concurrent enrollment behavior.
+Multiple factors block sign-in. For an unexpected account change, isolate the
+operator and revoke access before recovery. A rollback to the previous issuer
+requires a compatible profile without `setupExpiresAt` and leaves the enrolled
+factor in place.
 
 The [disposable browser check](../../tests/ops/operator-identity.sh) pairs two
 loopback servers and a fresh PostgreSQL 17 cluster with intercepted Google

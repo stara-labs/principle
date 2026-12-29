@@ -76,9 +76,9 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/operator/identity`](../../apps/operator/identity/README.md)
 
-- [`account.ts`](../../apps/operator/identity/account.ts) — `lookupAccount`, `matchesCurrentAccount`, `type AccountLookup`, `type OperatorTenant`
-- [`profile.ts`](../../apps/operator/identity/profile.ts) — `issuerSettings`, `type OperatorBinding`, `type Profile`
-- [`proof.ts`](../../apps/operator/identity/proof.ts) — `type ProofDependencies`, `verifyOperatorProof`
+- [`account.ts`](../../apps/operator/identity/account.ts) — `lookupAccount`, `matchesCurrentAccount`, `type AccountLookup`, `type Authentication`, `type OperatorTenant`
+- [`profile.ts`](../../apps/operator/identity/profile.ts) — `activeSetupExpiry`, `issuerSettings`, `type OperatorBinding`, `type Profile`
+- [`proof.ts`](../../apps/operator/identity/proof.ts) — `type ProofDependencies`, `verifyOperatorProof`, `verifySetupProof`
 - [`server.ts`](../../apps/operator/identity/server.ts) — `createIdentityServer`
 - [`service.ts`](../../apps/operator/identity/service.ts)
 
@@ -116,7 +116,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`OperatorAccess.module.css`](../../apps/operator/sign-in/src/OperatorAccess.module.css)
 - [`OperatorAccess.tsx`](../../apps/operator/sign-in/src/OperatorAccess.tsx) — `SignIn`, `SignOut`
-- [`authentication.ts`](../../apps/operator/sign-in/src/authentication.ts) — `loadOperator`, `requestChallenge`, `signIn`, `signOut`, `type Challenge`, `type Operator`
+- [`authentication.ts`](../../apps/operator/sign-in/src/authentication.ts) — `confirmSetup`, `loadOperator`, `signIn`, `signOut`, `type Operator`, `type PasswordStep`, `type Setup`, `verifyPassword`
 - [`main.tsx`](../../apps/operator/sign-in/src/main.tsx)
 
 ## [`apps/operator/web`](../../apps/operator/web/README.md)

@@ -1,6 +1,11 @@
-type Operator = { email: string; tenantId: string; apiKey: string };
+type Operator = { email: string; tenantId: string; apiKey: string; setupExpiresAt?: number };
 type Challenge = { mfaEnrollmentId: string; mfaPendingCredential: string };
 
+type Setup = { idToken: string; sessionInfo: string; key: string; expiresAtMs: number };
+type PasswordStep = { kind: 'setup'; setup: Setup } | { kind: 'code'; challenge: Challenge };
+
+const startPath = '/v2/accounts/mfaEnrollment:start';
+const finalizePath = '/v2/accounts/mfaEnrollment:finalize';
 const passwordPath = '/v1/accounts:signInWithPassword';
 const codePath = '/v2/accounts/mfaSignIn:finalize';
 
@@ -34,13 +39,16 @@ async function loadOperator(page: AbortSignal): Promise<Operator> {
   requireValid(isObject(config));
   const { email, apiKey, tenantId } = config;
   requireValid(hasText(email) && hasText(apiKey) && hasText(tenantId));
-  return { email, apiKey, tenantId };
+  const { setupExpiresAt } = config;
+  if (setupExpiresAt === undefined) return { email, apiKey, tenantId };
+  requireValid(typeof setupExpiresAt === 'number' && Number.isSafeInteger(setupExpiresAt) && setupExpiresAt > 0);
+  return { email, apiKey, tenantId, setupExpiresAt };
 }
 
-async function googleSignIn(
+async function googleRequest(
   page: AbortSignal,
   operator: Operator,
-  path: typeof passwordPath | typeof codePath,
+  path: typeof passwordPath | typeof codePath | typeof startPath | typeof finalizePath,
   fields: Record<string, unknown>,
 ) {
   const url = new URL(path, 'https://identitytoolkit.googleapis.com');
@@ -58,19 +66,7 @@ async function googleSignIn(
   return result;
 }
 
-async function requestChallenge(page: AbortSignal, operator: Operator, password: string): Promise<Challenge> {
-  const result = await googleSignIn(page, operator, passwordPath, {
-    email: operator.email, password, returnSecureToken: true,
-  });
-  // Never exchange a password-only token or guess between enrolled authenticators.
-  const { mfaPendingCredential, mfaInfo } = result;
-  requireValid(!result.idToken && hasText(mfaPendingCredential) && Array.isArray(mfaInfo));
-  const factors = mfaInfo.filter(isObject).filter(factor => isObject(factor.totpInfo));
-  requireValid(factors.length === 1 && hasText(factors[0].mfaEnrollmentId));
-  return { mfaEnrollmentId: factors[0].mfaEnrollmentId, mfaPendingCredential };
-}
-
-async function changeSession(page: AbortSignal, path: 'session' | 'logout', body: object) {
+async function postToIssuer(page: AbortSignal, path: 'setup' | 'session' | 'logout', body: object) {
   const response = await fetch(`/internal/sign-in/${path}`, {
     ...requestOptions(page), method: 'POST', mode: 'same-origin', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -78,17 +74,80 @@ async function changeSession(page: AbortSignal, path: 'session' | 'logout', body
   requireValid(response.status === 204);
 }
 
+async function authorizeSetup(page: AbortSignal, idToken: string, deadlineMs: number) {
+  requireValid(Date.now() < deadlineMs);
+  await postToIssuer(page, 'setup', { idToken });
+  // The issuer checks the binding and current factors. Its reply can outlive the setup window.
+  requireValid(!page.aborted && Date.now() < deadlineMs);
+}
+
+function googleDeadline(value: unknown) {
+  requireValid(hasText(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value));
+  const deadline = new Date(value);
+  requireValid(Number.isFinite(deadline.getTime()) && deadline.toISOString().slice(0, 19) === value.slice(0, 19));
+  return deadline.getTime();
+}
+
+async function beginSetup(page: AbortSignal, operator: Operator, idToken: string, deadlineMs: number): Promise<Setup> {
+  await authorizeSetup(page, idToken, deadlineMs);
+  const { totpSessionInfo } = await googleRequest(page, operator, startPath, { idToken, totpEnrollmentInfo: {} });
+  requireValid(isObject(totpSessionInfo));
+  const { sessionInfo, sharedSecretKey, verificationCodeLength, finalizeEnrollmentTime } = totpSessionInfo;
+  requireValid(hasText(sessionInfo) && hasText(sharedSecretKey) && /^[A-Z2-7]{16,128}={0,6}$/.test(sharedSecretKey));
+  requireValid(verificationCodeLength === 6);
+  const expiresAtMs = Math.min(deadlineMs, googleDeadline(finalizeEnrollmentTime));
+  requireValid(!page.aborted && Date.now() < expiresAtMs);
+  return { idToken, sessionInfo, key: sharedSecretKey, expiresAtMs };
+}
+
+function onlyAuthenticator(info: unknown) {
+  requireValid(Array.isArray(info) && info.length === 1);
+  const [factor] = info;
+  requireValid(isObject(factor) && isObject(factor.totpInfo) && hasText(factor.mfaEnrollmentId));
+  return factor.mfaEnrollmentId;
+}
+
+async function verifyPassword(page: AbortSignal, operator: Operator, password: string): Promise<PasswordStep> {
+  const startedAt = Date.now();
+  const result = await googleRequest(page, operator, passwordPath, {
+    email: operator.email, password, returnSecureToken: true,
+  });
+  const { idToken, mfaPendingCredential, mfaInfo } = result;
+  if (idToken === undefined) {
+    requireValid(hasText(mfaPendingCredential));
+    const challenge = { mfaPendingCredential, mfaEnrollmentId: onlyAuthenticator(mfaInfo) };
+    return { kind: 'code', challenge };
+  }
+  requireValid(hasText(idToken) && mfaPendingCredential === undefined && operator.setupExpiresAt !== undefined);
+  requireValid(mfaInfo === undefined || (Array.isArray(mfaInfo) && mfaInfo.length === 0));
+  // Clear the key when the earlier of the issuer approval and fresh password proof expires.
+  const deadline = Math.min(operator.setupExpiresAt * 1000, startedAt + 300_000);
+  const setup = await beginSetup(page, operator, idToken, deadline);
+  return { kind: 'setup', setup };
+}
+
+async function confirmSetup(page: AbortSignal, operator: Operator, setup: Setup, verificationCode: string) {
+  const { idToken, sessionInfo, expiresAtMs } = setup;
+  requireValid(/^[0-9]{6}$/.test(verificationCode));
+  await authorizeSetup(page, idToken, expiresAtMs);
+  // Discard Google's updated tokens. Only a fresh sign-in can request a panel session.
+  const result = await googleRequest(page, operator, finalizePath, {
+    idToken, totpVerificationInfo: { sessionInfo, verificationCode },
+  });
+  requireValid(hasText(result.idToken));
+}
+
 async function signIn(page: AbortSignal, operator: Operator, challenge: Challenge, verificationCode: string) {
-  const { idToken } = await googleSignIn(page, operator, codePath, {
+  const { idToken } = await googleRequest(page, operator, codePath, {
     ...challenge, totpVerificationInfo: { verificationCode },
   });
   requireValid(hasText(idToken));
-  await changeSession(page, 'session', { idToken });
+  await postToIssuer(page, 'session', { idToken });
 }
 
 async function signOut(page: AbortSignal) {
-  await changeSession(page, 'logout', {});
+  await postToIssuer(page, 'logout', {});
 }
 
-export { loadOperator, requestChallenge, signIn, signOut };
-export type { Challenge, Operator };
+export { confirmSetup, loadOperator, signIn, signOut, verifyPassword };
+export type { Operator, PasswordStep, Setup };

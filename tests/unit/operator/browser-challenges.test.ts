@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { loadOperator, requestChallenge, signIn, signOut } from '../../../apps/operator/sign-in/src/authentication.ts';
+import { loadOperator, verifyPassword, signIn, signOut } from '../../../apps/operator/sign-in/src/authentication.ts';
 
 const operator = { tenantId: 'operators', email: 'operator@example.test', apiKey: 'example-key' };
 const challenge = { mfaPendingCredential: 'pending', mfaEnrollmentId: 'first' };
 const authenticator = { mfaEnrollmentId: 'first', totpInfo: {} };
+const phone = { mfaEnrollmentId: 'phone', phoneInfo: 'masked' };
 const passwordResponse = { mfaPendingCredential: 'pending', mfaInfo: [authenticator] };
 
 for (const field of ['tenantId', 'email', 'apiKey']) {
@@ -19,18 +20,19 @@ for (const [reason, reply] of Object.entries({
   'a token returned before verification': { ...passwordResponse, idToken: 'unexpected' },
   'a missing challenge': { mfaInfo: [authenticator] },
   'an unnamed enrollment': { ...passwordResponse, mfaInfo: [{ totpInfo: {} }] },
-  'a phone factor alone': { ...passwordResponse, mfaInfo: [{ mfaEnrollmentId: 'phone', phoneInfo: 'masked' }] },
+  'a phone factor alone': { ...passwordResponse, mfaInfo: [phone] },
+  'a phone factor alongside an authenticator': { ...passwordResponse, mfaInfo: [phone, authenticator] },
   'multiple authenticators': { ...passwordResponse, mfaInfo: [authenticator, { ...authenticator, mfaEnrollmentId: 'second' }] },
 })) {
   test('the password step rejects ' + reason, async t => {
     t.mock.method(globalThis, 'fetch', async () => Response.json(reply));
-    await assert.rejects(requestChallenge(t.signal, operator, 'example'), /authentication unavailable/);
+    await assert.rejects(verifyPassword(t.signal, operator, 'example'), /authentication unavailable/);
   });
 }
 
 test('the password step keeps only the challenge and authenticator ID', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ...passwordResponse, extra: 'discard' }));
-  assert.deepEqual(await requestChallenge(t.signal, operator, 'example'), challenge);
+  assert.deepEqual(await verifyPassword(t.signal, operator, 'example'), { kind: 'code', challenge });
 });
 
 function stubVerification(t: TestContext, google: Response, sessionStatus = 204) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test, type TestContext } from 'node:test';
 import { generateKeyPair, importX509, SignJWT, type JWTPayload } from 'jose';
-import { verifyOperatorProof, type ProofDependencies } from '../../../apps/operator/identity/proof.ts';
+import { verifyOperatorProof, verifySetupProof, type ProofDependencies } from '../../../apps/operator/identity/proof.ts';
 import { certificate } from '../../integration/fixtures/identity/certificate.ts';
 
 const profile = { project: 'example-project', tenantId: 'operators' };
@@ -9,8 +9,9 @@ const binding = {
   subject: 'accounts.google.com:1234567890', email: 'operator@example.test', uid: 'named-operator',
   actor: 'synthetic-actor', user: 'named-principal',
 };
+const password = { tenant: profile.tenantId, sign_in_provider: 'password' };
 const firebase = {
-  tenant: profile.tenantId, sign_in_provider: 'password',
+  ...password,
   sign_in_second_factor: 'totp', second_factor_identifier: 'enrollment',
 };
 const now = 1_800_000_000;
@@ -19,11 +20,14 @@ const claims = {
   iss: 'https://securetoken.google.com/' + profile.project, aud: profile.project, sub: binding.uid,
   email: binding.email, email_verified: true, auth_time: authTime, iat: now, exp: now + 3600, firebase,
 };
-const enrollment = { mfaEnrollmentId: 'enrollment', totpInfo: {} };
-const account = {
-  tenantId: profile.tenantId, localId: binding.uid, email: binding.email, emailVerified: true,
-  validSince: String(now - 600), mfaInfo: [enrollment],
+const enrollment = {
+  mfaEnrollmentId: 'enrollment', totpInfo: {}, enrolledAt: new Date((authTime - 500) * 1000).toISOString(),
 };
+const unenrolled = {
+  tenantId: profile.tenantId, localId: binding.uid, email: binding.email, emailVerified: true,
+  validSince: String(now - 600),
+};
+const account = { ...unenrolled, mfaInfo: [enrollment] };
 const { privateKey, cert } = certificate();
 const publicKey = await importX509(cert, 'RS256');
 const dependencies: ProofDependencies = {
@@ -114,12 +118,34 @@ for (const [reason, users] of Object.entries({
   'a removed factor': [{ ...account, mfaInfo: [] }],
   'a replacement authenticator': [{ ...account, mfaInfo: [{ ...enrollment, mfaEnrollmentId: 'new' }] }],
   'an ambiguous enrollment': [{ ...account, mfaInfo: [enrollment, enrollment] }],
-  'a matching ID without TOTP': [{ ...account, mfaInfo: [{ mfaEnrollmentId: 'enrollment' }] }],
+  'a matching ID without TOTP': [{ ...account, mfaInfo: [{ ...enrollment, totpInfo: undefined }] }],
+  'a second different factor': [{ ...account, mfaInfo: [enrollment, { ...enrollment, mfaEnrollmentId: 'other' }] }],
 })) {
   test('current standing denies ' + reason, async () => {
     assert.equal(await verify({}, { lookup: async () => ({ users }) }), null);
   });
 }
+
+for (const [reason, enrolledAt] of Object.entries({
+  'no time': undefined,
+  'a numeric time': authTime - 1,
+  'a date without a time zone': '2026-01-01T12:00:00',
+  'an invalid month': '2026-13-01T12:00:00Z',
+  'a nonexistent calendar day': '2026-02-29T12:00:00Z',
+  'the same second as authentication': new Date(authTime * 1000).toISOString(),
+  'a later time than authentication': new Date((authTime + 1) * 1000).toISOString(),
+})) {
+  test('session proof is denied when enrollment has ' + reason, async () => {
+    const user = { ...account, mfaInfo: [{ ...enrollment, enrolledAt }] };
+    assert.equal(await verify({}, { lookup: async () => ({ users: [user] }) }), null);
+  });
+}
+
+test('a fresh sign-in after a nanosecond-precision enrollment is accepted', async () => {
+  const enrolledAt = new Date((authTime - 1) * 1000).toISOString().replace('.000Z', '.999999999Z');
+  const user = { ...account, mfaInfo: [{ ...enrollment, enrolledAt }] };
+  assert.equal((await verify({}, { lookup: async () => ({ users: [user] }) }))?.authTime, authTime);
+});
 
 test('a second verification observes account disablement even for the same proof', async () => {
   const token = await sign();
@@ -150,6 +176,94 @@ test('the time budget also bounds a reader that never settles', async t => {
     return new Promise<never>(() => {});
   };
   assert.equal(await verify({}, { lookup }), null);
+});
+
+const approved = { ...binding, setupExpiresAt: now + 300 };
+const setupProvider = { ...dependencies, lookup: async () => ({ users: [unenrolled] }) };
+
+async function checkSetup(changes: JWTPayload = {}, overrides: Partial<ProofDependencies> = {}) {
+  const token = await sign({ firebase: password, ...changes });
+  return verifySetupProof(token, approved, profile, { ...setupProvider, ...overrides });
+}
+
+test('an approved first enrollment accepts an account without a factor list', async () => {
+  assert.equal(await checkSetup(), true);
+});
+
+test('an explicitly empty factor list also permits first setup', async () => {
+  const lookup = async () => ({ users: [{ ...unenrolled, mfaInfo: [] }] });
+  assert.equal(await checkSetup({}, { lookup }), true);
+});
+
+for (const [reason, changes] of Object.entries({
+  'an unverified email': { email_verified: false },
+  'a different UID': { sub: 'other-operator' },
+  'a different tenant': { firebase: { ...password, tenant: 'other' } },
+  'a different provider': { firebase: { ...password, sign_in_provider: 'google.com' } },
+  'a completed MFA sign-in': { firebase },
+  'a partial factor claim': { firebase: { ...password, sign_in_second_factor: 'totp' } },
+  'a stray enrollment ID': { firebase: { ...password, second_factor_identifier: 'old' } },
+  'a refreshed proof at the five-minute boundary': { auth_time: now - 300 },
+})) {
+  test('setup denies ' + reason, async () => {
+    assert.equal(await checkSetup(changes), false);
+  });
+}
+
+for (const [reason, user] of Object.entries({
+  'a disabled account': { ...unenrolled, disabled: true },
+  'a revoked sign-in': { ...unenrolled, validSince: String(authTime) },
+  'another tenant': { ...unenrolled, tenantId: 'another' },
+  'a different account': { ...unenrolled, localId: 'other-operator' },
+  'a changed address': { ...unenrolled, email: 'other@example.test' },
+  'an unverified address': { ...unenrolled, emailVerified: false },
+  'an existing authenticator': account,
+  'another factor type': { ...unenrolled, mfaInfo: [{ phoneInfo: 'masked' }] },
+  'an unreadable factor': { ...unenrolled, mfaInfo: [null] },
+  'a null factor list': { ...unenrolled, mfaInfo: null },
+  'a malformed factor list': { ...unenrolled, mfaInfo: {} },
+})) {
+  test('setup account check denies ' + reason, async () => {
+    assert.equal(await checkSetup({}, { lookup: async () => ({ users: [user] }) }), false);
+  });
+}
+
+for (const [reason, operator] of Object.entries({
+  'no approval': binding,
+  'a future approval': { ...binding, setupExpiresAt: now + 901 },
+  'an expired approval': { ...binding, setupExpiresAt: now },
+  'a login predating approval': { ...binding, setupExpiresAt: authTime + 901 },
+})) {
+  test('setup rejects ' + reason, async () => {
+    const token = await sign({ firebase: password });
+    assert.equal(await verifySetupProof(token, operator, profile, setupProvider), false);
+  });
+
+  test('no privileged setup read for ' + reason, async t => {
+    const lookup = t.mock.fn(setupProvider.lookup);
+    const token = await sign({ firebase: password });
+    await verifySetupProof(token, operator, profile, { ...setupProvider, lookup });
+    assert.equal(lookup.mock.callCount(), 0);
+  });
+}
+
+test('setup rechecks the approval deadline after the account lookup', async t => {
+  const operator = { ...binding, setupExpiresAt: now + 1 };
+  const token = await sign({ firebase: password });
+  const lookup = async () => {
+    t.mock.timers.tick(1000);
+    return { users: [unenrolled] };
+  };
+  assert.equal(await verifySetupProof(token, operator, profile, { ...setupProvider, lookup }), false);
+});
+
+test('a second setup check observes enrollment even for the same password proof', async () => {
+  const token = await sign({ firebase: password });
+  const user = { ...unenrolled, mfaInfo: [] as typeof enrollment[] };
+  const provider = { ...dependencies, lookup: async () => ({ users: [user] }) };
+  if (!await verifySetupProof(token, approved, profile, provider)) throw new Error('Expected approval before enrollment');
+  user.mfaInfo.push(enrollment);
+  assert.equal(await verifySetupProof(token, approved, profile, provider), false);
 });
 
 function expectedAccountRequest(options: RequestInit, headers: Headers) {
