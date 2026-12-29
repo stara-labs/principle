@@ -9,9 +9,9 @@ No file in this directory defines tables, functions or grants.
 
 | File | Inputs and result |
 | --- | --- |
-| [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires the queue, verification and issue functions. Rejects assignment and retirement privileges. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
+| [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires the queue, verification and issue functions. Rejects custodian assignment and retirement privileges. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
 | [observer.sql](observer.sql) | Checks execute on `operator_test.receive` and `firm_access.observe_initial`. It does not call either function or send a message. |
-| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` loads all ten statements in parallel before any login and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
+| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` loads the fixed statements in parallel before any login and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
 
 ```mermaid
 ---
@@ -94,6 +94,8 @@ config:
 flowchart LR
     Named["operatorAccess"] --> Binding["binding.sql"]
     Named --> Queue["queue.sql"]
+    Named --> Capability["test-firm-access.sql"]
+    Named --> Prepare["prepare-test-firm.sql"]
     Named --> Record["confirm-recipient.sql"]
     Named --> Issue["issue.sql"]
     Named --> Feature["features.sql, set-feature.sql"]
@@ -109,6 +111,8 @@ flowchart LR
 | --- | --- |
 | [binding.sql](binding.sql) | Recheck the named operator’s verified address. |
 | [queue.sql](queue.sql) | Read pending and verified assignments, current offer state and the server clock. |
+| [test-firm-access.sql](test-firm-access.sql) | Check whether the staging primary has permission to prepare test requests. A missing routine leaves the action hidden. |
+| [prepare-test-firm.sql](prepare-test-firm.sql) | Bind the MFA session digest and short label. The [protected function](../../../../deploy/database/prisma/migrations/20261230000000_panel_test_firm/migration.sql) assigns a new pending request and records its verification event atomically. |
 | [confirm-recipient.sql](confirm-recipient.sql) | Bind the session digest, approval, request and exact address to one protected verification. |
 | [issue.sql](issue.sql) | Submit a confirmation for issue or replacement and return a bounded delivery receipt. |
 | [features.sql](features.sql), [set-feature.sql](set-feature.sql) | List authorized firm settings or request a change with the expected version. |
@@ -118,7 +122,7 @@ flowchart LR
 ## Tables behind the calls
 
 These diagrams show selected foreign keys used by the routines. Names
-belong to `firm_access` except for `operator_test.receipts`. The synthetic
+belong to `firm_access` except for `operator_test.receipts` and `protected_audit.verification_events`. The synthetic
 sink matches an attempt in the function body. Its table has no foreign key.
 
 ```mermaid
@@ -139,6 +143,11 @@ config:
     minEntityWidth: 200
 ---
 erDiagram
+    verification_events {
+        uuid id PK
+        uuid approval_id
+        uuid request_id
+    }
     approvals ||--o| verification_requests : "approval_id"
     approvals ||--o| initial_checks : "approval_id"
     approvals ||..o| invitations : "approval_id"
@@ -149,6 +158,10 @@ erDiagram
         timestamptz received_at
     }
 ```
+
+Test preparation inserts an approval and one matching request. The protected
+event retains their identifiers without foreign keys. The optional capability
+query reads only PostgreSQL privilege metadata.
 
 The [verification routines](../../../../deploy/database/prisma/migrations/20261229000000_operator_verification/migration.sql)
 match the operator session and assignment by actor and login. A confirmation

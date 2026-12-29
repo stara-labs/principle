@@ -35,7 +35,7 @@ SELECT (SELECT count(*) = 2 FROM namespaces)
     SELECT FROM grants g WHERE g.is_grantable OR g.grantee = to_regrole('principle_staging_runtime')
       OR (g.proname IN ('valid_operator_issuer','change_operator_session')
         AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_issuer'))
-      OR (g.proname IN ('pending_verifications','confirm_recipient')
+      OR (g.proname IN ('pending_verifications','confirm_recipient','prepare_test_firm')
         AND (g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_primary')
           OR NOT EXISTS (SELECT FROM routines entry WHERE entry.proname = 'operator_binding'
             AND has_function_privilege(g.grantee,entry.oid,'EXECUTE'))))

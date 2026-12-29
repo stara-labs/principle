@@ -9,6 +9,19 @@ dedicated internal host. The panel is disabled pending qualification.
 Operators need a named Principle account, MFA and provisioning permission.
 They receive no shell, database credentials, firm membership or record access.
 
+For a staging walkthrough, sign in and select **New test firm** if
+[delegated](../../infra/staging-admin/README.md#optional-panel-created-test-requests).
+Use a unique fictional name such as Cedar Ledger. Check the generated
+`test-admin.cedar-ledger@example.test` contact and choose **Add to queue**.
+This queues a 24-hour request. Use the preview as the simulated contact for
+the steps below. No real mail is sent. After an interruption, check the
+queue before retrying. Names are reserved even after expiry or retirement.
+Use another fictional name for a new exercise.
+
+After issuance, save the firm ID. **Firm features** requires an independent
+assignment for each firm and a released capability. Creating a test firm
+grants neither. This walkthrough does not qualify real contact checks.
+
 1. Sign in through the internal identity host. Review your assigned firm,
    named administrator and exact work address. Only current
    allowlisted approvals appear. Stop if any detail differs.

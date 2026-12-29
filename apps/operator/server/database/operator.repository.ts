@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 
-const files = ['principal', 'observer', 'binding', 'queue', 'confirm-recipient', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
+const files = ['principal', 'observer', 'binding', 'queue', 'confirm-recipient',
+  'test-firm-access', 'prepare-test-firm', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
 type Statement = typeof files[number];
 let pending: Promise<Readonly<Record<Statement, string>>> | undefined;
 
@@ -145,6 +146,17 @@ function operatorAccess(db: Pool) {
       const { queue } = await statements();
       const { rows } = await db.query<Record<string, unknown>>(queue, [digest]);
       return rows.map(queueItem);
+    },
+    async canPrepareTestFirm() {
+      const { 'test-firm-access': access } = await statements();
+      const { rows } = await db.query<{ allowed: unknown }>(access);
+      return rows.length === 1 && rows[0].allowed === true;
+    },
+    async prepareTestFirm(digest: Buffer, label: string) {
+      const { 'prepare-test-firm': prepare } = await statements();
+      const { rows } = await db.query<{ prepared: unknown }>(prepare, [digest, label]);
+      requireValid(rows.length === 1 && typeof rows[0].prepared === 'boolean');
+      return rows[0].prepared;
     },
     async confirmRecipient(digest: Buffer, approval: string, request: string, email: string) {
       const { 'confirm-recipient': confirm } = await statements();

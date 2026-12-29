@@ -36,6 +36,7 @@ flowchart TD
     Verify -->|GET| Read["Read assignments or firm settings"]
     Read --> Page["HTML page or JSON rows"]
     Verify -->|POST| Confirm["Check origin, JSON and confirmation"]
+    Confirm -->|Test firm| Prepare["Check delegation and queue synthetic request"]
     Confirm -->|Verification| Record["Check assignment and record contact verification"]
     Confirm -->|Invitation| Issue["Recheck assignment and commit issuance"]
     Issue -->|New attempt only| Observe["Synthetic sink and delivery observation"]
@@ -49,7 +50,7 @@ flowchart TD
 | Route | Behavior |
 | --- | --- |
 | `GET /internal/onboarding` and `GET /internal/features` | Run the matching protected read before serving the HTML shell. |
-| `/internal/api/onboarding` | GET returns keyed assignments. For pending rows, POST records existing-contact verification and returns `recorded: true`. A new key and separate issue or replacement confirmation are required for the firm ID, reference, expiry and delivery status. |
+| `/internal/api/onboarding` | GET returns keyed assignments. Only when delegated, it also returns `X-Principle-Test-Firms: allowed`. A POST with `confirm: prepare-test-firm` and a label rechecks authority and queues a test request. For pending rows, POST records existing-contact verification and returns `recorded: true`. A new key and separate issue or replacement confirmation are required for the firm ID, reference, expiry and delivery status. |
 | `/internal/api/features` | GET returns assigned firms and feature states. POST checks the requested change, reason and expected version. Success returns `changed: true`. |
 | `GET /health/ready` and `GET /assets/*` | Return 204 for readiness or serve supported JS, CSS and font assets after the host check. |
 

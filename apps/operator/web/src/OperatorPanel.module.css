@@ -105,3 +105,27 @@
 }
 .confirmation input { margin: 1px 0 0; accent-color: var(--principle-color-interaction); }
 .assignment :where(.primary) { min-height: var(--principle-control-standard); }
+
+.panel .newFirm {
+  color: inherit;
+  background: var(--principle-color-surface-primary);
+  border: 1px solid var(--principle-color-border-strong);
+  border-radius: var(--principle-radius-control);
+  box-sizing: border-box;
+  inline-size: min(26rem, 94vw);
+  padding: var(--principle-space-4);
+}
+.newFirm::backdrop { background: rgb(0 0 0 / 45%); }
+.newFirm input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--principle-control-standard);
+  margin-top: var(--principle-space-related-text);
+}
+.newFirm .actions { justify-content: flex-end; }
+.newFirm .preview {
+  margin-block: var(--principle-space-3);
+  padding-block: var(--principle-space-3);
+  border-block: 1px solid var(--principle-color-border-subtle);
+}

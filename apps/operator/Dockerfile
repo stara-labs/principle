@@ -23,6 +23,8 @@ COPY apps/operator/server/database/principal.sql \
     apps/operator/server/database/binding.sql \
     apps/operator/server/database/queue.sql \
     apps/operator/server/database/confirm-recipient.sql \
+    apps/operator/server/database/test-firm-access.sql \
+    apps/operator/server/database/prepare-test-firm.sql \
     apps/operator/server/database/issue.sql \
     apps/operator/server/database/features.sql \
     apps/operator/server/database/set-feature.sql \

@@ -33,6 +33,21 @@ expect 'Rejected grant leaves primary without confirmation' \
 grant_verification "$(fixture_sql "SELECT 'principle_staging_operator_primary'::regrole::oid")"
 expect 'Backup cannot list pending approvals' \
   "SELECT has_function_privilege('principle_staging_operator_backup','firm_access.pending_verifications(bytea)','EXECUTE')" f
+expect 'No implicit permission to start a test firm' \
+  "SELECT has_function_privilege('principle_staging_operator_primary','firm_access.prepare_test_firm(bytea,text)','EXECUTE')" f
+docker cp infra/staging-admin/test-firm-access.sql "$cid:/tmp/infra/staging-admin/"
+grant_test_firm() {
+  sql -U principle_staging_migrator -v expected_database_oid="$database_oid" \
+    -v expected_owner_oid="$owner_oid" -v expected_login_oid="$1" \
+    -f /tmp/infra/staging-admin/test-firm-access.sql
+}
+if output=$(grant_test_firm "$(fixture_sql "SELECT 'principle_staging_operator_backup'::regrole::oid")" 2>&1); then
+  fail_check 'A different approved role must not enable test firms'
+fi
+[[ "$output" == *'Approved test firm target required'* ]] || fail_check 'Missing test firm target diagnostic'
+grant_test_firm "$(fixture_sql "SELECT 'principle_staging_operator_primary'::regrole::oid")"
+expect 'Backup has no permission to start a test firm' \
+  "SELECT has_function_privilege('principle_staging_operator_backup','firm_access.prepare_test_firm(bytea,text)','EXECUTE')" f
 tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed && node src/migrate.ts status'
 endpoint=$(docker port "$cid" 5432/tcp)
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail_check 'Expected one local disposable database'

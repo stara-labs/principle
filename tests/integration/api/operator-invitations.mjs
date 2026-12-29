@@ -50,7 +50,7 @@ async function checkBeforeIssue(t, admin, approval) {
 
 // Deliver the real POST through the loopback host. Lose only its successful
 // response, leaving the subsequent read and all other requests untouched.
-async function loseVerificationReply(page) {
+async function loseOnboardingReply(page) {
   await page.evaluate(endpoint => {
     const send = globalThis.fetch;
     globalThis.fetch = async (url, options) => {
@@ -69,7 +69,7 @@ async function verifyAfterInterruption(t, page, admin, actor, posts) {
   await email.fill(recipient);
   await contact.check();
   const start = posts.length;
-  await loseVerificationReply(page);
+  await loseOnboardingReply(page);
   await verify.click();
   await page.getByRole('status').filter({ hasText: 'Verification response unavailable' }).waitFor();
   await issue.waitFor();
@@ -124,4 +124,4 @@ async function inviteAdministrator(t, page, admin, actor, posts, snapshot) {
   });
 }
 
-export { inviteAdministrator, verifyAfterInterruption };
+export { inviteAdministrator, loseOnboardingReply, verifyAfterInterruption };

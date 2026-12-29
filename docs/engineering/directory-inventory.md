@@ -104,10 +104,12 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`observe.sql`](../../apps/operator/server/database/observe.sql) — `firm_access.observe_initial`
 - [`observer.sql`](../../apps/operator/server/database/observer.sql) — `firm_access.observe_initial`, `operator_test.receive`
 - [`operator.repository.ts`](../../apps/operator/server/database/operator.repository.ts) — `deliveryAccess`, `featureName`, `loadPrivilegeChecks`, `operatorAccess`, `type Confirmation`, `type DeliveryAccess`, `type Dispatch`, `type FeatureChange`, `type Observation`, `type OperatorAccess`, `uuid`
+- [`prepare-test-firm.sql`](../../apps/operator/server/database/prepare-test-firm.sql) — `firm_access.prepare_test_firm`
 - [`principal.sql`](../../apps/operator/server/database/principal.sql) — `firm_access.assign_synthetic`, `firm_access.confirm_recipient`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.panel_issue`, `firm_access.pending_verifications`, `firm_access.provision`, `firm_access.retire_synthetic`
 - [`queue.sql`](../../apps/operator/server/database/queue.sql) — `firm_access.operator_queue`, `firm_access.pending_verifications`
 - [`receive.sql`](../../apps/operator/server/database/receive.sql) — `operator_test.receive`
 - [`set-feature.sql`](../../apps/operator/server/database/set-feature.sql) — `firm_access.panel_set_feature`
+- [`test-firm-access.sql`](../../apps/operator/server/database/test-firm-access.sql) — `firm_access.prepare_test_firm`
 
 ## [`apps/operator/sign-in`](../../apps/operator/sign-in/README.md)
 
@@ -128,6 +130,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`apps/operator/web/src`](../../apps/operator/web/src/README.md)
 
 - [`FirmFeatures.tsx`](../../apps/operator/web/src/FirmFeatures.tsx) — `FirmFeatures`
+- [`NewTestFirm.tsx`](../../apps/operator/web/src/NewTestFirm.tsx) — `NewTestFirm`
 - [`OperatorPanel.module.css`](../../apps/operator/web/src/OperatorPanel.module.css)
 - [`OperatorPanel.tsx`](../../apps/operator/web/src/OperatorPanel.tsx) — `OperatorPanel`
 - [`main.tsx`](../../apps/operator/web/src/main.tsx)
@@ -182,6 +185,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`main.tf`](../../infra/staging-admin/main.tf)
 - [`monitoring.tf`](../../infra/staging-admin/monitoring.tf)
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
+- [`test-firm-access.sql`](../../infra/staging-admin/test-firm-access.sql) — `firm_access.prepare_test_firm`
 - [`upstream.tf`](../../infra/staging-admin/upstream.tf)
 - [`verification-access.sql`](../../infra/staging-admin/verification-access.sql) — `firm_access.confirm_recipient`, `firm_access.pending_verifications`
 
