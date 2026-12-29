@@ -199,11 +199,14 @@ cannot reset a lost authenticator or add another one.
    until both services and the approval intake are qualified and access is
    separately approved. Verify that IAP alone cannot open the panel.
 3. At `/internal/sign-in`, check the locked address and enter the password.
-   Add the displayed key as a time-based account in the authenticator app
-   and confirm the six-digit code. Never record the key, codes or tokens.
+   Set the device clock to automatic. In the authenticator app, scan the QR
+   code or add a time-based account with the newest setup key. Enter it
+   exactly as displayed, without spaces or padding. Both methods use the
+   same key for the named staging account. Confirm the current six-digit
+   code once. Never record the QR code, setup key, codes or tokens.
    The issuer rechecks the signed IAP binding, verified password proof,
    deadline and current account before both Google enrollment calls.
-   The browser clears the key by the earliest of the setup deadline,
+   The browser clears both setup methods by the earliest of the setup deadline,
    five-minute password limit or Google’s deadline. If confirmation is
    uncertain, start over and check current enrollment before attempting setup
    again. Stop on an unexpected factor or notification.

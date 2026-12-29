@@ -49,6 +49,7 @@ COPY --from=packages /operator/node_modules/ node_modules/
 RUN echo '{"type":"module","private":true}' > package.json
 COPY --from=identity-build /app/apps/operator/sign-in/dist/ sign-in/
 COPY apps/web/public/Inter-OFL.txt sign-in/Inter-OFL.txt
+COPY --from=identity-build /app/node_modules/uqr/LICENSE sign-in/uqr-LICENSE.txt
 COPY apps/operator/server/iap.ts server/iap.ts
 COPY apps/operator/identity/ identity/
 RUN chmod -R a+rX server identity sign-in

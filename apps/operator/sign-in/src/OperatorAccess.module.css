@@ -106,10 +106,19 @@
 .panel textarea {
   box-sizing: border-box;
   field-sizing: content;
+  min-block-size: max(80px, 5rem);
   padding-block: var(--principle-space-2);
   margin-bottom: var(--principle-space-4);
   font: 500 .875rem/1.5 ui-monospace, monospace;
   letter-spacing: .08em;
   overflow-wrap: anywhere;
   resize: vertical;
+}
+
+.qr:not([hidden]) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin: 0 auto var(--principle-space-3);
+  image-rendering: pixelated;
 }

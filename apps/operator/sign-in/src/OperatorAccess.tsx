@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { confirmSetup, loadOperator, signIn, signOut, verifyPassword, type Operator, type PasswordStep } from './authentication';
+import { confirmSetup, loadOperator, SetupRejection, signIn, signOut, verifyPassword, type Operator, type PasswordStep } from './authentication';
+import { SetupInstructions } from './SetupInstructions';
 import styles from './OperatorAccess.module.css';
 
 type AccessProps = { page: AbortSignal };
@@ -12,6 +13,14 @@ type Step =
 
 const signInFailure = 'We couldn’t confirm sign-in. Start over or contact your administrator.';
 const setupFailure = 'We couldn’t confirm setup. Start over to check your account. If you’re stuck, contact your administrator.';
+
+const expiredSetup = 'Setup expired. Start over to check access or contact your administrator.';
+
+function setupMessage(error: unknown) {
+  if (!(error instanceof SetupRejection)) return setupFailure;
+  if (error.reason === 'expired') return expiredSetup;
+  return 'The setup code wasn’t accepted. Check your phone’s clock and start over. Use the newest setup key and a fresh six-digit code.';
+}
 
 function StartOver() {
   return <a href="/internal/sign-in">Start over</a>;
@@ -32,7 +41,7 @@ function useSignIn(page: AbortSignal) {
   useEffect(() => {
     if (step.kind !== 'setup') return;
     const timer = setTimeout(() => {
-      setStep({ kind: 'failed', message: 'Setup expired. Start over to check access or contact your administrator.' });
+      setStep({ kind: 'failed', message: expiredSetup });
     }, step.setup.expiresAtMs - Date.now());
     return () => clearTimeout(timer);
   }, [step]);
@@ -59,8 +68,8 @@ function useSignIn(page: AbortSignal) {
         location.replace('/internal/onboarding');
         return;
       }
-    } catch {
-      setStep({ kind: 'failed', message: step.kind === 'setup' ? setupFailure : signInFailure });
+    } catch (error) {
+      setStep({ kind: 'failed', message: step.kind === 'setup' ? setupMessage(error) : signInFailure });
     }
     setBusy(false);
   }
@@ -72,7 +81,7 @@ function codePrompt(step: PasswordStep) {
   if (step.kind === 'setup') {
     return {
       label: 'Setup code', button: 'Confirm setup',
-      instruction: 'Enter the six-digit code for the new account. Google will email you when setup is complete.',
+      instruction: 'Enter the current six-digit code for this setup. Google will email you when setup is complete.',
     };
   }
   return {
@@ -88,14 +97,7 @@ function SignInForm({ step, field, busy, submit }: FormProps) {
   const prompt = step.kind === 'password' ? null : codePrompt(step);
   return <>
     <p id="operator">{step.operator.email}</p>
-    {step.kind === 'setup' && <>
-      <p className={styles.setup} id="setup">
-        In your authenticator app, add a time-based account using this setup key. Keep the key private.
-      </p>
-      <label htmlFor="setup-key">Setup key</label>
-      <textarea id="setup-key" value={step.setup.key} readOnly rows={3} spellCheck={false}
-        autoComplete="off" autoCorrect="off" translate="no" aria-describedby="setup" />
-    </>}
+    {step.kind === 'setup' && <SetupInstructions email={step.operator.email} setupKey={step.setup.key} />}
     <form key={step.kind} onSubmit={submit} method="post">
       {step.kind === 'password' && <>
         <label htmlFor="password">Password</label>

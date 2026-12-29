@@ -12,11 +12,11 @@ const project = 'operator-fixture';
 const tenantId = 'operators-only';
 const audience = '/projects/1/global/backendServices/';
 const apiKey = 'local-client';
-const setupKey = 'EXAMPLEONLYEXAMPLEONLYEXAMPLEABC';
+const setupKey = 'IV4GC3LQNRSS243FOR2XALLUMVZXILLLMV4SC';
 
 // The simulated clock orders the password, enrollment and later MFA sign-in
 // in distinct seconds, even when the browser completes all three within one.
-async function assertions(binding, { uid, enrolled }) {
+async function assertions(binding, { uid, enrolled, setupError }) {
   const [iap, tenant] = await Promise.all([generateKeyPair('ES256'), generateKeyPair('RS256')]);
   const now = Math.floor(Date.now() / 1000);
   const { email, subject } = binding;
@@ -38,7 +38,7 @@ async function assertions(binding, { uid, enrolled }) {
     localId: uid, email, emailVerified: true, tenantId, validSince: String(now - 30), mfaInfo: enrolled ? [factor] : [],
   };
   return {
-    user, factor, passwordToken, mfaToken, assertion, iapKey: async () => iap.publicKey,
+    user, factor, passwordToken, mfaToken, setupError, assertion, iapKey: async () => iap.publicKey,
     provider: {
       signingKey: async () => tenant.publicKey,
       lookup: async (profile, id) => {
@@ -76,7 +76,7 @@ async function localService(route, service) {
   return route.fulfill({ status: result.statusCode, headers: output, body: await buffer(result) });
 }
 
-function tenantReply(path, data, { user, factor, passwordToken, mfaToken }) {
+function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupError }) {
   const matches = fields => isDeepStrictEqual(data, { tenantId, ...fields });
   if (path === '/v1/accounts:signInWithPassword' &&
     matches({ email: user.email, password: 'fixture', returnSecureToken: true })) {
@@ -86,7 +86,7 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken }) {
   if (!user.mfaInfo.length) {
     if (path === '/v2/accounts/mfaEnrollment:start' && matches({ idToken: passwordToken, totpEnrollmentInfo: {} })) {
       return { totpSessionInfo: {
-        sessionInfo: 'setup', sharedSecretKey: setupKey,
+        sessionInfo: 'setup', sharedSecretKey: setupKey + '===',
         finalizeEnrollmentTime: new Date(Date.now() + 300_000).toISOString(),
         verificationCodeLength: 6, periodSec: 30, hashingAlgorithm: 'SHA1',
       } };
@@ -94,6 +94,7 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken }) {
     if (path === '/v2/accounts/mfaEnrollment:finalize' && matches({
       idToken: passwordToken, totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '123456' },
     })) {
+      if (setupError) return { error: { code: 400, message: setupError } };
       user.mfaInfo = [factor];
       return { idToken: passwordToken };
     }
@@ -113,7 +114,7 @@ function syntheticTenant(route, url, tenant) {
   if (request.method() !== 'POST' || url.search !== '?key=' + apiKey) return route.abort();
   const json = tenantReply(url.pathname, request.postDataJSON(), tenant);
   if (!json) return route.fulfill({ status: 400, headers });
-  return route.fulfill({ headers, json });
+  return route.fulfill({ status: json.error ? 400 : 200, headers, json });
 }
 
 async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account) {

@@ -7,5 +7,9 @@
     "@google-cloud/cloud-sql-connector": "1.13.1",
     "jose": "6.3.1",
     "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "jsqr": "1.4.0",
+    "uqr": "0.1.3"
   }
 }

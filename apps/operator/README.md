@@ -44,7 +44,7 @@ flowchart LR
 | [sign-in/](sign-in/README.md) | Builds the operator password, authenticator and sign-out screens. |
 | [server/](server/README.md) | Starts the listener, verifies identity and routes requests to the appropriate database login. |
 | [web/](web/README.md) | Builds both operator pages from one HTML entry point. |
-| [package.json](package.json) | Declares the private workspace and server dependencies for private database connectivity, PostgreSQL and signed assertions. |
+| [package.json](package.json) | Declares the private workspace and server dependencies for private database connectivity, PostgreSQL and signed assertions. The sign-in build bundles `uqr` to draw setup codes. Only disposable tests use `jsqr` to decode them. |
 | [Dockerfile](Dockerfile) | Builds the panel by default. Select `operator-identity` for a separate non-root sign-in image. |
 | [Dockerfile.dockerignore](Dockerfile.dockerignore) | Limits the repository build context to named inputs, including the shared theme and font license. |
 

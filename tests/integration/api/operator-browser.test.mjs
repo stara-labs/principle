@@ -3,28 +3,31 @@ import test from 'node:test';
 import pg from 'pg';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
 import { inviteAdministrator, verifyAfterInterruption } from './operator-invitations.mjs';
+import { verifyExit, verifyQr, verifyRejection, watchSetup } from './operator-setup.mjs';
 import { origin, serveOperator, setupKey } from '../fixtures/operator/identity.mjs';
 
 const keySelector = 'textarea#setup-key';
 
 async function snapshot(page, state) {
-  if (process.env.CAPTURE_OPERATOR !== '1') return;
+  const capture = process.env.CAPTURE_OPERATOR;
+  const setupState = state === 'operator-setup' || state === 'operator-setup-invalid';
+  if (capture !== '1' && !(capture === 'setup' && setupState)) return;
   const root = 'docs/engineering/evidence/pri-84/';
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
     await page.evaluate(() => globalThis.document.fonts.ready);
     await page.screenshot({
       path: root + state + '-' + colorScheme + '.jpg', quality: 88, fullPage: true,
-      mask: [page.locator(keySelector)], maskColor: '#777777',
+      mask: [page.locator(keySelector), page.locator('canvas')], maskColor: '#777777',
     });
   }
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-async function openOperator(t, browser, fixture, { setup = false, otherAccount = false } = {}) {
-  const binding = await registerOperator(t, fixture.admin);
+async function openOperator(t, browser, fixture, { setup = false, otherAccount = false, setupError } = {}) {
+  const binding = await registerOperator(t, fixture.admin, setup ? 'operator+setup@example.test' : undefined);
   if (setup) binding.setupExpiresAt = Math.floor(Date.now() / 1000) + 600;
-  const account = { uid: otherAccount ? 'another-operator' : binding.uid, enrolled: !setup };
+  const account = { uid: otherAccount ? 'another-operator' : binding.uid, enrolled: !setup, setupError };
   const context = await browser.newContext({ serviceWorkers: 'block' });
   t.after(() => context.close());
   await serveOperator(t, context, binding, fixture, account);
@@ -72,6 +75,8 @@ async function signIn(t, page) {
   await code.waitFor();
   await t.test('keyboard focus advances to the authenticator', async () =>
     assert.equal(await code.evaluate(el => el.matches(':focus')), true));
+  await t.test('returning operators never see a setup QR', async () =>
+    assert.equal(await page.locator('canvas').count(), 0));
   await snapshot(page, 'operator-code');
   await page.setViewportSize({ width: 320, height: 640 });
   await t.test('authenticator fits a narrow screen', async () =>
@@ -88,6 +93,7 @@ async function mismatchedAccount(t, browser, fixture) {
   await page.getByRole('alert').waitFor();
   await t.test('a different signed UID stops at the issuer before Google enrollment', () =>
     assert.deepEqual(posts, ['/v1/accounts:signInWithPassword', '/internal/sign-in/setup']));
+  await t.test('denial leaves no setup QR', async () => assert.equal(await page.locator('canvas').count(), 0));
   await t.test('denial leaves no setup key on screen', async () =>
     assert.equal(await page.locator(keySelector).count(), 0));
 }
@@ -111,6 +117,7 @@ async function expiredSetup(t, browser, fixture) {
   const beforeExpiry = posts.length;
   await page.clock.fastForward(301_000);
   await page.getByRole('alert').filter({ hasText: 'Setup expired.' }).waitFor();
+  await t.test('expiry removes the setup QR', async () => assert.equal(await page.locator('canvas').count(), 0));
   await t.test('expiry removes the focused setup key', async () =>
     assert.equal(await page.locator(keySelector).count(), 0));
   await t.test('expiry sends no further request to enroll or sign in', () =>
@@ -131,6 +138,9 @@ async function verifySetupScreen(t, page) {
   await key.waitFor();
   assert.ok(await key.inputValue() === setupKey, 'The supplied key must be inside the masked field before capture');
   assert.ok(await code.inputValue() === '', 'Only capture the empty setup field');
+  await verifyQr(t, page);
+  await t.test('the desktop setup key field is at least 80px tall', async () =>
+    assert.ok(await key.evaluate(el => el.getBoundingClientRect().height) >= 80));
   await snapshot(page, 'operator-setup');
 
   await page.setViewportSize({ width: 320, height: 400 });
@@ -168,14 +178,19 @@ async function firstAuthenticator(t, browser, fixture) {
   const pending = await context.newPage();
   await startSetup(pending);
   await page.bringToFront();
+  const evidence = watchSetup(page);
   await startSetup(page);
   await verifySetupScreen(t, page);
+  await t.test('setup makes no request to any other service', () => assert.equal(evidence.unexpectedRequest, false));
+  await t.test('the key and QR URI stay out of requests and logs', () => assert.equal(evidence.exposed, false));
+  await t.test('the browser reports no setup or CSP errors', () => assert.equal(evidence.browserError, false));
   await t.test('the issuer rechecks before each enrollment step without a session request', () =>
     assert.deepEqual(posts, [
       '/v1/accounts:signInWithPassword', '/internal/sign-in/setup', '/v2/accounts/mfaEnrollment:start',
       '/internal/sign-in/setup', '/v2/accounts/mfaEnrollment:finalize',
     ]));
   await t.test('setup never navigates to the panel', () => assert.equal(page.url(), origin + '/internal/sign-in'));
+  assert.equal(await page.locator('canvas').count(), 0, 'Setup QR must be removed before capturing confirmation');
   assert.equal(await page.locator(keySelector).count(), 0, 'Setup key must be removed before capturing confirmation');
   await t.test('setup sets no operator cookie', async () => assert.equal((await context.cookies()).length, 0));
   await t.test('setup creates no database session for this operator', async () => {
@@ -191,6 +206,7 @@ async function firstAuthenticator(t, browser, fixture) {
   await pending.getByRole('alert').waitFor();
   await t.test('the stale tab stops at the issuer without submitting another enrollment', () =>
     assert.deepEqual(pendingPosts, ['/internal/sign-in/setup']));
+  await t.test('the stale tab clears the QR on denial', async () => assert.equal(await pending.locator('canvas').count(), 0));
   await t.test('the stale tab clears the setup key on denial', async () =>
     assert.equal(await pending.locator(keySelector).count(), 0));
 
@@ -202,6 +218,26 @@ async function firstAuthenticator(t, browser, fixture) {
     assert.deepEqual(posts.slice(afterSetup), [
       '/v1/accounts:signInWithPassword', '/v2/accounts/mfaSignIn:finalize', '/internal/sign-in/session',
     ]));
+}
+
+async function manualSetup(t, browser, fixture) {
+  const { page } = await openOperator(t, browser, fixture, { setup: true });
+  await page.addInitScript(() => { globalThis.HTMLCanvasElement.prototype.getContext = () => null; });
+  await startSetup(page);
+  await t.test('an unavailable canvas leaves no visible QR prompt', async () =>
+    assert.equal(await page.getByRole('img', { name: 'Authenticator setup QR code' }).isVisible(), false));
+  await t.test('the unpadded setup key is usable without a canvas', async () =>
+    assert.ok(await page.locator(keySelector).inputValue() === setupKey));
+  await submitSetup(page);
+  await page.getByLabel('Password').waitFor();
+  await t.test('manual setup also requires fresh sign-in', async () =>
+    assert.ok((await page.getByRole('status').textContent()).includes('Authenticator added.')));
+}
+
+async function abandonSetup(t, browser, fixture) {
+  const { page } = await openOperator(t, browser, fixture, { setup: true });
+  await startSetup(page);
+  await verifyExit(t, page);
 }
 
 async function interruptedVerification(t, browser, fixture) {
@@ -257,6 +293,20 @@ async function checkBrowser(t, fixture) {
   await t.test('setup must match the approved operator', child => mismatchedAccount(child, browser, fixture));
   await t.test('idle setup expires without access', child => expiredSetup(child, browser, fixture));
   await t.test('first authenticator and fresh sign-in', child => firstAuthenticator(child, browser, fixture));
+  await t.test('manual setup without QR support', child => manualSetup(child, browser, fixture));
+  await t.test('abandon setup', child => abandonSetup(child, browser, fixture));
+  for (const [setupError, expected, captureFailure] of [
+    ['INVALID_CODE', 'The setup code wasn’t accepted.', snapshot],
+    ['SESSION_EXPIRED', 'Setup expired.'],
+    ['INVALID_ARGUMENT', 'We couldn’t confirm setup.'],
+  ]) {
+    await t.test('setup reports ' + expected, async child => {
+      const { page, posts } = await openOperator(child, browser, fixture, { setup: true, setupError });
+      await startSetup(page);
+      await submitSetup(page);
+      await verifyRejection(child, page, posts, expected, captureFailure);
+    });
+  }
   await t.test('lost verification reply', child => interruptedVerification(child, browser, fixture));
   await t.test('returning operator, invitation and sign-out', child => returningOperator(child, browser, fixture));
 }

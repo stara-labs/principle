@@ -6,8 +6,9 @@
 | --- | --- |
 | [main.tsx](main.tsx) | Mounts the page selected by the server path, cancels pending work on departure and reloads restored pages. |
 | [OperatorAccess.tsx](OperatorAccess.tsx) | `SignIn` displays the fixed operator email and asks for each factor in turn. `SignOut` asks for confirmation before ending the operator session. |
+| [SetupInstructions.tsx](SetupInstructions.tsx) | `SetupInstructions` draws a QR code on a local canvas and keeps the same key available for manual entry. |
 | [OperatorAccess.module.css](OperatorAccess.module.css) | Uses the [shared theme](../../../web/src/Theme.module.css) for legible fields, keyboard focus and status in light, dark and forced colors. |
-| [authentication.ts](authentication.ts) | `loadOperator` reads the bound `Operator`. `verifyPassword` selects first setup or the existing challenge. `confirmSetup` discards enrollment tokens. `signIn` completes verification and requests a session. `signOut` requests its removal. |
+| [authentication.ts](authentication.ts) | `loadOperator` reads the bound `Operator`. `verifyPassword` selects first setup or the existing challenge. `operatorTotp` defines the supported profile. `confirmSetup` discards enrollment tokens and reports only recognized rejections through `SetupRejection`. `signIn` completes verification and requests a session. `signOut` requests its removal. |
 
 ```mermaid
 ---
@@ -29,7 +30,8 @@ sequenceDiagram
         View->>Host: POST /internal/sign-in/setup
         Host-->>View: 204 after live check
         View->>Google: Start enrollment
-        Google-->>View: Setup key and deadline
+        Google-->>View: Setup key, parameters and deadline
+        View->>View: Show the QR code and manual key
         View->>Host: POST /internal/sign-in/setup again
         Host-->>View: 204 if still eligible
         View->>Google: Confirm setup code
@@ -50,8 +52,21 @@ to Google. The browser does not save tokens in web storage. The operator
 service receives only the resulting ID token in the session request body.
 The [setup check](../../../../docs/engineering/operator-service.md#first-authenticator)
 accepts password proof for a single named operator during an approved window.
-It returns no cookie. The key stays in memory and leaves the screen on
-submission, timeout or page exit. Only a fresh MFA sign-in can request a session.
+It returns no cookie. Only a fresh MFA sign-in can request a session.
+
+The browser checks [Google’s enrollment parameters](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v2/accounts.mfaEnrollment/start)
+against the manual time-based profile (SHA1, six digits, 30 seconds).
+It removes Base32 padding once for both setup methods. The
+[authenticator URI](https://github.com/google/google-authenticator/wiki/Key-Uri-Format)
+uses the bound address and the same Principle Staging issuer in the label and
+query. The URI never becomes a link or an image request. The QR code and key
+leave the screen on submission, timeout or page exit. A missing canvas leaves
+manual entry available. Never capture either credential in review evidence.
+
+Only a confirmation HTTP 400 with a matching numeric error code and exact
+[Firebase error](https://github.com/firebase/firebase-js-sdk/blob/e1836b11e640215524f569b3bece650842c29178/packages/auth/src/api/errors.ts)
+`INVALID_CODE` or `SESSION_EXPIRED` selects more specific guidance. A generic
+400 cannot identify a cause. Never log or display provider response details.
 
 Failures show a short recovery message. Starting over reads the current IAP
 binding again. There is no automatic request replay. Sign-out uses

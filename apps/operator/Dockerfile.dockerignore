@@ -28,6 +28,7 @@
 !apps/operator/sign-in/index.html
 !apps/operator/sign-in/src/OperatorAccess.module.css
 !apps/operator/sign-in/src/OperatorAccess.tsx
+!apps/operator/sign-in/src/SetupInstructions.tsx
 !apps/operator/sign-in/src/authentication.ts
 !apps/operator/sign-in/src/main.tsx
 !apps/operator/identity/account.ts

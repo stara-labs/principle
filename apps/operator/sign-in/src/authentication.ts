@@ -4,6 +4,19 @@ type Challenge = { mfaEnrollmentId: string; mfaPendingCredential: string };
 type Setup = { idToken: string; sessionInfo: string; key: string; expiresAtMs: number };
 type PasswordStep = { kind: 'setup'; setup: Setup } | { kind: 'code'; challenge: Challenge };
 
+// The manual setup uses the authenticator's time-based defaults. Never encode
+// a different profile in the QR code or guess at missing provider settings.
+const operatorTotp = { algorithm: 'SHA1', digits: 6, period: 30 } as const;
+
+class SetupRejection extends Error {
+  readonly reason: 'invalid-code' | 'expired';
+
+  constructor(reason: SetupRejection['reason']) {
+    super('Operator setup rejected');
+    this.reason = reason;
+  }
+}
+
 const startPath = '/v2/accounts/mfaEnrollment:start';
 const finalizePath = '/v2/accounts/mfaEnrollment:finalize';
 const passwordPath = '/v1/accounts:signInWithPassword';
@@ -45,6 +58,17 @@ async function loadOperator(page: AbortSignal): Promise<Operator> {
   return { email, apiKey, tenantId, setupExpiresAt };
 }
 
+async function checkSetupRejection(response: Response) {
+  // Only exact Firebase error codes on enrollment confirmation are actionable.
+  // A generic 400 or an unreadable response leaves the outcome uncertain.
+  const body: unknown = await response.json().catch(() => null);
+  requireValid(isObject(body) && !('idToken' in body));
+  const { error } = body;
+  requireValid(isObject(error) && error.code === 400);
+  if (error.message === 'INVALID_CODE') throw new SetupRejection('invalid-code');
+  if (error.message === 'SESSION_EXPIRED') throw new SetupRejection('expired');
+}
+
 async function googleRequest(
   page: AbortSignal,
   operator: Operator,
@@ -60,6 +84,7 @@ async function googleRequest(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...fields, tenantId: operator.tenantId }),
   });
+  if (path === finalizePath && response.status === 400) await checkSetupRejection(response);
   requireValid(response.status === 200);
   const result: unknown = await response.json();
   requireValid(isObject(result));
@@ -94,10 +119,13 @@ async function beginSetup(page: AbortSignal, operator: Operator, idToken: string
   requireValid(isObject(totpSessionInfo));
   const { sessionInfo, sharedSecretKey, verificationCodeLength, finalizeEnrollmentTime } = totpSessionInfo;
   requireValid(hasText(sessionInfo) && hasText(sharedSecretKey) && /^[A-Z2-7]{16,128}={0,6}$/.test(sharedSecretKey));
-  requireValid(verificationCodeLength === 6);
+  requireValid(verificationCodeLength === operatorTotp.digits);
+  requireValid(totpSessionInfo.hashingAlgorithm === operatorTotp.algorithm && totpSessionInfo.periodSec === operatorTotp.period);
+  // Google returns Base32. Authenticator key URIs omit its trailing padding.
+  const key = sharedSecretKey.replace(/=+$/, '');
   const expiresAtMs = Math.min(deadlineMs, googleDeadline(finalizeEnrollmentTime));
   requireValid(!page.aborted && Date.now() < expiresAtMs);
-  return { idToken, sessionInfo, key: sharedSecretKey, expiresAtMs };
+  return { idToken, sessionInfo, key, expiresAtMs };
 }
 
 function onlyAuthenticator(info: unknown) {
@@ -149,5 +177,5 @@ async function signOut(page: AbortSignal) {
   await postToIssuer(page, 'logout', {});
 }
 
-export { confirmSetup, loadOperator, signIn, signOut, verifyPassword };
+export { confirmSetup, loadOperator, operatorTotp, SetupRejection, signIn, signOut, verifyPassword };
 export type { Operator, PasswordStep, Setup };
