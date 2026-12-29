@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { confirmSetup, loadOperator, verifyPassword, type Setup } from '../../../apps/operator/sign-in/src/authentication.ts';
+import { confirmSetup, loadOperator, SetupRejection, verifyPassword, type Setup } from '../../../apps/operator/sign-in/src/authentication.ts';
 
 const now = Date.UTC(2026, 11, 28);
 const operator = { email: 'operator@example.test', apiKey: 'fixture', tenantId: 'operators', setupExpiresAt: now / 1000 + 600 };
@@ -58,6 +58,11 @@ for (const [reason, patch] of Object.entries({
   'a date without a time or zone': { finalizeEnrollmentTime: '2027-01-01' },
   'a normalized impossible date': { finalizeEnrollmentTime: '2027-02-30T12:00:00Z' },
   'an unsupported code length': { verificationCodeLength: 8 },
+  'a missing hash': { hashingAlgorithm: undefined },
+  'a missing period': { periodSec: undefined },
+  'an unsupported hash': { hashingAlgorithm: 'SHA256' },
+  'an unsupported period': { periodSec: 60 },
+  'a nonnumeric period': { periodSec: '30' },
 })) {
   test('setup cannot display ' + reason, async t => {
     const start = Response.json({ totpSessionInfo: { ...info, ...patch } });
@@ -65,6 +70,15 @@ for (const [reason, patch] of Object.entries({
     await assert.rejects(verifyPassword(t.signal, operator, 'example'), denied);
   });
 }
+
+test('the setup field receives the unpadded Base32 value', async t => {
+  const unpadded = 'IV4GC3LQNRSS243FOR2XALLUMVZXILLLMV4SC';
+  const start = Response.json({ totpSessionInfo: { ...info, sharedSecretKey: unpadded + '===' } });
+  replies(t, Response.json(password), allowed(), start);
+  const step = await verifyPassword(t.signal, operator, 'example');
+  assert.equal(step.kind, 'setup', 'expected first enrollment');
+  await t.test('only the trailing padding is removed', () => assert.ok(step.setup.key === unpadded));
+});
 
 test('a phone-only response cannot start authenticator setup', async t => {
   replies(t, Response.json(password), allowed(), Response.json({ phoneSessionInfo: { sessionInfo: 'pending' } }));
@@ -134,4 +148,38 @@ test('an unconfirmed Google response cannot report successful setup or retry the
   await assert.rejects(confirmSetup(t.signal, operator, setup, '000123'), denied);
   await t.test('only approval and a single confirmation were requested', () =>
     assert.equal(requests.mock.callCount(), 2));
+});
+
+for (const [message, reason] of [
+  ['INVALID_CODE', 'invalid-code'],
+  ['SESSION_EXPIRED', 'expired'],
+] as const) {
+  test('finalizing setup maps only the exact rejection to ' + reason, async t => {
+    const response = Response.json({ error: { code: 400, message } }, { status: 400 });
+    replies(t, allowed(), response);
+    const result: unknown = await confirmSetup(t.signal, operator, setup, '000123').catch(error => error);
+    assert.ok(result instanceof SetupRejection && result.reason === reason);
+  });
+}
+
+for (const [label, response] of [
+  ['generic rejection', Response.json({ error: { code: 400, message: 'INVALID_ARGUMENT' } }, { status: 400 })],
+  ['decorated message', Response.json({ error: { code: 400, message: 'INVALID_CODE : detail' } }, { status: 400 })],
+  ['contradictory success', Response.json({ idToken: 'discard', error: { code: 400, message: 'INVALID_CODE' } }, { status: 400 })],
+  ['missing code', Response.json({ error: { message: 'INVALID_CODE' } }, { status: 400 })],
+  ['inconsistent status', Response.json({ error: { code: 400, message: 'INVALID_CODE' } }, { status: 500 })],
+  ['malformed body', new Response('unparseable detail', { status: 400 })],
+] as const) {
+  test('setup retains a generic error for a ' + label, async t => {
+    replies(t, allowed(), response);
+    const result: unknown = await confirmSetup(t.signal, operator, setup, '000123').catch(error => error);
+    assert.ok(result instanceof Error && !(result instanceof SetupRejection) &&
+      result.message === 'Operator authentication unavailable');
+  });
+}
+
+test('a password rejection is never classified as a setup code error', async t => {
+  replies(t, Response.json({ error: { code: 400, message: 'INVALID_CODE' } }, { status: 400 }));
+  const result: unknown = await verifyPassword(t.signal, operator, 'example').catch(error => error);
+  assert.ok(result instanceof Error && !(result instanceof SetupRejection));
 });

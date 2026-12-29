@@ -19,8 +19,14 @@ The [sign-in fixture](identity.mjs) models the two protected staging backends
 on loopback. Only the sign-in path and its descendants use the issuer.
 The [browser walkthrough](../../api/operator-browser.test.mjs) rejects a
 mismatched operator, sets up a first authenticator without creating a session
-and requires a fresh password and authenticator challenge. Captures mask the
-synthetic setup key. A returning operator submits a verified assignment,
+and requires a fresh password and authenticator challenge. The
+[setup checks](../../api/operator-setup.mjs) decode the rendered canvas in memory
+with an independent test-only decoder and compare its account and key to the
+synthetic inputs. The fixture tests manual fallback, expiry, page exit and
+confirmation failures. Set `CAPTURE_OPERATOR=setup` on the packaged check to
+capture only first setup and rejected-code recovery in light and dark mode.
+Captures mask both the canvas and manual key.
+A returning operator submits a verified assignment,
 checks the restricted delivery receipt and attributed audit event, then signs out.
 [The packaged check](../../../ops/operator-identity.sh) requires a fresh
 disposable database. No identity provider or external mailbox is contacted.

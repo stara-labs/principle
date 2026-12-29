@@ -57,6 +57,10 @@ const inspection = run('--entrypoint', 'node', image, '--input-type=module', '-e
     linked: assets.filter(name => (html + styles).includes('/internal/sign-in/assets/' + name)),
     signInTitle: html.includes('Operator sign-in'),
     signInCode: code.includes('/internal/sign-in/config'),
+    setupQr: code.includes('otpauth://totp/'),
+    testDecoder: code.includes('inversionAttempts'),
+    qrPackages: ['uqr', 'jsqr'].filter(name => existsSync('node_modules/' + name)),
+    qrLicense: createHash('sha256').update(readFileSync('sign-in/uqr-LICENSE.txt')).digest('hex'),
     panelCode: code.includes('/internal/api/onboarding') || code.includes('/internal/api/features'),
   }));
 `);
@@ -84,8 +88,16 @@ for (const path of modules) {
   });
 }
 
-test('sign-in ships only the entry page, assets and font license', () =>
-  assert.deepEqual(snapshot.web, ['Inter-OFL.txt', 'assets', 'index.html']));
+test('sign-in ships only the entry page, assets and licenses', () =>
+  assert.deepEqual(snapshot.web, ['Inter-OFL.txt', 'assets', 'index.html', 'uqr-LICENSE.txt']));
+test('the QR license matches the pinned encoder', () => {
+  const license = readFileSync('node_modules/uqr/LICENSE');
+  assert.equal(snapshot.qrLicense, createHash('sha256').update(license).digest('hex'));
+});
+test('the identity server has no QR packages', () => assert.deepEqual(snapshot.qrPackages, []));
+test('the sign-in bundle builds a local TOTP URI', () => assert.equal(snapshot.setupQr, true));
+// The independent jsQR decoder exposes this option even in minified builds.
+test('the sign-in bundle excludes the test decoder', () => assert.equal(snapshot.testDecoder, false));
 test('the entry page identifies operator sign-in', () => assert.equal(snapshot.signInTitle, true));
 test('the entry page loads the packaged assets from the sign-in path', () =>
   assert.deepEqual(snapshot.linked, snapshot.assets));

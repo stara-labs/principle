@@ -117,7 +117,8 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`OperatorAccess.module.css`](../../apps/operator/sign-in/src/OperatorAccess.module.css)
 - [`OperatorAccess.tsx`](../../apps/operator/sign-in/src/OperatorAccess.tsx) — `SignIn`, `SignOut`
-- [`authentication.ts`](../../apps/operator/sign-in/src/authentication.ts) — `confirmSetup`, `loadOperator`, `signIn`, `signOut`, `type Operator`, `type PasswordStep`, `type Setup`, `verifyPassword`
+- [`SetupInstructions.tsx`](../../apps/operator/sign-in/src/SetupInstructions.tsx) — `SetupInstructions`
+- [`authentication.ts`](../../apps/operator/sign-in/src/authentication.ts) — `SetupRejection`, `confirmSetup`, `loadOperator`, `operatorTotp`, `signIn`, `signOut`, `type Operator`, `type PasswordStep`, `type Setup`, `verifyPassword`
 - [`main.tsx`](../../apps/operator/sign-in/src/main.tsx)
 
 ## [`apps/operator/web`](../../apps/operator/web/README.md)

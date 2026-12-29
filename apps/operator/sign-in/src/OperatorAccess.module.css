@@ -113,3 +113,11 @@
   overflow-wrap: anywhere;
   resize: vertical;
 }
+
+.qr:not([hidden]) {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin: 0 auto var(--principle-space-3);
+  image-rendering: pixelated;
+}
