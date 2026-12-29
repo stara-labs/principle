@@ -5,7 +5,7 @@ See [firm access and audit contracts](firm-access-and-audit.md) for persistence,
 ## Internal operator panel · PRI-36 and PRI-84
 
 Use **First administrator invitations** at `/internal/onboarding` on the
-dedicated internal host. The panel is disabled pending qualification.
+dedicated internal host. Access depends on the environment and your assigned permissions.
 Operators need a named Principle account, MFA and provisioning permission.
 They receive no shell, database credentials, firm membership or record access.
 
@@ -53,9 +53,10 @@ The [isolated server](../../apps/operator/server/operator-panel.ts) checks the
 host-only credential against a current, individually bound MFA session and
 the provisioning allowlist for each request. Only the trusted identity
 service may establish or revoke sessions. The backend maps each principal
-to a restricted service connection. Its only provisioning permissions are
-the assigned queue, recording verification and session-checked issuance. A separate trusted
-observer records delivery. Neither the viewer nor firm sign-in is accepted.
+to a restricted service connection for the assigned queue, recording
+verification and session-checked issuance. Only the primary staging operator
+can receive the optional grant to queue a new fictional firm. A separate
+trusted observer records delivery. Neither the viewer nor firm sign-in is accepted.
 No general provisioning grant or session writer ships with the panel.
 
 Build the internal UI separately with `npm run build:operator`.
@@ -67,8 +68,7 @@ handler. The [isolated artifact build](../../apps/operator/Dockerfile)
 builds a standalone non-root service and a separately inspectable web
 bundle. Only the shared style tokens and font license cross from the customer
 web tree. Follow the [deployment contract](operator-service.md) before
-enabling the listener. There is no provisioning executable or deployed
-operator service. The database tools install the schema and can seed
+deploying the service. There is no provisioning executable. The database tools install the schema and can seed
 a synthetic sample. They cannot issue an invitation. The identity host,
 database owners and delivery adapter remain privileged trust boundaries.
 Restrict and monitor their access independently.

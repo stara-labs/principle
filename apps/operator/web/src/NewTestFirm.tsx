@@ -17,7 +17,7 @@ function NewTestFirm({ busy, prepare }: Props) {
     </button>
     <dialog ref={dialog} className={styles.newFirm} aria-labelledby={title} onClose={() => setLabel('')}>
       <h2 id={title}>New test firm</h2>
-      <p>Staging only. Use a fictional name. No email will leave Principle.</p>
+      <p>Staging only. Use a unique fictional name. No email will leave Principle.</p>
       <form onSubmit={event => {
         event.preventDefault();
         if (!valid || busy) return;

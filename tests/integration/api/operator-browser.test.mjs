@@ -310,6 +310,7 @@ async function checkBrowser(t, fixture) {
   await t.test('lost verification reply', child => interruptedVerification(child, browser, fixture));
   await t.test('new test firm through the staging panel', async child => {
     const operator = await openOperator(child, browser, fixture);
+    await operator.page.clock.install();
     await signIn(child, operator.page);
     await testFirmFlow(child, operator, fixture.admin, snapshot);
   });

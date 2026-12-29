@@ -110,10 +110,10 @@
   color: inherit;
   background: var(--principle-color-surface-primary);
   border: 1px solid var(--principle-color-border-strong);
-  border-radius: var(--principle-radius-control);
+  border-radius: 12px;
   box-sizing: border-box;
-  inline-size: min(26rem, 94vw);
-  padding: var(--principle-space-4);
+  inline-size: min(25rem, 94vw);
+  padding: 20px;
 }
 .newFirm::backdrop { background: rgb(0 0 0 / 45%); }
 .newFirm input {

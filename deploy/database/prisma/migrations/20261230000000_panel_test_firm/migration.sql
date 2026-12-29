@@ -39,8 +39,13 @@ BEGIN
             'Test · ' || label, clock_timestamp() + interval '24 hours');
   PERFORM protected_audit.record_verification('assign',login.actor_id,approval,request_id,NULL,true);
 
-  -- Waiting on a concurrent request or its audit record cannot renew the session.
-  IF clock_timestamp() >= login.expires_at THEN RAISE EXCEPTION 'Operator session expired'; END IF;
+  -- The name lock or audit insert may have waited. The session row lock
+  -- does not protect the operator's role or this optional delegation.
+  IF clock_timestamp() >= login.expires_at
+    OR (firm_access.verification_session(session_key)).actor_id IS DISTINCT FROM login.actor_id
+    OR NOT has_function_privilege(session_user, 'firm_access.prepare_test_firm(bytea,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Test firm authority ended';
+  END IF;
   RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION firm_access.prepare_test_firm(bytea,text) FROM PUBLIC;
