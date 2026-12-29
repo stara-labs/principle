@@ -76,6 +76,14 @@ async function localService(route, service) {
   return route.fulfill({ status: result.statusCode, headers: output, body: await buffer(result) });
 }
 
+function confirmFactor(user, factor, passwordToken, setupError) {
+  if (setupError && setupError !== 'interrupted') return { error: setupError };
+  user.mfaInfo = [factor];
+  // The factor may already exist when the browser loses the reply.
+  if (setupError === 'interrupted') return { interrupted: true };
+  return { idToken: passwordToken };
+}
+
 function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupError }) {
   const matches = fields => isDeepStrictEqual(data, { tenantId, ...fields });
   if (path === '/v1/accounts:signInWithPassword' &&
@@ -94,9 +102,7 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupE
     if (path === '/v2/accounts/mfaEnrollment:finalize' && matches({
       idToken: passwordToken, totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '123456' },
     })) {
-      if (setupError) return { error: { code: 400, message: setupError } };
-      user.mfaInfo = [factor];
-      return { idToken: passwordToken };
+      return confirmFactor(user, factor, passwordToken, setupError);
     }
     return null;
   }
@@ -114,7 +120,8 @@ function syntheticTenant(route, url, tenant) {
   if (request.method() !== 'POST' || url.search !== '?key=' + apiKey) return route.abort();
   const json = tenantReply(url.pathname, request.postDataJSON(), tenant);
   if (!json) return route.fulfill({ status: 400, headers });
-  return route.fulfill({ status: json.error ? 400 : 200, headers, json });
+  if (json.interrupted) return route.abort('connectionreset');
+  return route.fulfill({ status: json.error?.code ?? 200, headers, json });
 }
 
 async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account) {

@@ -9,7 +9,7 @@ type PasswordStep = { kind: 'setup'; setup: Setup } | { kind: 'code'; challenge:
 const operatorTotp = { algorithm: 'SHA1', digits: 6, period: 30 } as const;
 
 class SetupRejection extends Error {
-  readonly reason: 'invalid-code' | 'expired';
+  readonly reason: 'invalid-code' | 'expired' | 'factor' | 'restricted' | 'throttled' | 'rejected';
 
   constructor(reason: SetupRejection['reason']) {
     super('Operator setup rejected');
@@ -58,15 +58,53 @@ async function loadOperator(page: AbortSignal): Promise<Operator> {
   return { email, apiKey, tenantId, setupExpiresAt };
 }
 
+// Only recognize client rejections. A timeout, server failure or contradictory
+// Google response cannot tell us whether enrollment took effect.
+const rejectionStatuses = new Map<number, string[]>([
+  [400, ['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'OUT_OF_RANGE']],
+  [401, ['UNAUTHENTICATED']],
+  [403, ['PERMISSION_DENIED']],
+  [429, ['RESOURCE_EXHAUSTED']],
+]);
+
+const setupRejections: {
+  reason: SetupRejection['reason']; statuses: number[]; codes: string[];
+}[] = [
+  { reason: 'invalid-code', statuses: [400], codes: ['INVALID_CODE'] },
+  {
+    reason: 'expired', statuses: [400, 401],
+    codes: ['SESSION_EXPIRED', 'TOKEN_EXPIRED', 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN'],
+  },
+  { reason: 'factor', statuses: [400, 403], codes: ['SECOND_FACTOR_EXISTS', 'SECOND_FACTOR_LIMIT_EXCEEDED'] },
+  {
+    reason: 'restricted', statuses: [400, 403],
+    codes: ['OPERATION_NOT_ALLOWED', 'USER_DISABLED', 'UNVERIFIED_EMAIL', 'UNSUPPORTED_FIRST_FACTOR'],
+  },
+  { reason: 'throttled', statuses: [400, 429], codes: ['TOO_MANY_ATTEMPTS_TRY_LATER'] },
+];
+
+function rejectionReason(status: number, message: string): SetupRejection['reason'] {
+  // Firebase appends optional detail after this exact separator. Never search
+  // that detail for codes, forward it to the form or retain it in an error.
+  const separator = ' : ';
+  const [code] = message.split(separator, 1);
+  requireValid(/^[A-Z][A-Z0-9_]*$/.test(code));
+  requireValid(code === message || hasText(message.slice(code.length + separator.length)));
+  const match = setupRejections.find(entry => entry.codes.includes(code));
+  if (!match) return 'rejected';
+  requireValid(match.statuses.includes(status));
+  return match.reason;
+}
+
 async function checkSetupRejection(response: Response) {
-  // Only exact Firebase error codes on enrollment confirmation are actionable.
-  // A generic 400 or an unreadable response leaves the outcome uncertain.
+  const statuses = rejectionStatuses.get(response.status);
+  requireValid(statuses);
   const body: unknown = await response.json().catch(() => null);
-  requireValid(isObject(body) && !('idToken' in body));
+  requireValid(isObject(body) && Object.keys(body).length === 1);
   const { error } = body;
-  requireValid(isObject(error) && error.code === 400);
-  if (error.message === 'INVALID_CODE') throw new SetupRejection('invalid-code');
-  if (error.message === 'SESSION_EXPIRED') throw new SetupRejection('expired');
+  requireValid(isObject(error) && error.code === response.status && hasText(error.message));
+  requireValid(error.status === undefined || (hasText(error.status) && statuses.includes(error.status)));
+  throw new SetupRejection(rejectionReason(response.status, error.message));
 }
 
 async function googleRequest(
@@ -84,10 +122,13 @@ async function googleRequest(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...fields, tenantId: operator.tenantId }),
   });
-  if (path === finalizePath && response.status === 400) await checkSetupRejection(response);
+  if (path === finalizePath && response.status !== 200) await checkSetupRejection(response);
   requireValid(response.status === 200);
-  const result: unknown = await response.json();
+  const result: unknown = await response.json().catch(() => null);
   requireValid(isObject(result));
+  if (path === finalizePath) {
+    requireValid(!('error' in result) && !('errorMessage' in result) && !('needConfirmation' in result));
+  }
   return result;
 }
 
