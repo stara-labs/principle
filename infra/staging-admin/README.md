@@ -14,6 +14,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [issuer.tf](issuer.tf) | Separate sign-in backend, runtime identity, secret and optional issuer service. |
 | [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing between the two IAP backends. |
 | [monitoring.tf](monitoring.tf) | Optional staging diagnostics, denial counter and failure alerts for the two operator services. |
+| [upstream.tf](upstream.tf) | Optional Google metric warnings for the admin frontend, browser password method and operator authenticator. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
@@ -268,7 +269,7 @@ so one timeout cannot create a denial burst.
    without a database receipt. Verify incident delivery, acknowledgement,
    escalation and recovery. Keep only timestamps, revisions, counts and
    restricted evidence references. Never forge service logs as proof.
-5. Separately qualify upstream monitoring. IAP can refuse access before
+5. Separately qualify [Google-side warnings](#google-side-warnings-before-operator-admission). IAP can refuse access before
    either service runs. A password or authenticator rejection directly at
    Identity Platform can bypass the issuer entirely. Verify approved,
    tenant-scoped provider and edge signals with controlled denials, safe
@@ -279,6 +280,54 @@ For a control failure or missing monitoring, pause delivery, remove named
 access from both backends and follow the [isolation procedure](../../docs/engineering/operator-service.md#operator-sign-in).
 Retain the channel and protected bucket while investigating. Clearing the
 input would plan removal of retained evidence. Requalify before reopening.
+
+### Google-side warnings before operator admission
+
+[upstream.tf](upstream.tf) reads existing Google metrics. The proposed threshold
+is **five matching responses in five minutes per row**. Each warning sums
+all matching series into one count and uses the existing approved channel.
+Counts can arrive late. Never add these counts to the application counter or
+use them to identify an actor.
+
+| Warning | What the counter sees | What to verify |
+| --- | --- | --- |
+| [Admin frontend](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#loadbalancing) | HTTP 401 or 403 on either admin target with `NO_BACKEND_SELECTED`. | Confirm the protected frontend, URL map and proxy. Check both targets. This is consistent with IAP refusing a request, but other edge controls can respond too. |
+| [Password](https://cloud.google.com/blog/topics/developers-practitioners/api-keys-are-open-secrets) | Identity Toolkit `SignInWithPassword` 4xx for the dedicated browser key UID. | Check the actual method and credential label. [Service Runtime](https://docs.cloud.google.com/monitoring/api/resources#consumed_api) has no tenant dimension. A key identifies the client and cannot prove tenant isolation. |
+| [Authenticator enrollment](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#identitytoolkit) | Operator tenant TOTP enrollment attempts returning 4xx. | Check first setup separately. A 4xx can include a stale challenge. |
+| Authenticator sign-in | Operator tenant TOTP sign-in attempts returning 4xx. | Confirm the tenant label and distinguish sign-in from enrollment. A count cannot diagnose an incorrect code. |
+
+1. With access closed, verify the panel and issuer pins, current traffic,
+   notification destination and effective access to the metrics. When gcloud
+   last changed the panel template, supply the observed Cloud Run v2
+   `template.revision` and `clientVersion` under `release.observed_template`
+   as `revision` and `gcloud_version`. Check `client` is `gcloud`. A no-traffic
+   template may differ from the serving revision. Read both again after
+   releases or drills. Omit the object for provider-managed templates.
+   Stop if the baseline plan changes either service.
+2. Set `operator_google_monitoring` only after verifying the short operator
+   `tenant_id` and `browser_key_uid` (the key resource's UUID). Verify the
+   key remains restricted to Identity Toolkit and this admin origin alone.
+   Keep key values and credentials out of all inputs. Leave request logging off.
+   Recheck the identifiers after rotation or tenant changes.
+3. Review a separate saved plan for exactly four new warning policies with
+   `operators = []`. Obtain approval for thresholds, cost, escalation and
+   application. Reject changes to services, routing, access or log collection.
+   After application, verify each enabled policy and channel. Preserve the
+   inputs on later plans. To withdraw only these warnings, keep access closed
+   and separately review setting `operator_google_monitoring` to null.
+4. In separately approved windows, compare isolated and repeated controlled
+   rejections against known successes and unrelated traffic. Read each exact
+   planned filter through [time series](https://docs.cloud.google.com/monitoring/api/ref_v3/rest/v3/projects.timeSeries/list).
+   Allow for ingestion delay. Match the change in counts, single warning,
+   notification, acknowledgement and recovery to each exercise. Keep
+   sanitized evidence only. Empty series or a successful plan prove no delivery.
+   Verify application denials separately with a temporarily admitted reviewer.
+5. Keep ordinary admission closed until the [upstream gate](#qualify-before-admitting-operators)
+   is satisfied. The password warning is supplementary. If the operator
+   tenant cannot be independently distinguished, escalate for an approved
+   tenant-specific source or isolated identity boundary. Do not turn on
+   [activity logging](https://docs.cloud.google.com/identity-platform/docs/activity-logging)
+   to fill that gap without a separate privacy review of payloads, sinks and retention.
 
 ## Check without a cloud account
 

@@ -17,17 +17,34 @@ provider "google" {
   add_terraform_attribution_label = false
 }
 locals {
-  name    = "principle-staging-admin"
-  host    = "admin.staging.principle.tax"
-  project = "principle-staging-202611"
-  enabled = var.release == null ? 0 : 1
+  name           = "principle-staging-admin"
+  host           = "admin.staging.principle.tax"
+  project        = "principle-staging-202611"
+  enabled        = var.release == null ? 0 : 1
+  panel_template = try(var.release.observed_template, null)
 }
 variable "release" {
-  type    = object({ image = string, version = string })
+  # Preserve observed metadata during monitoring-only plans. The template
+  # can belong to a non-serving revision after a no-traffic release or drill.
+  type = object({
+    image   = string
+    version = string
+    observed_template = optional(object({
+      revision       = string
+      gcloud_version = string
+    }))
+  })
   default = null
   validation {
     condition     = var.release == null ? true : can(regex("^us-central1-docker[.]pkg[.]dev/principle-staging-202611/staging-admin-images/admin@sha256:[0-9a-f]{64}$", var.release.image)) && can(regex("^[1-9][0-9]*$", var.release.version))
     error_message = "Require a staging admin digest and numeric pinned version."
+  }
+  validation {
+    condition = try(var.release.observed_template, null) == null || (
+      can(regex("^principle-staging-admin-(restore-[a-f0-9]{8}|r[1-9][0-9]*-[1-9][0-9]*)$", var.release.observed_template.revision)) &&
+      can(regex("^[0-9]+[.][0-9]+[.][0-9]+$", var.release.observed_template.gcloud_version))
+    )
+    error_message = "Use the observed panel template revision and numeric gcloud version together."
   }
 }
 variable "operators" {
@@ -82,7 +99,10 @@ resource "google_cloud_run_v2_service" "admin" {
   ingress              = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
   deletion_protection  = true
   default_uri_disabled = true
+  client               = local.panel_template == null ? null : "gcloud"
+  client_version       = try(local.panel_template.gcloud_version, null)
   template {
+    revision        = try(local.panel_template.revision, null)
     service_account = google_service_account.runtime.email
     timeout         = "30s"
     scaling { max_instance_count = 1 }

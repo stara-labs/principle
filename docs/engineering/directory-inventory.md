@@ -181,6 +181,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`main.tf`](../../infra/staging-admin/main.tf)
 - [`monitoring.tf`](../../infra/staging-admin/monitoring.tf)
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
+- [`upstream.tf`](../../infra/staging-admin/upstream.tf)
 - [`verification-access.sql`](../../infra/staging-admin/verification-access.sql) — `firm_access.confirm_recipient`, `firm_access.pending_verifications`
 
 ## [`infra/staging-admin/tests`](../../infra/staging-admin/tests/README.md)
@@ -190,6 +191,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`monitoring.tftest.hcl`](../../infra/staging-admin/tests/monitoring.tftest.hcl)
 - [`paired-release.json`](../../infra/staging-admin/tests/paired-release.json)
 - [`routing.tftest.hcl`](../../infra/staging-admin/tests/routing.tftest.hcl)
+- [`upstream.tftest.hcl`](../../infra/staging-admin/tests/upstream.tftest.hcl)
 
 ## [`infra/staging-app`](../../infra/staging-app/README.md)
 
