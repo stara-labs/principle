@@ -84,6 +84,31 @@ run "panel_keeps_its_config_version" {
   }
 }
 
+# A closed release starts both services without enabling automated delivery.
+run "closed_release_omits_runtime_attachment" {
+  command = plan
+  variables {
+    enable_release_identity = false
+    operators               = []
+  }
+  assert {
+    condition     = length(google_service_account_iam_member.attach) == 0
+    error_message = "The release account must not act as the panel runtime while automation is disabled."
+  }
+}
+
+run "closed_release_omits_deployment_grant" {
+  command = plan
+  variables {
+    enable_release_identity = false
+    operators               = []
+  }
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.deploy) == 0
+    error_message = "The release account must not manage or invoke the panel while automation is disabled."
+  }
+}
+
 run "panel_release_only_attaches_panel_runtime" {
   command = plan
   assert {
