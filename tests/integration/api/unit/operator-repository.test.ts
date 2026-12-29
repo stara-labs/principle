@@ -23,6 +23,9 @@ for (const [reason, rows] of [
     assert.rejects(checks.verifyPrincipal(fixture(t, [...rows]), id, address), /configuration unavailable/));
   test('observer rejects ' + reason + ' permission result', t =>
     assert.rejects(checks.verifyObserver(fixture(t, [...rows])), /configuration unavailable/));
+  test('recipient confirmation rejects ' + reason + ' result', t =>
+    assert.rejects(operatorAccess(fixture(t, [...rows])).confirmRecipient(panel.digest, id, id, address),
+      /configuration unavailable/));
   test('request binding rejects ' + reason + ' result', async t =>
     assert.equal(await operatorAccess(fixture(t, [...rows])).isBound(id, address), false));
 }
@@ -42,7 +45,7 @@ test('a replay returns a receipt without a second dispatch', async t => {
 });
 
 test('the queue requires a database clock sample', t => {
-  const item = { approval: id, evidence: id, organization: 'Firm', recipient: 'Recipient', email: address,
+  const item = { approval: id, request_id: null, evidence: id, organization: 'Firm', recipient: 'Recipient', email: address,
     replacement: false, firm: null, expiry: null, delivery: null, reference: null, until_at: new Date() };
   return assert.rejects(operatorAccess(fixture(t, [item])).queue(panel.digest), /configuration unavailable/);
 });

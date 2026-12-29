@@ -15,7 +15,7 @@ The [operator repository](../../apps/operator/server/database/operator.repositor
 loads [principal](../../apps/operator/server/database/principal.sql) and
 [observer](../../apps/operator/server/database/observer.sql) SQL before opening
 connections. Check each login on its own pool. Request-time identity binding,
-the approval queue and issuance run as the named principal. The synthetic sink
+the approval queue, recipient verification and issuance run as the named principal. The synthetic sink
 and delivery observations run as the observer after the issue commits.
 Use a TCP startup probe. The host-checked readiness route is
 `/health/ready`. Serve the [panel](initial-onboarding.md) at
@@ -66,6 +66,12 @@ Manager version at `/var/run/operator/config.json`. Its JSON fields are:
 | delivery | `synthetic-sink`. Only exact approved addresses ending in `@example.test` may reach the restricted database test sink. No outbound mail. |
 | operators | One or two individual entries with subject (Google IAP `accounts.google.com:` ID), email (verified `@stara.co` work account), actor (stable UUID), user (backend role `principle_staging_operator_primary` or `principle_staging_operator_backup`) and password |
 | observerPassword | Separate credential for `principle_staging_operator_observer`. Use unique generated passwords of 24–256 printable non-space ASCII characters. |
+
+For the first staging rollout configure only the primary operator.
+The [migration 22 grant](../../infra/staging-admin/verification-access.sql)
+targets that exact login. Adding an unqualified backup would fail startup
+for the entire panel. A second login needs its own approved grant and
+corresponding database permission review first.
 
 Verify the signed IAP JWT on each protected request against Google's ES256
 keys, issuer, exact audience, time bounds, subject and email. Cross-check the
@@ -155,7 +161,9 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    remove IAP access. Confirm protected receipt retention and recovery before
    enablement. The transaction records decisions after actor binding.
    Pre-binding and provider denials and rolled-back writes have no durable
-   receipt here. Qualify independent failure monitoring before release.
+   receipt here. Qualify [failure monitoring](../../infra/staging-admin/README.md#operator-failure-monitoring)
+   and the [synthetic approval workflow](../../infra/staging-admin/README.md#synthetic-firm-approvals)
+   before admission.
    No assignment or firm approval is created by signing in.
 
 To isolate an incident, pause panel releases, keep issuer bootstrap and

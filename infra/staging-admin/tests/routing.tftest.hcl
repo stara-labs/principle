@@ -15,10 +15,11 @@ mock_provider "google" {
 }
 
 variables {
-  release          = jsondecode(file("tests/paired-release.json")).panel
-  issuer_bootstrap = true
-  issuer_release   = jsondecode(file("tests/paired-release.json")).issuer
-  operators        = ["user:example@stara.co"]
+  operator_notification_channel = "projects/principle-staging-202611/notificationChannels/1234"
+  release                       = jsondecode(file("tests/paired-release.json")).panel
+  issuer_bootstrap              = true
+  issuer_release                = jsondecode(file("tests/paired-release.json")).issuer
+  operators                     = ["user:example@stara.co"]
 }
 
 # Follow sign-in from the one allowed hostname to the issuer service.
@@ -176,8 +177,9 @@ run "issuer_grants_nobody_before_admission" {
 run "prepared_issuer_does_not_receive_panel_traffic" {
   command = plan
   variables {
-    issuer_release = null
-    operators      = []
+    operator_notification_channel = null
+    issuer_release                = null
+    operators                     = []
   }
   assert {
     condition     = length(one(google_compute_url_map.edge.path_matcher).path_rule) == 0
@@ -188,9 +190,10 @@ run "prepared_issuer_does_not_receive_panel_traffic" {
 run "panel_only_has_no_sign_in_rule" {
   command = plan
   variables {
-    issuer_bootstrap = false
-    issuer_release   = null
-    operators        = []
+    operator_notification_channel = null
+    issuer_bootstrap              = false
+    issuer_release                = null
+    operators                     = []
   }
   assert {
     condition     = length(one(google_compute_url_map.edge.path_matcher).path_rule) == 0
@@ -201,8 +204,9 @@ run "panel_only_has_no_sign_in_rule" {
 run "issuer_preparation_with_panel_keeps_issuer_secret_private" {
   command = plan
   variables {
-    issuer_release = null
-    operators      = []
+    operator_notification_channel = null
+    issuer_release                = null
+    operators                     = []
   }
   assert {
     condition     = length(google_secret_manager_secret_iam_member.issuer) == 0
@@ -254,8 +258,9 @@ run "reject_duplicate_operators" {
 run "reject_issuer_without_bootstrap" {
   command = plan
   variables {
-    issuer_bootstrap = false
-    operators        = []
+    operator_notification_channel = null
+    issuer_bootstrap              = false
+    operators                     = []
   }
   expect_failures = [google_compute_url_map.edge]
 }
@@ -263,8 +268,9 @@ run "reject_issuer_without_bootstrap" {
 run "reject_issuer_without_panel" {
   command = plan
   variables {
-    release   = null
-    operators = []
+    operator_notification_channel = null
+    release                       = null
+    operators                     = []
   }
   expect_failures = [google_compute_url_map.edge]
 }

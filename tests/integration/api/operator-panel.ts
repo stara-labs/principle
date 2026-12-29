@@ -7,6 +7,15 @@ import type { Dispatch } from '../../../apps/operator/server/operator-panel.ts';
 import type { InitialInvitations, OperatorRoles } from '../fixtures/operator/approvals.ts';
 import { observeInitial, operatorEmail } from '../fixtures/operator/panel.ts';
 
+const primary = 'principle_staging_operator_primary';
+
+// These are fixed fixture signatures. Derive both commands from the same
+// signature so a case cannot restore a different function by mistake.
+function missingPermission(label: string, signature: string) {
+  const target = 'EXECUTE ON FUNCTION firm_access.' + signature;
+  return [label, `REVOKE ${target} FROM ${primary}`, `GRANT ${target} TO ${primary}`];
+}
+
 async function checkOperatorPrivileges(t: TestContext, db: Pool, { operator, observer, actor }: OperatorRoles) {
   const { verifyPrincipal, verifyObserver } = await loadPrivilegeChecks();
   const check = () => verifyPrincipal(operator, actor, operatorEmail);
@@ -17,16 +26,18 @@ async function checkOperatorPrivileges(t: TestContext, db: Pool, { operator, obs
   await db.query('CREATE ROLE panel_group NOLOGIN');
   try {
     for (const [reason, change, restore] of [
-      ['queue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.operator_queue(bytea) FROM initial_operator',
-        'GRANT EXECUTE ON FUNCTION firm_access.operator_queue(bytea) TO initial_operator'],
-      ['issue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) FROM initial_operator',
-        'GRANT EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator'],
-      ['session column access', 'GRANT SELECT(actor_id) ON firm_access.operator_sessions TO initial_operator',
-        'REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM initial_operator'],
-      ['table access', 'GRANT DELETE ON firm_access.operator_sessions TO initial_operator',
-        'REVOKE DELETE ON firm_access.operator_sessions FROM initial_operator'],
-      ['role membership', 'GRANT panel_group TO initial_operator', 'REVOKE panel_group FROM initial_operator'],
-      ['elevated login', 'ALTER ROLE initial_operator CREATEDB', 'ALTER ROLE initial_operator NOCREATEDB'],
+      missingPermission('pending requests missing', 'pending_verifications(bytea)'),
+      missingPermission('confirmation missing', 'confirm_recipient(bytea,uuid,uuid,text)'),
+      missingPermission('queue missing', 'operator_queue(bytea)'),
+      missingPermission('issue missing', 'panel_issue(bytea,uuid,uuid,text,text)'),
+      ['intake authority', `GRANT EXECUTE ON FUNCTION firm_access.retire_synthetic(uuid) TO ${primary}`,
+        `REVOKE EXECUTE ON FUNCTION firm_access.retire_synthetic(uuid) FROM ${primary}`],
+      ['session column access', `GRANT SELECT(actor_id) ON firm_access.operator_sessions TO ${primary}`,
+        `REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM ${primary}`],
+      ['table access', `GRANT DELETE ON firm_access.operator_sessions TO ${primary}`,
+        `REVOKE DELETE ON firm_access.operator_sessions FROM ${primary}`],
+      ['role membership', `GRANT panel_group TO ${primary}`, `REVOKE panel_group FROM ${primary}`],
+      ['elevated login', `ALTER ROLE ${primary} CREATEDB`, `ALTER ROLE ${primary} NOCREATEDB`],
     ]) {
       await db.query(change);
       try {
@@ -216,7 +227,7 @@ async function checkExpiredAssignment(t: TestContext, db: Pool, { panel }: Panel
     clearTimeout(timeout);
     held.resolve();
   }
-  await status.filter({ hasText: 'No current verified assignments' }).waitFor();
+  await status.filter({ hasText: 'No current assignments' }).waitFor();
   await t.test('operator-panel / expired assignment stays hidden', async () => assert.equal(await firm.count(), 0));
 }
 

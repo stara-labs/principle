@@ -92,3 +92,16 @@
 @media (pointer: coarse) {
   .panel :is(button,select,a) { min-height: var(--principle-row-minimum); }
 }
+
+.assignment { margin-top: var(--principle-space-4); }
+.assignment input[name=email] {
+  min-height: var(--principle-control-standard);
+  margin-top: var(--principle-space-related-text);
+}
+.assignment .confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--principle-space-2);
+}
+.confirmation input { margin: 1px 0 0; accent-color: var(--principle-color-interaction); }
+.assignment :where(.primary) { min-height: var(--principle-control-standard); }

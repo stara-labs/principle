@@ -7,8 +7,8 @@ The [migration history](../../deploy/database/prisma/migrations/) also enforces 
 constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**After 21 Prisma migrations** the database includes 33 tables and 30 foreign keys, including the baseline.
-<!-- erd:rules b87d49fc3621cdb73c29037b0f08c1be9cfea21eef9884152f2bc3039f5e701e -->
+**After 22 Prisma migrations** the database includes 35 tables and 31 foreign keys, including the baseline.
+<!-- erd:rules fd74ec82037966815de1cdd6bd0778c483ec1485588df24cfb8e589b3e5b03fb -->
 
 Use `npm run db:status` against an approved target to check the installed history.
 
@@ -202,9 +202,12 @@ erDiagram
 
 Each approval can back at most one [initial invitation](#firm-access).
 Partial unique indexes allow one current approval per partner and one
-uncancelled initial invitation per organization.
+uncancelled initial invitation per organization. A staging assignment binds
+one approval to a verification request with its own deadline. Only the
+assigned operator can record the initial check. The actor and login OID
+are checked at execution time.
 
-<!-- erd:tables firm_access approvals initial_checks initial_handoffs -->
+<!-- erd:tables firm_access approvals verification_requests initial_checks initial_handoffs -->
 ```mermaid
 ---
 config:
@@ -231,6 +234,14 @@ erDiagram
         uuid replaces "nullable"
         boolean retired
     }
+    verification_requests {
+        uuid approval_id PK, FK
+        uuid request_id UK
+        uuid actor_id
+        oid login_oid
+        text organization_name
+        timestamptz expires_at
+    }
     initial_checks {
         uuid approval_id PK, FK
         uuid actor_id
@@ -247,6 +258,7 @@ erDiagram
         uuid reference UK
         text delivery
     }
+    approvals ||--o| verification_requests : "approval_id"
     approvals ||--o| initial_checks : "approval_id"
     invitations ||--o| initial_handoffs : "invitation_id"
 ```
@@ -590,9 +602,13 @@ of an assignment. Core holds and the two-year retention period apply.
 Operator sign-in and sign-out decisions have no firm. Their separate
 `operator_session_events` rows retain the actor ID, time, operation and
 outcome without an email, cookie or digest. They have no foreign key and
-no firm-based purge path. Confirm retention and hold handling before enabling access.
+no firm-based purge path. The same applies to `verification_events`, which
+correlates assignment, retirement and confirmation through stable references.
+The calling login OID identifies the custodian or operator, while the actor
+ID identifies the assigned operator when known. Confirm retention and hold
+handling before enabling access.
 
-<!-- erd:tables protected_audit feature_events operator_session_events -->
+<!-- erd:tables protected_audit feature_events operator_session_events verification_events -->
 ```mermaid
 ---
 config:
@@ -628,6 +644,17 @@ erDiagram
         timestamptz occurred_at
         uuid actor_id
         text action
+        boolean succeeded
+    }
+    verification_events {
+        uuid id PK
+        timestamptz occurred_at
+        oid login_oid
+        uuid actor_id "nullable"
+        text action
+        uuid approval_id "nullable"
+        uuid request_id "nullable"
+        uuid evidence_id "nullable"
         boolean succeeded
     }
     organizations ||..o{ feature_events : "organization_id"

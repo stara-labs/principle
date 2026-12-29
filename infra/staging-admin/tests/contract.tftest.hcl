@@ -28,11 +28,12 @@ mock_provider "google" {
 }
 
 variables {
-  enable_release_identity = true
-  release                 = jsondecode(file("tests/paired-release.json")).panel
-  issuer_bootstrap        = true
-  issuer_release          = jsondecode(file("tests/paired-release.json")).issuer
-  operators               = ["user:example@stara.co"]
+  operator_notification_channel = "projects/principle-staging-202611/notificationChannels/1234"
+  enable_release_identity       = true
+  release                       = jsondecode(file("tests/paired-release.json")).panel
+  issuer_bootstrap              = true
+  issuer_release                = jsondecode(file("tests/paired-release.json")).issuer
+  operators                     = ["user:example@stara.co"]
 }
 
 # The panel keeps its original runtime and release boundaries.

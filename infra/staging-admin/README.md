@@ -13,15 +13,19 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [main.tf](main.tf) | Staging registry, panel runtime and release identities, secret container, scoped grants and the optional panel. |
 | [issuer.tf](issuer.tf) | Separate sign-in backend, runtime identity, secret and optional issuer service. |
 | [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing between the two IAP backends. |
+| [monitoring.tf](monitoring.tf) | Optional staging diagnostics, denial counter and failure alerts for the two operator services. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
+| [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for the primary login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
 A null `release` omits both services. A panel release requires a staging admin
 `image` digest and a numeric config `version`. `operators` supplies up to
-two named IAP reviewers. With a panel release, `enable_release_identity`
+two named IAP reviewers after [monitoring qualification](#operator-failure-monitoring).
+Use only the primary login for the [initial synthetic workflow](#synthetic-firm-approvals).
+With a panel release, `enable_release_identity`
 controls federation and both panel deployment grants together. Leave it
 off for manual deployments. Use `staging_a_record` for DNS and
 `audience_backend_id` for verifying the panel's IAP audience.
@@ -47,6 +51,9 @@ flowchart TD
     Config["Panel config"] --> Panel
     Panel --> Principal["Principal functions"]
     Panel --> Observer["Observer functions"]
+    Panel --> Signals["Fixed failure logs"]
+    Issuer --> Signals
+    Signals --> Alerts["Staging diagnostics and alerts"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
@@ -83,6 +90,9 @@ flowchart TD
     Org["organizations"] --> Verify["Check firm and approval"]
     Approval["approvals"] --> Verify
     DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
+    Access["verification-access.sql"] -->|Grant execution only| Primary["Primary operator"]
+    Primary --> Pending["pending_verifications"]
+    Primary --> Record["confirm_recipient"]
     Identity["operator-issuer.sql"] -->|Grant execution only| Role["Disabled issuer"]
     Role -->|After separate enablement| Change["change_operator_session"]
     Change -->|Commit together| Session["Session and audit event"]
@@ -92,7 +102,7 @@ flowchart TD
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Handoff,Invite,Org,Approval,DDL,Identity entry
+    class Handoff,Invite,Org,Approval,DDL,Access,Identity entry
 ```
 
 The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
@@ -158,6 +168,104 @@ table grant. See the [release gates](../../docs/engineering/operator-service.md#
    both backends. OpenTofu pins the issuer image. The panel workflow
    can publish to the shared registry but receives no issuer deployment rights.
 
+## Synthetic firm approvals
+
+Keep both IAP lists empty during setup. [Migration 22](../../deploy/database/prisma/migrations/20261229000000_operator_verification/migration.sql)
+adds empty request and audit tables. It creates no operator grants or
+approvals. Use compatible pinned database tools for the upgrade and every
+subsequent release. Earlier tools will reject the longer migration ledger.
+
+1. Separately approve the upgrade, verify migration 22 and rerun the pinned
+   job. Verify the current database, owner and primary login OIDs. With
+   specific grant approval run [verification-access.sql](verification-access.sql)
+   privately as the standing staging migrator with `expected_database_oid`,
+   `expected_owner_oid` and `expected_login_oid` bound to those exact OIDs.
+   Review the two function grants and rerun migration status. The updated
+   panel requires both grants at startup. Keep backup access disabled.
+2. The onboarding authority approves a restricted list separately. Record
+   the reviewer, decision time and request UUID outside the panel. Bind each
+   row to a distinct approval UUID, stable partner UUID, assigned operator
+   actor UUID, synthetic firm and recipient names, exact case-sensitive
+   `@example.test` address, finite future UTC deadline and any prior
+   invitation UUID. Check the named login binding first. Never embed the
+   list in source, images, command arguments or logs.
+3. Only a separately authorized deployment custodian may apply the reviewed
+   list through a private parameterized transaction. Check the same target
+   and release lock as the grant step. Use read committed and
+   `SET LOCAL ROLE principle_access_owner`. Bind the approved values to
+   `firm_access.assign_synthetic(approval, partner, request_id, actor, organization, recipient, email, expires_at, replaces)`.
+   Use null for a first invitation. Commit only on true for every operation.
+   Roll back on any rejection. On an unknown result, reconcile the request
+   UUID and protected event before proceeding. Never silently replace an
+   approval or move its deadline.
+4. Only after monitoring and named access are qualified, follow the
+   [panel instructions](../../docs/engineering/initial-onboarding.md#internal-operator-panel--pri-36-and-pri-84).
+   Confirm the exact contact check and invitation separately. Verification
+   expires at the earlier of the request deadline and the MFA session end.
+   A fresh sign-in cannot extend that proof. Verify the synthetic sink
+   receipt and the protected actor, request and evidence references.
+5. To withdraw a pending or verified assignment, use
+   `firm_access.retire_synthetic(approval)` under the same custodian controls.
+   For a correction or expired proof, retire and assign fresh identifiers
+   together. If an offer exists, keep the partner and firm name and bind the
+   exact unconsumed invitation UUID. Recheck the recipient in the panel.
+   Issuing the replacement cancels the old invitation. Stop after activation
+   and follow the authorized recovery process.
+
+The [disposable exercise](../../tests/ops/operator-identity.sh) tests the
+grant, list transaction and browser path on PostgreSQL 17. Before admission,
+qualify intake with separately approved synthetic data, review audit access,
+retention and holds, then retire the test entries. The first sign-in can
+begin with an empty queue. No panel user receives database access.
+
+## Operator failure monitoring
+
+[monitoring.tf](monitoring.tf) leaves routing, metrics and alerts off by
+default. Both services emit fixed signals on stderr independently of the
+database transaction. The panel uses `operator.` and the issuer uses
+`operator.identity.`. Filters match the exact project, region, service,
+container log and complete message. No request logs, exception text, account
+details or extracted labels are inputs. Protected audit receipts remain
+necessary for attributable decisions.
+
+| Signal suffix | Proposed staging response |
+| --- | --- |
+| `access.denied` | Count each server denial. One denial sends no notification. Warn at five across both services in five minutes. |
+| `control.failed`, `database.unavailable`, `listener.unavailable`, `startup.unavailable` | Open a critical incident on the first matching log. Limit repeat notifications to one every five minutes. |
+
+### Qualify before admitting operators
+
+1. Obtain separate approval for the thresholds, incident owner, escalation
+   path and one existing, enabled and verified staging notification channel.
+   Confirm Logging and Monitoring availability, cost and restricted access
+   to channels, incidents and logs including inherited grants, other sinks
+   and `_Default`. This root leaves their permissions and retention unchanged.
+2. Keep both releases pinned and `operators = []`. Set only
+   `operator_notification_channel` to the approved resource name
+   `projects/principle-staging-202611/notificationChannels/<numeric-id>`.
+   Never supply a recipient or webhook. Review the plan for one dedicated
+   90-day diagnostic bucket, one same-project sink, one counter and two
+   policies. Stop on any access change. A valid name alone proves neither
+   ownership nor delivery.
+3. After separate approval, verify the configured filters against actual
+   container entries from a controlled synthetic exercise. Confirm one
+   isolated denial records without paging, a burst produces one warning
+   across revisions and a failed control reaches the on-call owner even
+   without a database receipt. Verify incident delivery, acknowledgement,
+   escalation and recovery. Keep only timestamps, revisions, counts and
+   restricted evidence references. Never forge service logs as proof.
+4. Separately qualify upstream monitoring. IAP can refuse access before
+   either service runs. A password or authenticator rejection directly at
+   Identity Platform can bypass the issuer entirely. Verify approved,
+   tenant-scoped provider and edge signals with controlled denials, safe
+   fields and actual notification delivery. Avoid collecting authentication
+   payloads. Hold admission if coverage, confidentiality or routing is unknown.
+
+For a control failure or missing monitoring, pause delivery, remove named
+access from both backends and follow the [isolation procedure](../../docs/engineering/operator-service.md#operator-sign-in).
+Retain the channel and protected bucket while investigating. Clearing the
+input would plan removal of retained evidence. Requalify before reopening.
+
 ## Check without a cloud account
 
 From this directory, using OpenTofu 1.13.10 and the committed provider lock:
@@ -213,9 +321,9 @@ Require separate owner approval for each live change. No apply in CI.
    isolated database permissions, no inherited privileges and private
    connectivity. Register approved actor UUIDs against
    the exact backend role OID, login and verified email. Only the approved
-   identity service can register a revocable MFA session. The trusted approval
-   process must supply verified firm and recipient evidence. This root does
-   not provide that intake. Keep access off until both are qualified.
+   identity service can register a revocable MFA session. Qualify the
+   [synthetic approval workflow](#synthetic-firm-approvals) and the issuer
+   before admission. Applying this root adds no firms or recipients.
 3. Provision distinct credentials for the issuer, observer and each authorized
    principal outside OpenTofu. Leave unused roles NOLOGIN. Pin the dedicated
    secret version per the service contract using the numeric backend ID output.
@@ -230,7 +338,8 @@ Require separate owner approval for each live change. No apply in CI.
 4. Follow the [protected sign-in release](#protected-sign-in-release) with
    independently pinned panel and issuer images. Verify direct URLs disabled,
    only IAP invoker, restricted environment and instance access, fail-closed
-   identity, negative role checks, and effective inherited policies. Admit
+   identity, negative role checks, and effective inherited policies.
+   Qualify [failure monitoring](#operator-failure-monitoring) first. Admit
    only approved individual Stara users matching the server bindings. Qualify
    real IAP plus MFA, denied requests and synthetic delivery behind the edge.
 5. Before approving automatic delivery, review the release account's effective
@@ -335,9 +444,10 @@ decision. Keep raw records in restricted storage.
 3. **Identity owner** — separately identify the upstream issuer responsible
    for MFA, logout, revocation, session freshness and cookie transport under
    the [operator contract](../../docs/engineering/operator-service.md).
-   Record who verifies the named recipient and who retires approvals. Do
-   not give either writer to the panel. Absent an approved issuer or proof
-   intake, stop before granting access. IAP assertion alone is insufficient.
+   Record the operator responsible for verifying recipients and the
+   separate custodian responsible for assignment and retirement. The
+   panel may only confirm an assigned recipient. Absent an approved
+   issuer or proof intake, stop before granting access. IAP assertion alone is insufficient.
 4. **Release owner** — verify public address and active certificate, then
    follow gates 3–5 individually. Rehearse cold startup and rollback with a
    compatible image, valid pin and freshly established database connection.

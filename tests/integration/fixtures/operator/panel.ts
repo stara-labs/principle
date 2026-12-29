@@ -16,7 +16,7 @@ async function signedOperator(actor: string) {
   const subject = 'accounts.google.com:123456789012345';
   const email = operatorEmail;
   const audience = '/projects/819610010044/global/backendServices/123456';
-  const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
+  const config = { audience, operators: [{ subject, actor, email, user: 'principle_staging_operator_primary', password: '' }],
     observerPassword: '', database: '', instance: '', project: '', delivery: '', origin: '' };
   const sign = (sub: string, aud = audience, address = email) => new SignJWT({ email: address })
     .setProtectedHeader({ alg: 'ES256' }).setSubject(sub).setIssuedAt().setExpirationTime('5m')
@@ -44,7 +44,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../../apps/operator/web/dist/', import.meta.url)),
       resolve: (_digest, jwt) => principal(config, new Map([[subject, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
-      observer: deliveryAccess(observer), send, denied() {},
+      observer: deliveryAccess(observer), send, denied() {}, controlFailed() {},
     };
     const server = createOperatorServer(host);
     try {

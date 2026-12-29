@@ -87,35 +87,53 @@ async function endSession(host: Host, operator: OperatorBinding, request: Incomi
   return cookieName + '=; ' + cookieFlags + '; Max-Age=0';
 }
 
-function sessionResponse(response: ServerResponse, cookie: string | null) {
-  if (!cookie) return response.writeHead(403).end();
+function deny(response: ServerResponse, reason: 'access' | 'control' = 'access') {
+  try {
+    if (reason === 'control') console.error('operator.identity.control.failed');
+    else console.warn('operator.identity.access.denied');
+  } catch {
+    // Telemetry never changes the decision or includes the underlying error.
+  }
+  return response.writeHead(403).end();
+}
+
+async function sessionResponse(response: ServerResponse, change: Promise<string | null>) {
+  let cookie: string | null;
+  try {
+    cookie = await change;
+  } catch {
+    // The repository could not confirm session issuance or revocation.
+    return deny(response, 'control');
+  }
+  if (!cookie) return deny(response);
   return response.writeHead(204, { 'Set-Cookie': cookie }).end();
 }
 
 async function submit(host: Host, operator: OperatorBinding, request: IncomingMessage, response: ServerResponse) {
   const body = await readSubmission(request, host.profile.origin);
-  if (!body) return response.writeHead(403).end();
+  if (!body) return deny(response);
 
   if (request.url === '/internal/sign-in/logout') {
-    return sessionResponse(response, await endSession(host, operator, request, body));
+    return sessionResponse(response, endSession(host, operator, request, body));
   }
 
-  if (Object.keys(body).length !== 1 || typeof body.idToken !== 'string') return response.writeHead(403).end();
+  if (Object.keys(body).length !== 1 || typeof body.idToken !== 'string') return deny(response);
   if (request.url === '/internal/sign-in/setup') {
     const allowed = await verifySetupProof(body.idToken, operator, host.profile, host.provider);
-    return response.writeHead(allowed ? 204 : 403).end();
+    if (!allowed) return deny(response);
+    return response.writeHead(204).end();
   }
-  if (request.url !== '/internal/sign-in/session') return response.writeHead(403).end();
-  return sessionResponse(response, await createSession(host, operator, body.idToken));
+  if (request.url !== '/internal/sign-in/session') return deny(response);
+  return sessionResponse(response, createSession(host, operator, body.idToken));
 }
 
 async function handle(host: Host, request: IncomingMessage, response: ServerResponse) {
   protect(response);
-  if (request.headers.host !== new URL(host.profile.origin).host) return response.writeHead(403).end();
+  if (request.headers.host !== new URL(host.profile.origin).host) return deny(response);
   const assertion = request.headers['x-goog-iap-jwt-assertion'];
-  if (typeof assertion !== 'string') return response.writeHead(403).end();
+  if (typeof assertion !== 'string') return deny(response);
   const operator = await identity(host.profile, assertion, host.iapKey);
-  if (!operator) return response.writeHead(403).end();
+  if (!operator) return deny(response);
   if (request.method === 'GET') return readPage(host, operator, request.url ?? '', response);
   if (request.method !== 'POST') return response.writeHead(405).end();
   return submit(host, operator, request, response);
@@ -125,7 +143,7 @@ function createIdentityServer(host: Host) {
   return createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (request, response) => {
     handle(host, request, response).catch(() => {
       // No raw assertion, token, database diagnostics or ambiguous success in the response.
-      if (!response.headersSent) response.writeHead(403).end();
+      if (!response.headersSent) deny(response);
     });
   });
 }

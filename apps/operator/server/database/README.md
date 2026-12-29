@@ -9,9 +9,9 @@ No file in this directory defines tables, functions or grants.
 
 | File | Inputs and result |
 | --- | --- |
-| [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires execute on `operator_queue` and `panel_issue`. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
+| [principal.sql](principal.sql) | Checks the actor ID and verified email through `operator_binding`. Requires the queue, verification and issue functions. Rejects assignment and retirement privileges. Rejects direct provisioning, delivery observation, role memberships, elevated role flags and the listed table or column privileges in protected schemas. |
 | [observer.sql](observer.sql) | Checks execute on `operator_test.receive` and `firm_access.observe_initial`. It does not call either function or send a message. |
-| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` loads all nine statements in parallel before any login and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
+| [operator.repository.ts](operator.repository.ts) | `loadPrivilegeChecks()` loads all ten statements in parallel before any login and returns `verifyPrincipal` and `verifyObserver`. `operatorAccess(pool)` and `deliveryAccess(pool)` expose different calls. `uuid` and `featureName` validate command fields. |
 
 ```mermaid
 ---
@@ -94,6 +94,7 @@ config:
 flowchart LR
     Named["operatorAccess"] --> Binding["binding.sql"]
     Named --> Queue["queue.sql"]
+    Named --> Record["confirm-recipient.sql"]
     Named --> Issue["issue.sql"]
     Named --> Feature["features.sql, set-feature.sql"]
     Delivery["deliveryAccess"] --> Receipt["receive.sql"]
@@ -107,7 +108,8 @@ flowchart LR
 | Statement | Purpose |
 | --- | --- |
 | [binding.sql](binding.sql) | Recheck the named operator’s verified address. |
-| [queue.sql](queue.sql) | Read approvals, current offer state and the server clock. |
+| [queue.sql](queue.sql) | Read pending and verified assignments, current offer state and the server clock. |
+| [confirm-recipient.sql](confirm-recipient.sql) | Bind the session digest, approval, request and exact address to one protected verification. |
 | [issue.sql](issue.sql) | Submit a confirmation for issue or replacement and return a bounded delivery receipt. |
 | [features.sql](features.sql), [set-feature.sql](set-feature.sql) | List authorized firm settings or request a change with the expected version. |
 | [receive.sql](receive.sql) | Ask the synthetic sink to acknowledge one correlated delivery attempt. |
@@ -137,6 +139,7 @@ config:
     minEntityWidth: 200
 ---
 erDiagram
+    approvals ||--o| verification_requests : "approval_id"
     approvals ||--o| initial_checks : "approval_id"
     approvals ||..o| invitations : "approval_id"
     organizations ||..o{ invitations : "organization_id"
@@ -146,6 +149,12 @@ erDiagram
         timestamptz received_at
     }
 ```
+
+The [verification routines](../../../../deploy/database/prisma/migrations/20261229000000_operator_verification/migration.sql)
+match the operator session and assignment by actor and login. A confirmation
+inserts one initial check and one protected verification event atomically.
+The event has no foreign key back to the request. See the
+[generated diagrams](../../../../docs/engineering/database.md) for all columns.
 
 Feature settings require a separate assignment. A valid operator session
 alone does not authorize changes for any firm.

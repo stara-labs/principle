@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { checkVerifications } from './operator-verification.ts';
 import { issuerAccess, verifyIssuer } from '../../../apps/operator/identity/database/issuer.repository.ts';
 import { deliveryAccess, loadPrivilegeChecks, operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
 
@@ -250,6 +251,17 @@ async function verifySessions(t: TestContext, admin: pg.Pool, checkBrowser: Brow
   await t.test('proof ordering at sign-out', child => afterSignOut(child, fixture));
   await t.test('concurrent requests for the same proof', child => concurrentProof(child, fixture));
   await t.test('audit failure rolls back rotation', child => receiptFailure(child, fixture));
+  for (const [name, action] of [
+    ['add approved firms', "SELECT firm_access.assign_synthetic(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"],
+    ['retire approved firms', "SELECT firm_access.retire_synthetic(NULL)"],
+    ['read the underlying list', 'SELECT FROM firm_access.verification_requests'],
+    ['read the protected evidence', 'SELECT FROM protected_audit.verification_events'],
+  ]) {
+    await t.test('named operator cannot ' + name, async () =>
+      assert.rejects(operatorPool.query(action), { code: '42501' }));
+  }
+  await t.test('approved synthetic firms', async child =>
+    checkVerifications(child, fixture, await registerOperator(child, admin)));
   await t.test('operator sign-in and revocation in Chromium', child => checkBrowser(child, fixture));
 }
 

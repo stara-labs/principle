@@ -98,13 +98,14 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`apps/operator/server/database`](../../apps/operator/server/database/README.md)
 
 - [`binding.sql`](../../apps/operator/server/database/binding.sql) — `firm_access.operator_binding`
+- [`confirm-recipient.sql`](../../apps/operator/server/database/confirm-recipient.sql) — `firm_access.confirm_recipient`
 - [`features.sql`](../../apps/operator/server/database/features.sql) — `firm_access.panel_features`
 - [`issue.sql`](../../apps/operator/server/database/issue.sql) — `firm_access.panel_issue`
 - [`observe.sql`](../../apps/operator/server/database/observe.sql) — `firm_access.observe_initial`
 - [`observer.sql`](../../apps/operator/server/database/observer.sql) — `firm_access.observe_initial`, `operator_test.receive`
 - [`operator.repository.ts`](../../apps/operator/server/database/operator.repository.ts) — `deliveryAccess`, `featureName`, `loadPrivilegeChecks`, `operatorAccess`, `type Confirmation`, `type DeliveryAccess`, `type Dispatch`, `type FeatureChange`, `type Observation`, `type OperatorAccess`, `uuid`
-- [`principal.sql`](../../apps/operator/server/database/principal.sql) — `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.panel_issue`, `firm_access.provision`
-- [`queue.sql`](../../apps/operator/server/database/queue.sql) — `firm_access.operator_queue`
+- [`principal.sql`](../../apps/operator/server/database/principal.sql) — `firm_access.assign_synthetic`, `firm_access.confirm_recipient`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.panel_issue`, `firm_access.pending_verifications`, `firm_access.provision`, `firm_access.retire_synthetic`
+- [`queue.sql`](../../apps/operator/server/database/queue.sql) — `firm_access.operator_queue`, `firm_access.pending_verifications`
 - [`receive.sql`](../../apps/operator/server/database/receive.sql) — `operator_test.receive`
 - [`set-feature.sql`](../../apps/operator/server/database/set-feature.sql) — `firm_access.panel_set_feature`
 
@@ -178,12 +179,15 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`federation.tf`](../../infra/staging-admin/federation.tf)
 - [`issuer.tf`](../../infra/staging-admin/issuer.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
+- [`monitoring.tf`](../../infra/staging-admin/monitoring.tf)
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
+- [`verification-access.sql`](../../infra/staging-admin/verification-access.sql) — `firm_access.confirm_recipient`, `firm_access.pending_verifications`
 
 ## [`infra/staging-admin/tests`](../../infra/staging-admin/tests/README.md)
 
 - [`bootstrap.tftest.hcl`](../../infra/staging-admin/tests/bootstrap.tftest.hcl)
 - [`contract.tftest.hcl`](../../infra/staging-admin/tests/contract.tftest.hcl)
+- [`monitoring.tftest.hcl`](../../infra/staging-admin/tests/monitoring.tftest.hcl)
 - [`paired-release.json`](../../infra/staging-admin/tests/paired-release.json)
 - [`routing.tftest.hcl`](../../infra/staging-admin/tests/routing.tftest.hcl)
 

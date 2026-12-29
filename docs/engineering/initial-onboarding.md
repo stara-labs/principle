@@ -10,17 +10,23 @@ Operators need a named Principle account, MFA and provisioning permission.
 They receive no shell, database credentials, firm membership or record access.
 
 1. Sign in through the internal identity host. Review your assigned firm,
-   named administrator and exact verified work address. Only current
+   named administrator and exact work address. Only current
    allowlisted approvals appear. Stop if any detail differs.
-2. Confirm the address, existing-contact verification and initial onboarding
-   reason. Choose **Create firm and invite administrator** once. The operation
+2. For a pending [synthetic assignment](../../infra/staging-admin/README.md#synthetic-firm-approvals),
+   verify the recipient through the existing firm contact. Type the exact
+   address, confirm the check and choose **Record verification**. No
+   invitation is sent. If interrupted, use **Check status**. Stop if the
+   assignment is missing or the result is unclear.
+3. Review **Recipient verified**, the firm and the initial onboarding reason.
+   Enter the address again and confirm the effect. Choose
+   **Create firm and invite administrator** once. The operation
    binds the invitation to the stable firm ID and records a protected receipt.
-3. Use **Check status** after interruption. Review the firm ID, expiry,
+4. Use **Check status** after interruption. Review the firm ID, expiry,
    delivery state and support reference. Accepted means handoff only.
    An unknown result stays unconfirmed until the trusted adapter reconciles
    the original attempt. Refresh never sends. A repeat submission for the
    same approval cannot dispatch twice.
-4. For failure, unresolved delivery, expiry or a changed recipient, request
+5. For failure, unresolved delivery, expiry or a changed recipient, request
    fresh verification through the existing Principle onboarding contact.
    An authorized operator must verify the recipient. Contact alone cannot
    authorize reissue. The onboarding authority retires the prior approval
@@ -35,7 +41,7 @@ host-only credential against a current, individually bound MFA session and
 the provisioning allowlist for each request. Only the trusted identity
 service may establish or revoke sessions. The backend maps each principal
 to a restricted service connection. Its only provisioning permissions are
-the assigned queue and session-checked confirmation. A separate trusted
+the assigned queue, recording verification and session-checked issuance. A separate trusted
 observer records delivery. Neither the viewer nor firm sign-in is accepted.
 No general provisioning grant or session writer ships with the panel.
 

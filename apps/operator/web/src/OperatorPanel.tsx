@@ -1,11 +1,11 @@
 import '@fontsource-variable/inter';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import styles from './OperatorPanel.module.css';
 
 type Assignment = {
   key: string; organization: string; recipient: string; email: string; replacement: boolean;
   firm: string | null; expiry: string | null; delivery: 'accepted' | 'unknown' | 'failed' | null;
-  reference: string | null; until: string; remaining: number;
+  reference: string | null; until: string; remaining: number; verificationRequired?: true;
 };
 type ReviewCase = Assignment & { deadlineMs: number };
 const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origin' } as const;
@@ -23,15 +23,39 @@ function inWindow(item: ReviewCase) {
 
 type Outcome = 'read' | 'confirmed' | 'unconfirmed';
 
-async function submitInvitation(entry: ReviewCase): Promise<Outcome> {
+// The displayed consequence and the submitted decision must always agree.
+function assignmentAction(item: ReviewCase) {
+  if (item.verificationRequired) {
+    return {
+      confirm: 'verify', reason: 'existing_contact_confirmed',
+      label: 'Record verification', progress: 'Recording verification…',
+      confirmation: 'I verified this recipient and address through the existing firm contact.',
+      effect: 'This records your verification. You’ll review the invitation separately.',
+    };
+  }
+  if (item.replacement) {
+    return {
+      confirm: 'replace', reason: 'initial_administrator_onboarding',
+      label: 'Cancel and reissue invitation', progress: 'Replacing invitation…',
+      confirmation: 'Cancel the previous invitation and invite this administrator.',
+      effect: 'Replacing the invitation cancels the previous link.',
+    };
+  }
+  return {
+    confirm: 'issue', reason: 'initial_administrator_onboarding',
+    label: 'Create firm and invite administrator', progress: 'Submitting invitation…',
+    confirmation: 'Create this firm and invite the named administrator.',
+    effect: 'The invitation goes to the verified work email shown above.',
+  };
+}
+
+async function submitAssignment(entry: ReviewCase): Promise<Outcome> {
+  const { reason, confirm } = assignmentAction(entry);
   try {
     const result = await fetch(path, {
       ...options, method: 'POST', signal: AbortSignal.timeout(10000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        key: entry.key, email: entry.email, reason: 'initial_administrator_onboarding',
-        confirm: entry.replacement ? 'replace' : 'issue',
-      }),
+      body: JSON.stringify({ key: entry.key, email: entry.email, reason, confirm }),
     });
     return result.status === 200 ? 'confirmed' : 'unconfirmed';
   } catch {
@@ -48,13 +72,21 @@ async function readAssignments() {
   return { sentMs, assignments };
 }
 
-function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome) {
+function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome, entry?: ReviewCase) {
+  if (entry?.verificationRequired) return verificationMessage(outcome);
   const current = items.find(item => item.key === trackedKey);
   if ((outcome === 'unconfirmed' && !current?.delivery) || (outcome !== 'read' && !current)) {
     return 'Action unconfirmed. Check status before taking further action.';
   }
   if (current?.delivery) return statuses[current.delivery];
-  return items.length ? 'Verified assignments updated.' : 'No current verified assignments.';
+  return items.length ? 'Assignments updated.' : 'No current assignments.';
+}
+
+// Verification replaces the selection key. Never infer success from a
+// similarly named assignment or reuse its approval for an automatic send.
+function verificationMessage(outcome: Outcome) {
+  if (outcome === 'confirmed') return 'Verification recorded. No invitation was sent.';
+  return 'Verification response unavailable. Review the refreshed assignments before continuing.';
 }
 
 function useAssignments() {
@@ -77,7 +109,7 @@ function useAssignments() {
     active.current = true;
     if (!background) {
       setBusy(true);
-      setMessage(entry ? 'Submitting invitation…' : 'Checking operator access…');
+      setMessage(entry ? assignmentAction(entry).progress : 'Checking operator access…');
     }
     return id;
   }
@@ -86,13 +118,13 @@ function useAssignments() {
     const id = begin(entry, background);
     if (!id) return;
     try {
-      const outcome = entry ? await submitInvitation(entry) : 'read';
+      const outcome = entry ? await submitAssignment(entry) : 'read';
       if (id !== generation.current) return;
       const { sentMs, assignments } = await readAssignments();
       if (id !== generation.current || document.hidden) return;
       const items = assignments.map(item => ({ ...item, deadlineMs: sentMs + item.remaining })).filter(inWindow);
       setQueue(items);
-      setMessage(queueMessage(items, tracked.current, outcome));
+      setMessage(queueMessage(items, tracked.current, outcome, entry));
     } catch {
       if (id !== generation.current) return;
       setQueue([]);
@@ -157,6 +189,7 @@ function usePanelVisibility(invalidate: () => void, refresh: (entry?: ReviewCase
 type AssignmentActionProps = { item: ReviewCase; busy: boolean; refresh(item: ReviewCase): Promise<void> };
 
 function AssignmentAction({ item, busy, refresh }: AssignmentActionProps) {
+  const effect = useId();
   if (item.delivery && item.expiry) {
     return <>
       <p>{statuses[item.delivery]}</p>
@@ -164,18 +197,26 @@ function AssignmentAction({ item, busy, refresh }: AssignmentActionProps) {
       <p>Support reference {item.reference}</p>
     </>;
   }
-  return <form onSubmit={event => {
+  const action = assignmentAction(item);
+  return <form className={styles.assignment} onSubmit={event => {
     event.preventDefault();
-    if (new FormData(event.currentTarget).get('email') === item.email) void refresh(item);
+    const fields = new FormData(event.currentTarget);
+    if (fields.get('email') !== item.email || !fields.has('confirmed')) return;
+    void refresh(item);
   }}>
-    <p>Reason · Initial administrator onboarding</p>
-    {item.replacement && <p>Replacing the invitation cancels the previous link.</p>}
+    <h3>{item.verificationRequired ? 'Verify recipient' : 'Recipient verified'}</h3>
+    <p id={effect}>{action.effect}</p>
+    {!item.verificationRequired && <p>Reason · Initial administrator onboarding</p>}
     <label>Confirm exact work email
-      <input name="email" required autoComplete="off" spellCheck={false} onChange={event =>
-        event.target.setCustomValidity(event.target.value === item.email ? '' : 'Enter the exact verified address shown above.')} />
+      <input name="email" required autoComplete="off" autoCapitalize="none" inputMode="email" spellCheck={false}
+        onChange={event => event.target.setCustomValidity(
+          event.target.value === item.email ? '' : 'Enter the exact work email shown above.',
+        )} />
     </label>
-    <label><input type="checkbox" required /> I verified this recipient through the existing firm contact.</label>
-    <button className={styles.primary} disabled={busy}>{item.replacement ? 'Cancel and reissue invitation' : 'Create firm and invite administrator'}</button>
+    <label className={styles.confirmation}>
+      <input type="checkbox" name="confirmed" required /> {action.confirmation}
+    </label>
+    <button className={styles.primary} aria-describedby={effect} disabled={busy}>{action.label}</button>
   </form>;
 }
 
@@ -187,7 +228,7 @@ function OperatorPanel() {
       <a href="/internal/sign-in/logout">Sign out</a>
     </nav>
     <h1>First administrator invitations</h1>
-    <p>Use only verified assignments. If details change, request a new approval through the existing onboarding contact.</p>
+    <p>Review the firm and recipient. If any details differ, request a new approval through the existing onboarding contact.</p>
     <p ref={status} tabIndex={-1} role="status" aria-atomic="true">{message}</p>
     <button disabled={busy} onClick={() => refresh()}>Check status</button>
     {queue.map(item => <section key={item.key}>

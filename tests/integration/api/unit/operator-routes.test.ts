@@ -18,7 +18,7 @@ async function panel(t: TestContext) {
     resolve: async () => operator,
     observer: deliveryAccess(returnedRows(t, [])),
     send: async () => assert.fail('a read must never send an invitation'),
-    denied() {},
+    denied() {}, controlFailed() {},
   };
   const server = createOperatorServer(host);
   t.after(() => server[Symbol.asyncDispose]());
@@ -33,7 +33,7 @@ async function panel(t: TestContext) {
     method: 'POST', signal: t.signal, body: JSON.stringify(body),
     headers: { ...headers, origin: host.origin, 'content-type': 'application/json' },
   });
-  return { operator, origin: host.origin, get, post };
+  return { operator, host, origin: host.origin, get, post };
 }
 
 // A successful check for the other panel must never suffice for this one.
@@ -96,4 +96,88 @@ test('an onboarding command needs a current assignment', async t => {
   });
   await t.test('assignment denied', () => assert.equal(response.status, 403));
   await t.test('no invitation issued', () => assert.equal(issue.mock.callCount(), 0));
+});
+
+const onboarding = '/internal/api/onboarding';
+const verify = { email: 'first@example.test', confirm: 'verify', reason: 'existing_contact_confirmed' };
+const invite = { email: verify.email, confirm: 'issue', reason: 'initial_administrator_onboarding' };
+
+async function pendingSelection(t: TestContext) {
+  const { operator, get, post, host } = await panel(t);
+  const entry = {
+    approval: change.firm, organization: 'River CPA', recipient: 'Taylor Reed', email: verify.email,
+    replacement: false, firm: null, reference: null, expiry: null, delivery: null, until: new Date(), remaining: 1000,
+  };
+  const read = t.mock.method(operator, 'queue', async () => [{ ...entry, request: 'pending', evidence: null }]);
+  const issue = t.mock.method(operator, 'issue', async () => null);
+  const record = t.mock.method(operator, 'confirmRecipient', async () => true);
+  const [view] = await (await get(onboarding)).json();
+  assert.ok(view?.key, 'Expected an assigned selection key');
+  return { key: view.key, view, record, issue, host, post, get,
+    verified: () => read.mock.mockImplementation(async () => [{ ...entry, request: null, evidence: 'verified' }]) };
+}
+
+for (const [label, command] of [
+  ['issue before verification', invite],
+  ['address mismatch', { ...verify, email: 'First@example.test' }],
+  ['unexpected approval override', { ...verify, approval: change.firm }],
+  ['missing contact verification', { ...verify, reason: null }],
+] as const) {
+  test('pending assignment rejects ' + label, async t => {
+    const { key, record, issue, post } = await pendingSelection(t);
+    const response = await post(onboarding, { ...command, key });
+    await t.test('denied', () => assert.equal(response.status, 403));
+    await t.test('no verification', () => assert.equal(record.mock.callCount(), 0));
+    await t.test('no invitation', () => assert.equal(issue.mock.callCount(), 0));
+  });
+}
+
+test('verification does not authorize an invitation with the previous selection', async t => {
+  const { key, view, verified, record, issue, post, get } = await pendingSelection(t);
+  await t.test('no approval reference in the public view', () => assert.equal(view.approval, undefined));
+  const response = await post(onboarding, { ...verify, key });
+  assert.equal(response.status, 200, 'Expected confirmation before reloading the verified selection');
+  verified();
+  const [next] = await (await get(onboarding)).json();
+  await t.test('fresh evidence changes the key', () => assert.notEqual(next.key, key));
+  await t.test('stale issuance is refused', async () =>
+    assert.equal((await post(onboarding, { ...invite, key })).status, 403));
+  await t.test('only one verification', () => assert.equal(record.mock.callCount(), 1));
+  await t.test('no invitation', () => assert.equal(issue.mock.callCount(), 0));
+});
+
+for (const [label, error, expected] of [
+  ['ordinary session expiry', Object.assign(new Error('unavailable'), { code: 'P0001' }), 'denied'],
+  ['unavailable audit store', new Error('private fixture detail'), 'failed'],
+] as const) {
+  test('monitoring distinguishes ' + label, async t => {
+    const { host, get, operator } = await panel(t);
+    const signals: string[] = [];
+    host.denied = () => signals.push('denied');
+    host.controlFailed = () => signals.push('failed');
+    t.mock.method(operator, 'queue', async () => { throw error; });
+    const response = await get(onboarding);
+    await t.test('one bounded signal', () => assert.deepEqual(signals, [expected]));
+    await t.test('request fails closed', () => assert.equal(response.status, 403));
+    await t.test('no diagnostics in the response', async () => assert.equal(await response.text(), ''));
+  });
+}
+
+test('a lost delivery response alerts once without another send', async t => {
+  const { host, verified, get, post, issue } = await pendingSelection(t);
+  verified();
+  const [item] = await (await get(onboarding)).json();
+  assert.ok(item?.key, 'Expected a verified selection before dispatch');
+  const expiresAt = new Date();
+  issue.mock.mockImplementation(async () => ({
+    dispatch: { address: verify.email, firm: change.firm, invitation: 'offer', attempt: 'original', expiresAt },
+    receipt: { firm: change.firm, reference: 'support', expiresAt, status: 'unknown' as const },
+  }));
+  const send = t.mock.method(host, 'send', async () => { throw new Error(verify.email); });
+  const signal = t.mock.method(host, 'controlFailed');
+  const response = await post(onboarding, { key: item.key, ...invite });
+  await t.test('one delivery attempt', () => assert.equal(send.mock.callCount(), 1));
+  await t.test('one control failure', () => assert.equal(signal.mock.callCount(), 1));
+  await t.test('no payload in telemetry', () => assert.deepEqual(signal.mock.calls[0]?.arguments, []));
+  await t.test('operator sees an unknown result', async () => assert.equal((await response.json()).status, 'unknown'));
 });

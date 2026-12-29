@@ -91,6 +91,7 @@ async function start() {
     origin: config.origin, webRoot: fileURLToPath(new URL('../web/', import.meta.url)),
     observer: deliveries, send: syntheticSink(deliveries),
     denied() { console.warn('operator.access.denied'); },
+    controlFailed() { console.error('operator.control.failed'); },
     resolve: (_digest, assertion) => principal(config, principals, assertion),
   });
   server.on('error', () => { console.error('operator.listener.unavailable'); process.exit(1); });

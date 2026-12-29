@@ -6,7 +6,7 @@
 | --- | --- |
 | [iap.ts](iap.ts) | Both services call `identity` to verify a signed assertion for their own IAP audience and find the exact named subject and email. |
 | [service.ts](service.ts) | The process entry point. `settings` validates the profile, `principal` matches the signed IAP identity to an individual database login, and `syntheticSink` adapts observer access to a `Sender`. |
-| [operator-panel.ts](operator-panel.ts) | `createOperatorServer(host)` returns a Node HTTP server. `Host` supplies identity resolution, the web root, denial reporting and delivery dependencies. `Sender` takes a `Dispatch` and abort signal and returns an observation or no evidence. |
+| [operator-panel.ts](operator-panel.ts) | `createOperatorServer(host)` returns a Node HTTP server. `Host` supplies identity resolution, the web root, denial and control failure signals, and delivery dependencies. `Sender` takes a `Dispatch` and abort signal and returns an observation or no evidence. |
 | [database/](database/README.md) | Loads startup checks and exposes separate interfaces for operator work and delivery observations. |
 
 Startup checks each configured login and the observer before listening.
@@ -36,6 +36,7 @@ flowchart TD
     Verify -->|GET| Read["Read assignments or firm settings"]
     Read --> Page["HTML page or JSON rows"]
     Verify -->|POST| Confirm["Check origin, JSON and confirmation"]
+    Confirm -->|Verification| Record["Check assignment and record contact verification"]
     Confirm -->|Invitation| Issue["Recheck assignment and commit issuance"]
     Issue -->|New attempt only| Observe["Synthetic sink and delivery observation"]
     Confirm -->|Feature| Set["Check assignment, release and version in transaction"]
@@ -48,7 +49,7 @@ flowchart TD
 | Route | Behavior |
 | --- | --- |
 | `GET /internal/onboarding` and `GET /internal/features` | Run the matching protected read before serving the HTML shell. |
-| `/internal/api/onboarding` | GET returns assignments with selection keys. POST confirms the selected recipient, purpose and issue or replacement action. A successful response carries the firm ID, reference, expiry and delivery status. |
+| `/internal/api/onboarding` | GET returns keyed assignments. For pending rows, POST records existing-contact verification and returns `recorded: true`. A new key and separate issue or replacement confirmation are required for the firm ID, reference, expiry and delivery status. |
 | `/internal/api/features` | GET returns assigned firms and feature states. POST checks the requested change, reason and expected version. Success returns `changed: true`. |
 | `GET /health/ready` and `GET /assets/*` | Return 204 for readiness or serve supported JS, CSS and font assets after the host check. |
 

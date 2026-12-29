@@ -26,7 +26,8 @@ locals {
   issuer_prepared = var.issuer_bootstrap ? 1 : 0
   services_paired = var.issuer_bootstrap && var.issuer_release != null && var.release != null
   issuer_enabled  = local.services_paired ? 1 : 0
-  reviewer_count  = local.services_paired ? nonsensitive(length(var.operators)) : 0
+  monitored_pair  = local.services_paired && var.operator_notification_channel != null
+  reviewer_count  = local.monitored_pair ? nonsensitive(length(var.operators)) : 0
 }
 
 resource "google_service_account" "issuer" {
@@ -163,4 +164,5 @@ resource "google_iap_web_backend_service_iam_member" "issuer_reviewer" {
   web_backend_service = google_compute_backend_service.issuer[0].name
   role                = "roles/iap.httpsResourceAccessor"
   member              = var.operators[count.index]
+  depends_on          = [google_monitoring_alert_policy.operator_spike, google_monitoring_alert_policy.operator_control]
 }
