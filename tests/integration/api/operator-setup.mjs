@@ -137,7 +137,7 @@ async function verifyRejection(t, page, posts, { expected, capture, link = 'Star
   await t.test('recovery guidance fits a narrow screen with enlarged text', async () =>
     assert.equal(await page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth), true));
   const recovery = page.getByRole('link', { name: link, exact: true });
-  await t.test('the recovery link reads ' + link, async () => assert.equal(await recovery.count(), 1));
+  assert.equal(await recovery.count(), 1, 'Expected one recovery link labelled ' + link + ' before pressing Enter');
   await recovery.press('Enter');
   await page.getByLabel('Password').waitFor();
   await t.test('recovery requires the password before another setup', async () =>
