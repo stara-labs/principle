@@ -81,10 +81,12 @@ for (const path of ['/internal/onboarding', '/internal/features']) {
 }
 
 test('a declined feature command stays a conflict without a retry', async t => {
-  const { operator, post } = await panel(t);
+  const { operator, post, host } = await panel(t);
+  const denied = t.mock.method(host, 'denied');
   const write = t.mock.method(operator, 'setFeature', async () => false);
   const response = await post('/internal/api/features', change);
   await t.test('conflict', () => assert.equal(response.status, 409));
+  await t.test('one feature denial', () => assert.equal(denied.mock.callCount(), 1));
   await t.test('one feature command', () => assert.equal(write.mock.callCount(), 1));
 });
 
@@ -181,3 +183,32 @@ test('a lost delivery response alerts once without another send', async t => {
   await t.test('no payload in telemetry', () => assert.deepEqual(signal.mock.calls[0]?.arguments, []));
   await t.test('operator sees an unknown result', async () => assert.equal((await response.json()).status, 'unknown'));
 });
+
+test('a declined verification is an ordinary denial', async t => {
+  const { host, key, record, post } = await pendingSelection(t);
+  const signals: string[] = [];
+  host.denied = () => signals.push('denied');
+  host.controlFailed = () => signals.push('failed');
+  record.mock.mockImplementation(async () => false);
+  const response = await post(onboarding, { key, ...verify });
+  await t.test('stale confirmation stays a conflict', () => assert.equal(response.status, 409));
+  await t.test('one denial signal', () => assert.deepEqual(signals, ['denied']));
+});
+
+for (const cause of ['no receipt', 'exception']) {
+  test('unconfirmed issuance after ' + cause, async t => {
+    const { host, verified, get, post, issue } = await pendingSelection(t);
+    verified();
+    const [item] = await (await get(onboarding)).json();
+    assert.ok(item?.key, 'Expected a verified selection before dispatch');
+    if (cause === 'exception') issue.mock.mockImplementation(async () => { throw new Error(verify.email); });
+    const signals: string[] = [];
+    host.denied = () => signals.push('denied');
+    host.controlFailed = () => signals.push('failed');
+    const send = t.mock.method(host, 'send', async () => null);
+    const response = await post(onboarding, { key: item.key, ...invite });
+    await t.test('unknown result stays a conflict', () => assert.equal(response.status, 409));
+    await t.test('one control signal', () => assert.deepEqual(signals, ['failed']));
+    await t.test('no delivery', () => assert.equal(send.mock.callCount(), 0));
+  });
+}

@@ -33,7 +33,8 @@ sequenceDiagram
 ```
 
 Both screens refresh every 30 seconds while visible and clear stale data when
-hidden. An uncertain reply triggers a read without repeating the write.
+hidden. A failed read pauses polling until a successful manual refresh or new sign-in.
+An uncertain reply triggers a read without repeating the write.
 A feature update needs both a successful response and a fresh, changed version
 with the requested state. A new selection or changed row set resets the review.
 

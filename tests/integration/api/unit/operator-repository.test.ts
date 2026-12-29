@@ -59,3 +59,14 @@ test('the observer requires one confirmed result', async t => {
   const observer = deliveryAccess(fixture(t, [{ confirmed: true }, { confirmed: true }]));
   assert.equal(await observer.observe({ attempt: id, verdict: 'accepted' }), false);
 });
+
+for (const [state, request, evidence] of [['pending', id, null], ['verified', null, id]] as const) {
+  test('the staging panel withholds a non-synthetic ' + state + ' recipient', t => {
+    const item = {
+      approval: id, request_id: request, evidence, organization: 'Firm', recipient: 'Recipient',
+      email: 'recipient@example.org', replacement: false, firm: null, expiry: null, delivery: null,
+      reference: null, until_at: new Date(), sampled: new Date(),
+    };
+    return assert.rejects(operatorAccess(fixture(t, [item])).queue(panel.digest), /configuration unavailable/);
+  });
+}

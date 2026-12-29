@@ -47,8 +47,7 @@ async function dispatchConfirmed(operator: OperatorAccess, host: Host,
     signalFailure(host.controlFailed);
     return receipt;
   } catch {
-    // A lost commit response must be retried with the same approval only.
-    signalFailure(host.controlFailed);
+    // A lost commit response and a missing receipt share the same outcome.
     return null;
   }
 }
@@ -131,7 +130,7 @@ async function submitOnboarding(host: Host, { operator, digest }: Principal,
   if (item.request !== null) {
     if (body.confirm !== 'verify' || body.reason !== 'existing_contact_confirmed') return reply(403);
     const recorded = await operator.confirmRecipient(digest, item.approval, item.request, item.email);
-    if (!recorded) return reply(409);
+    if (!recorded) return declined(host, reply);
     return reply(200, { recorded: true });
   }
 
@@ -139,7 +138,12 @@ async function submitOnboarding(host: Host, { operator, digest }: Principal,
   if (body.confirm !== intent || body.reason !== onboardingReason) return reply(403);
   const receipt = await dispatchConfirmed(operator, host, item.approval,
     { digest, evidence: item.evidence, email: item.email, reason: onboardingReason });
-  if (!receipt) return reply(409);
+  if (!receipt) {
+    // A zero-row issue may mean a stale decision or a rolled-back audit
+    // write. Signal the uncertainty once without disclosing the cause.
+    signalFailure(host.controlFailed);
+    return reply(409);
+  }
   reply(200, receipt);
 }
 
@@ -179,7 +183,7 @@ async function submit(request: IncomingMessage, host: Host, principal: Principal
     const change = confirmedFeature(body);
     if (!change) return reply(403);
     // Current assignment, release, version and audit are one protected transaction.
-    if (!await operator.setFeature(digest, change)) return reply(409);
+    if (!await operator.setFeature(digest, change)) return declined(host, reply);
     return reply(200, { changed: true });
   }
   return submitOnboarding(host, principal, body, reply);
@@ -205,6 +209,11 @@ async function panel(request: IncomingMessage, response: ServerResponse, host: H
 // Diagnostics must not disclose the error or change the access decision.
 function signalFailure(record: () => void) {
   try { record(); } catch { /* Fail closed even when logging is unavailable. */ }
+}
+
+function declined(host: Host, reply: Reply) {
+  signalFailure(host.denied);
+  return reply(409);
 }
 
 function deniedSession(error: unknown) {

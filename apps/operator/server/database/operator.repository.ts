@@ -79,6 +79,9 @@ function queueItem(row: Record<string, unknown>) {
   const request = row.request_id;
   requireValid(uuid(approval) && typeof organization === 'string' &&
     typeof recipient === 'string' && typeof email === 'string' && typeof replacement === 'boolean');
+  // This service is staging-only. Older, already verified approvals must
+  // satisfy the same delivery boundary before they are shown or selected.
+  requireValid(/^[^@]+@example\.test$/.test(email));
   const offer = offerStatus(row);
   requireValid(date(until) && date(sampled));
   const item = { approval, organization, recipient, email, replacement, ...offer,
@@ -87,7 +90,7 @@ function queueItem(row: Record<string, unknown>) {
     requireValid(uuid(evidence));
     return { ...item, evidence, request: null };
   }
-  requireValid(uuid(request) && evidence === null && email.endsWith('@example.test'));
+  requireValid(uuid(request) && evidence === null);
   requireValid(!offer.delivery && !offer.reference && !offer.expiry && replacement === Boolean(offer.firm));
   return { ...item, request, evidence: null };
 }

@@ -36,6 +36,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   const digest = sessionDigest(token)!;
   const { keys, subject, config, signed, deniedIdentities } = await signedOperator(actor);
   const withoutMfa = randomBytes(32).toString('base64url');
+  const signals: string[] = [];
   const local = globalThis.fetch;
   const cookie = '__Host-operator=' + token;
   await db.query(`INSERT INTO firm_access.operator_sessions(digest,actor_id,mfa_at,expires_at)
@@ -44,7 +45,9 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../../apps/operator/web/dist/', import.meta.url)),
       resolve: (_digest, jwt) => principal(config, new Map([[subject, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
-      observer: deliveryAccess(observer), send, denied() {}, controlFailed() {},
+      observer: deliveryAccess(observer), send,
+      denied() { signals.push('denied'); },
+      controlFailed() { signals.push('failed'); },
     };
     const server = createOperatorServer(host);
     try {
@@ -73,7 +76,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     const receipt = await reply.json();
     return { ...receipt, expiresAt: new Date(receipt.expiresAt) };
   });
-  return { run, submit, token, digest, signed, deniedIdentities, withoutMfa };
+  return { run, submit, signals, token, digest, signed, deniedIdentities, withoutMfa };
 }
 
 async function observeInitial(observer: Pool, observation: { attempt: string; verdict: string }) {

@@ -27,12 +27,15 @@ async function checkIssueDenials(t: TestContext, db: pg.Pool, setup: InitialInvi
   assert.equal((await operator.query("SELECT * FROM firm_access.panel_issue($1,$2,$2,'','')",
     [panel.digest, approval])).rowCount, 0);
 
+  const before = panel.signals.length;
   await db.query('ALTER TABLE protected_audit.initial_delivery RENAME TO unavailable');
   try {
     assert.equal(await issue(approval), null, 'initial-invitation / unavailable audit writer');
   } finally {
     await db.query('ALTER TABLE protected_audit.unavailable RENAME TO initial_delivery');
   }
+  await t.test('initial-invitation / audit rollback emits one independent failure signal', () =>
+    assert.deepEqual(panel.signals.slice(before), ['failed']));
   assert.equal((await db.query(`SELECT FROM firm_access.events
     WHERE actor_id=$1 AND approval_id=$2 AND outcome='failed'`, [actor, approval])).rowCount, 1);
   assert.equal((await db.query('SELECT FROM firm_access.organizations WHERE partner_id=$1', [partner])).rowCount, 0);

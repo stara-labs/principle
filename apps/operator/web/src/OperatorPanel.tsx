@@ -10,6 +10,7 @@ type Assignment = {
 type ReviewCase = Assignment & { deadlineMs: number };
 const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origin' } as const;
 const path = '/internal/api/onboarding';
+const unavailable = 'Access or status unavailable. Sign in again through Principle and check status before retrying.';
 const statuses = {
   accepted: 'Accepted for test delivery',
   unknown: 'Delivery unconfirmed. Check status before requesting a verified replacement.',
@@ -90,10 +91,11 @@ function verificationMessage(outcome: Outcome) {
 }
 
 function useAssignments() {
-  const [queue, setQueue] = useState<ReviewCase[]>([]);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('Checking operator access…');
+  const { queue, setQueue } = useCurrentAssignments(setMessage);
   const active = useRef(false);
+  const pollingPaused = useRef(false);
   const generation = useRef(0);
   const tracked = useRef('');
   const status = useRef<HTMLParagraphElement>(null);
@@ -123,12 +125,14 @@ function useAssignments() {
       const { sentMs, assignments } = await readAssignments();
       if (id !== generation.current || document.hidden) return;
       const items = assignments.map(item => ({ ...item, deadlineMs: sentMs + item.remaining })).filter(inWindow);
+      pollingPaused.current = false;
       setQueue(items);
       setMessage(queueMessage(items, tracked.current, outcome, entry));
     } catch {
       if (id !== generation.current) return;
+      pollingPaused.current = true;
       setQueue([]);
-      setMessage('Access or status unavailable. Sign in again through Principle and check status before retrying.');
+      setMessage(unavailable);
     } finally {
       if (id === generation.current) {
         setBusy(false);
@@ -138,35 +142,41 @@ function useAssignments() {
     }
   }
 
-  useAssignmentExpiry(queue, () => {
-    setQueue(previous => previous.filter(inWindow));
-    setMessage('Assignment window ended. Check current access.');
-  });
   usePanelVisibility(() => {
     generation.current++;
     active.current = false;
     setQueue([]);
-    setMessage('Checking operator access…');
-  }, refresh, generation);
+    setBusy(false);
+    setMessage(pollingPaused.current ? unavailable : 'Checking operator access…');
+  }, background => {
+    // An expired tab must not generate repeat access failures, even on refocus.
+    if (!pollingPaused.current) void refresh(undefined, background);
+  }, generation);
   return { busy, message, queue, refresh, status };
 }
 
-function useAssignmentExpiry(queue: ReviewCase[], expire: () => void) {
+// Remove an expired selection even if a read is still in flight.
+function useCurrentAssignments(setMessage: (message: string) => void) {
+  const [queue, setQueue] = useState<ReviewCase[]>([]);
   useEffect(() => {
     if (!queue.length) return;
     const delayMs = Math.min(...queue.map(item =>
       Math.min(Date.parse(item.until) - Date.now(), item.deadlineMs - performance.now())));
-    const timer = window.setTimeout(expire, Math.max(0, Math.ceil(delayMs)));
+    const timer = window.setTimeout(() => {
+      setQueue(previous => previous.filter(inWindow));
+      setMessage('Assignment window ended. Check current access.');
+    }, Math.max(0, Math.ceil(delayMs)));
     return () => window.clearTimeout(timer);
-  }, [queue]);
+  }, [queue, setMessage]);
+  return { queue, setQueue };
 }
 
-function usePanelVisibility(invalidate: () => void, refresh: (entry?: ReviewCase, background?: boolean) => Promise<void>,
+function usePanelVisibility(invalidate: () => void, refresh: (background?: boolean) => void,
   generation: React.RefObject<number>) {
   useEffect(() => {
     const visibility = () => {
       invalidate();
-      if (!document.hidden) void refresh();
+      if (!document.hidden) refresh();
     };
     document.addEventListener('visibilitychange', visibility);
     document.title = 'First administrator invitations | Principle';
@@ -174,8 +184,8 @@ function usePanelVisibility(invalidate: () => void, refresh: (entry?: ReviewCase
     const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', restore);
-    void refresh();
-    const poll = window.setInterval(() => void refresh(undefined, true), 30000);
+    refresh();
+    const poll = window.setInterval(() => refresh(true), 30000);
     return () => {
       generation.current++;
       document.removeEventListener('visibilitychange', visibility);

@@ -228,6 +228,12 @@ container log and complete message. No request logs, exception text, account
 details or extracted labels are inputs. Protected audit receipts remain
 necessary for attributable decisions.
 
+A stale verification or feature change counts as one denial. An issue
+without a receipt can mean stale authority or a rolled-back protected write.
+The panel signals one control failure in either case. Reconcile protected
+evidence before acting. An expired tab stops polling after a failed read
+so one timeout cannot create a denial burst.
+
 | Signal suffix | Proposed staging response |
 | --- | --- |
 | `access.denied` | Count each server denial. One denial sends no notification. Warn at five across both services in five minutes. |
@@ -247,14 +253,22 @@ necessary for attributable decisions.
    90-day diagnostic bucket, one same-project sink, one counter and two
    policies. Stop on any access change. A valid name alone proves neither
    ownership nor delivery.
-3. After separate approval, verify the configured filters against actual
-   container entries from a controlled synthetic exercise. Confirm one
+3. For live qualification, obtain separate approval for a temporary named
+   IAP test reviewer without a panel binding, firm assignment or database
+   access. Validate effective IAM on both backends first. Use the protected
+   sign-in page for controlled denials. Keep normal operators excluded.
+   For a control failure, use a separately approved isolated revision with
+   no customer traffic or credentials to exercise a failed startup. Match
+   the service and container log filters. Never disrupt a serving revision.
+   Remove the temporary admission immediately and verify effective denial
+   before considering ordinary access.
+4. Check actual container entries from those exercises. Confirm one
    isolated denial records without paging, a burst produces one warning
    across revisions and a failed control reaches the on-call owner even
    without a database receipt. Verify incident delivery, acknowledgement,
    escalation and recovery. Keep only timestamps, revisions, counts and
    restricted evidence references. Never forge service logs as proof.
-4. Separately qualify upstream monitoring. IAP can refuse access before
+5. Separately qualify upstream monitoring. IAP can refuse access before
    either service runs. A password or authenticator rejection directly at
    Identity Platform can bypass the issuer entirely. Verify approved,
    tenant-scoped provider and edge signals with controlled denials, safe

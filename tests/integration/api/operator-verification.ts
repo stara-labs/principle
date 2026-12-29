@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool } from 'pg';
 import type { issuerAccess } from '../../../apps/operator/identity/database/issuer.repository.ts';
 import type { OperatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
@@ -52,6 +53,46 @@ async function rollbackOnMissingAudit(t: TestContext, admin: Pool, item: Request
     const checks = await admin.query('SELECT FROM firm_access.initial_checks WHERE approval_id = $1', [item.approval]);
     assert.equal(checks.rowCount, 0);
   });
+}
+
+async function waitForConfirmation(admin: Pool, blocker: number) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const waiting = await admin.query(`SELECT FROM pg_stat_activity
+      WHERE usename = 'principle_staging_operator_primary' AND wait_event_type = 'Lock'
+        AND $1 = ANY(pg_blocking_pids(pid))`, [blocker]);
+    if (waiting.rowCount === 1) return;
+    await delay(10);
+  }
+  throw new Error('Confirmation never waited for the approval lock');
+}
+
+async function disableWhileWaiting(t: TestContext, { admin, panel }: Fixture, actor: string, digest: Buffer) {
+  const item = await assignSyntheticFirm(admin, actor, email, firm);
+  const lock = await admin.connect();
+  try {
+    await lock.query('BEGIN');
+    const locked = await lock.query(`SELECT pg_backend_pid() AS blocker FROM firm_access.approvals
+      WHERE id = $1 FOR UPDATE`, [item.approval]);
+    if (locked.rowCount !== 1) throw new Error('Expected one locked approval');
+    const pending = panel.confirmRecipient(digest, item.approval, item.request, email);
+    try {
+      await waitForConfirmation(admin, locked.rows[0].blocker);
+      // Commit the login change on a separate connection before releasing the approval.
+      await admin.query('ALTER ROLE principle_staging_operator_primary NOLOGIN');
+    } finally {
+      await lock.query('ROLLBACK');
+      await pending;
+    }
+    await t.test('the waiting confirmation is denied', async () => assert.equal(await pending, false));
+    await t.test('the disabled operator leaves no proof', async () => {
+      const checks = await admin.query('SELECT FROM firm_access.initial_checks WHERE approval_id = $1', [item.approval]);
+      assert.equal(checks.rowCount, 0);
+    });
+  } finally {
+    lock.release(true);
+    await admin.query('ALTER ROLE principle_staging_operator_primary LOGIN');
+  }
 }
 
 async function concurrentConfirmation(t: TestContext, admin: Pool, item: Request, confirm: () => Promise<boolean>) {
@@ -135,6 +176,7 @@ async function checkVerifications(t: TestContext, fixture: Fixture, binding: Bin
   if (!await sessions.issue(binding, digest, now, now + 300)) throw new Error('Expected fresh operator MFA');
   await t.test('fresh verification scope', child => checkScope(child, fixture, actor, digest));
   await t.test('protected approval intake', child => verifyIntake(child, admin, actor));
+  await t.test('login disabled during approval lock wait', child => disableWhileWaiting(child, fixture, actor, digest));
   const item = await assignSyntheticFirm(admin, actor, email, firm);
   const confirm = () => panel.confirmRecipient(digest, item.approval, item.request, email);
   await t.test('a different request cannot verify this approval', async () =>

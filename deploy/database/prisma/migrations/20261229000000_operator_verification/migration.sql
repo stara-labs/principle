@@ -166,6 +166,8 @@ BEGIN
     OR NOT has_function_privilege(session_user, 'firm_access.operator_binding(uuid,text)', 'EXECUTE')
     OR NOT has_function_privilege(session_user, 'firm_access.operator_queue(bytea)', 'EXECUTE')
     OR NOT has_function_privilege(session_user, 'firm_access.panel_issue(bytea,uuid,uuid,text,text)', 'EXECUTE')
+    OR NOT has_function_privilege(session_user, 'firm_access.pending_verifications(bytea)', 'EXECUTE')
+    OR NOT has_function_privilege(session_user, 'firm_access.confirm_recipient(bytea,uuid,uuid,text)', 'EXECUTE')
     OR has_function_privilege(session_user, 'firm_access.provision(uuid)', 'EXECUTE')
     OR has_function_privilege(session_user, 'firm_access.observe_initial(uuid,text)', 'EXECUTE') THEN
     RETURN NULL;
@@ -207,6 +209,7 @@ DECLARE
   evidence uuid;
   deadline timestamptz;
   sampled timestamptz;
+  authorized boolean;
 BEGIN
   login := firm_access.verification_session(key);
   IF login.actor_id IS NULL THEN
@@ -224,10 +227,12 @@ BEGIN
       AND NOT a.retired AND a.work_email = email COLLATE "C" AND a.work_email LIKE '%@example.test'
     FOR UPDATE OF a;
   IF FOUND AND firm_access.eligible_invitation(selected.partner_id, selected.replaces, selected.organization_name) THEN
-    -- A lock wait can consume the entire approval or MFA window.
+    -- Row locks protect the actor and session, but cannot freeze role
+    -- membership or grants. Recheck after any wait for the current offer.
+    authorized := (firm_access.verification_session(key)).actor_id = login.actor_id;
     deadline := least(login.expires_at, selected.expires_at);
     sampled := clock_timestamp();
-    IF sampled >= login.mfa_at AND sampled < deadline THEN
+    IF authorized AND sampled >= login.mfa_at AND sampled < deadline THEN
       INSERT INTO firm_access.initial_checks
         (approval_id, actor_id, evidence_id, mfa_at, verification, organization_name, verified_at, valid_until)
         VALUES (selected.id, login.actor_id, gen_random_uuid(), login.mfa_at, 'existing_contact_confirmed',
@@ -238,7 +243,12 @@ BEGIN
 
   PERFORM protected_audit.record_verification(
     'confirm', login.actor_id, selected.id, selected.request_id, evidence, evidence IS NOT NULL);
-  IF evidence IS NOT NULL AND clock_timestamp() >= deadline THEN RAISE EXCEPTION 'Verification window ended'; END IF;
+  -- A receipt write can itself wait. Fail the transaction if authority
+  -- ended while either the proof or its protected evidence was persisted.
+  IF evidence IS NOT NULL AND (clock_timestamp() >= deadline
+    OR (firm_access.verification_session(key)).actor_id IS DISTINCT FROM login.actor_id) THEN
+    RAISE EXCEPTION 'Verification window ended';
+  END IF;
   RETURN evidence IS NOT NULL;
 END $$;
 REVOKE ALL ON FUNCTION firm_access.confirm_recipient(bytea,uuid,uuid,text) FROM PUBLIC;
