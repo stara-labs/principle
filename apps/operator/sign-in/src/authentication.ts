@@ -201,7 +201,10 @@ async function confirmSetup(page: AbortSignal, operator: Operator, setup: Setup,
   await authorizeSetup(page, idToken, expiresAtMs);
   // Discard Google's updated tokens. Only a fresh sign-in can request a panel session.
   const result = await googleRequest(page, operator, finalizePath, {
-    idToken, totpVerificationInfo: { sessionInfo, verificationCode },
+    idToken,
+    // Name the factor without including the operator's identity or device details.
+    displayName: 'Authenticator app',
+    totpVerificationInfo: { sessionInfo, verificationCode },
   });
   requireValid(hasText(result.idToken));
 }

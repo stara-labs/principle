@@ -100,7 +100,9 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupE
       } };
     }
     if (path === '/v2/accounts/mfaEnrollment:finalize' && matches({
-      idToken: passwordToken, totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '123456' },
+      idToken: passwordToken,
+      displayName: 'Authenticator app',
+      totpVerificationInfo: { sessionInfo: 'setup', verificationCode: '123456' },
     })) {
       return confirmFactor(user, factor, passwordToken, setupError);
     }
