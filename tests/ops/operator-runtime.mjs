@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 const image = process.argv[2];
 const resources = [
   'principal.sql', 'observer.sql', 'binding.sql', 'queue.sql', 'issue.sql',
+  'confirm-recipient.sql',
   'features.sql', 'set-feature.sql', 'receive.sql', 'observe.sql',
 ];
 assert.ok(image, 'operator image required');

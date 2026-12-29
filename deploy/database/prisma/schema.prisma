@@ -28,16 +28,33 @@ model SyntheticRecord {
 // Firm identity, onboarding, membership and access
 
 model Approval {
-  id                String        @id @db.Uuid
-  partnerId         String        @unique(map: "current_approval", where: raw("(NOT retired)")) @map("partner_id") @db.Uuid
-  administratorName String        @map("administrator_name")
-  workEmail         String        @map("work_email")
-  replaces          String?       @db.Uuid
-  retired           Boolean       @default(false)
-  initialCheck      InitialCheck?
-  invitation        Invitation?
+  id                  String               @id @db.Uuid
+  partnerId           String               @unique(map: "current_approval", where: raw("(NOT retired)")) @map("partner_id") @db.Uuid
+  administratorName   String               @map("administrator_name")
+  workEmail           String               @map("work_email")
+  replaces            String?              @db.Uuid
+  retired             Boolean              @default(false)
+  initialCheck        InitialCheck?
+  verificationRequest VerificationRequest?
+  invitation          Invitation?
 
   @@map("approvals")
+  @@schema("firm_access")
+}
+
+// The named account may be withdrawn before a request is retired. Preserve
+// its original identity without cascading the request or the audit trail.
+model VerificationRequest {
+  approvalId       String   @id @map("approval_id") @db.Uuid
+  requestId        String   @unique @map("request_id") @db.Uuid
+  actorId          String   @map("actor_id") @db.Uuid
+  loginOid         Int      @map("login_oid") @db.Oid
+  organizationName String   @map("organization_name")
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz(6)
+  approval         Approval @relation(fields: [approvalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([actorId, expiresAt])
+  @@map("verification_requests")
   @@schema("firm_access")
 }
 
@@ -209,6 +226,21 @@ model Membership {
   @@unique([organizationId, id])
   @@map("memberships")
   @@schema("firm_access")
+}
+
+model VerificationEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  loginOid   Int      @map("login_oid") @db.Oid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  approvalId String?  @map("approval_id") @db.Uuid
+  requestId  String?  @map("request_id") @db.Uuid
+  evidenceId String?  @map("evidence_id") @db.Uuid
+  succeeded  Boolean
+
+  @@map("verification_events")
+  @@schema("protected_audit")
 }
 
 model OperatorSessionEvent {

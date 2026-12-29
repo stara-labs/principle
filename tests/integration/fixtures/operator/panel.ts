@@ -16,7 +16,7 @@ async function signedOperator(actor: string) {
   const subject = 'accounts.google.com:123456789012345';
   const email = operatorEmail;
   const audience = '/projects/819610010044/global/backendServices/123456';
-  const config = { audience, operators: [{ subject, actor, email, user: 'initial_operator', password: '' }],
+  const config = { audience, operators: [{ subject, actor, email, user: 'principle_staging_operator_primary', password: '' }],
     observerPassword: '', database: '', instance: '', project: '', delivery: '', origin: '' };
   const sign = (sub: string, aud = audience, address = email) => new SignJWT({ email: address })
     .setProtectedHeader({ alg: 'ES256' }).setSubject(sub).setIssuedAt().setExpirationTime('5m')
@@ -36,6 +36,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   const digest = sessionDigest(token)!;
   const { keys, subject, config, signed, deniedIdentities } = await signedOperator(actor);
   const withoutMfa = randomBytes(32).toString('base64url');
+  const signals: string[] = [];
   const local = globalThis.fetch;
   const cookie = '__Host-operator=' + token;
   await db.query(`INSERT INTO firm_access.operator_sessions(digest,actor_id,mfa_at,expires_at)
@@ -44,7 +45,9 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../../apps/operator/web/dist/', import.meta.url)),
       resolve: (_digest, jwt) => principal(config, new Map([[subject, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
-      observer: deliveryAccess(observer), send, denied() {},
+      observer: deliveryAccess(observer), send,
+      denied() { signals.push('denied'); },
+      controlFailed() { signals.push('failed'); },
     };
     const server = createOperatorServer(host);
     try {
@@ -73,7 +76,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
     const receipt = await reply.json();
     return { ...receipt, expiresAt: new Date(receipt.expiresAt) };
   });
-  return { run, submit, token, digest, signed, deniedIdentities, withoutMfa };
+  return { run, submit, signals, token, digest, signed, deniedIdentities, withoutMfa };
 }
 
 async function observeInitial(observer: Pool, observation: { attempt: string; verdict: string }) {

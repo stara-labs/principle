@@ -41,7 +41,7 @@ async function configure(db: Pool, actor: string, north: string, south: string) 
   await db.query(`
     GRANT EXECUTE ON FUNCTION firm_access.organization_features(bytea,text[]) TO lifecycle_home;
     GRANT EXECUTE ON FUNCTION firm_access.panel_features(bytea),
-      firm_access.panel_set_feature(bytea,uuid,text,boolean,uuid,text) TO initial_operator`);
+      firm_access.panel_set_feature(bytea,uuid,text,boolean,uuid,text) TO principle_staging_operator_primary`);
   await db.query('INSERT INTO firm_access.feature_operators(actor_id,organization_id) VALUES ($1,$2),($1,$3)',
     [actor, north, south]);
   await db.query("UPDATE firm_access.feature_releases SET released=false WHERE feature='membershipManagement'");

@@ -15,10 +15,10 @@ async function checkRestorationSchema(t: TestContext, db: Pool, runner: Pool) {
       'ALTER FUNCTION firm_access.activate(uuid,uuid,uuid,text,text,text,text,bigint,bigint,bytea) STRICT'],
     ['disabled barrier', 'ALTER TABLE firm_access.organizations DISABLE TRIGGER await_restoration_commit',
       'ALTER TABLE firm_access.organizations ENABLE TRIGGER await_restoration_commit'],
-    ['operator cutoff write', 'GRANT UPDATE(authentication_after) ON firm_access.organizations TO initial_operator',
-      'REVOKE UPDATE(authentication_after) ON firm_access.organizations FROM initial_operator'],
-    ['operator completion', 'GRANT EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) TO initial_operator',
-      'REVOKE EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) FROM initial_operator'],
+    ['operator cutoff write', 'GRANT UPDATE(authentication_after) ON firm_access.organizations TO principle_staging_operator_primary',
+      'REVOKE UPDATE(authentication_after) ON firm_access.organizations FROM principle_staging_operator_primary'],
+    ['operator completion', 'GRANT EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) TO principle_staging_operator_primary',
+      'REVOKE EXECUTE ON FUNCTION firm_access.seal_restoration(uuid,xid8) FROM principle_staging_operator_primary'],
   ]);
 }
 

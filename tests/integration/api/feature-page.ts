@@ -69,6 +69,43 @@ async function enableInvitations(t: TestContext, controls: Controls) {
   await capture(controls, 'enabled-1280');
 }
 
+async function checkDeniedRead(t: TestContext, { page, button, selector }: Controls) {
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.pauseAt(new Date(start + 1000));
+  await page.reload();
+  await selector.waitFor();
+
+  const endpoint = '**/internal/api/features';
+  let denied = 0;
+  type DeniedRead = { fulfill(options: { status: number }): Promise<void> };
+  const deny = (route: DeniedRead) => {
+    denied++;
+    return route.fulfill({ status: 403 });
+  };
+  await page.route(endpoint, deny);
+  try {
+    await page.clock.runFor(30000);
+    await page.getByRole('status').filter({ hasText: 'Features unavailable' }).waitFor();
+    await t.test('firm features / denial clears the firm list', async () => assert.equal(await selector.count(), 0));
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Reflect.deleteProperty(document, 'hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.clock.runFor(300000);
+    await t.test('firm features / refocus and five minutes idle produce no repeat denial', () => assert.equal(denied, 1));
+  } finally {
+    await page.unroute(endpoint, deny);
+  }
+
+  await button('Refresh features').press('Enter');
+  await selector.waitFor();
+  const [next] = await Promise.all([page.waitForResponse(endpoint), page.clock.runFor(30000)]);
+  await t.test('firm features / successful manual refresh restores polling', () => assert.equal(next.status(), 200));
+}
+
 async function featurePage(t: TestContext, scenario: Scenario, driver: string) {
   const controls = await openPanel(scenario, driver);
   const { page, button, selector } = controls;
@@ -93,6 +130,7 @@ async function featurePage(t: TestContext, scenario: Scenario, driver: string) {
     await button('Enable staff invitations').waitFor();
     await t.test('firm features / browser withdrawal closes the customer list without restart', async () =>
       assert.equal((await operator.invitations(customer.origin, north)).status, 403));
+    await checkDeniedRead(t, controls);
   } finally {
     await controls.close();
   }

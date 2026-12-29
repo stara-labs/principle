@@ -8,15 +8,17 @@ type Login = (name: string) => Promise<pg.Pool>;
 // Only the disposable owner can supply the allowlist and evidence that a
 // named operator verified the exact recipient through the existing contact.
 async function operatorRoles(db: pg.Pool, login: Login) {
-  const operator = await login('initial_operator');
+  const operator = await login('principle_staging_operator_primary');
   const observer = await login('initial_observer');
   const actor = randomUUID();
   await db.query(`
-    GRANT USAGE ON SCHEMA firm_access TO initial_operator, initial_observer;
-    GRANT EXECUTE ON FUNCTION firm_access.operator_binding(uuid,text), firm_access.operator_queue(bytea), firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator;
+    GRANT USAGE ON SCHEMA firm_access TO principle_staging_operator_primary, initial_observer;
+    GRANT EXECUTE ON FUNCTION firm_access.operator_binding(uuid,text), firm_access.operator_queue(bytea),
+      firm_access.pending_verifications(bytea), firm_access.confirm_recipient(bytea,uuid,uuid,text),
+      firm_access.panel_issue(bytea,uuid,uuid,text,text) TO principle_staging_operator_primary;
     GRANT EXECUTE ON FUNCTION firm_access.observe_initial(uuid,text) TO initial_observer`);
   await db.query(`INSERT INTO firm_access.operators VALUES
-    ('initial_operator'::regrole, 'initial_operator', $1, 'Synthetic Operator', 'operator@example.test')`, [actor]);
+    ('principle_staging_operator_primary'::regrole, 'principle_staging_operator_primary', $1, 'Synthetic Operator', 'operator@example.test')`, [actor]);
 
   return { operator, observer, actor, ...verifiedAssignments(db, actor) };
 }

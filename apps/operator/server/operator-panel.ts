@@ -21,7 +21,7 @@ async function serve(response: ServerResponse, root: string, path: string) {
 type Sender = (dispatch: Dispatch, signal: AbortSignal) => Promise<Observation | null>;
 type Receipt = Readonly<{ firm: string; reference: string; expiresAt: Date; status: 'unknown' | 'accepted' | 'failed' }>;
 
-async function dispatchConfirmed(operator: OperatorAccess, observer: DeliveryAccess, send: Sender,
+async function dispatchConfirmed(operator: OperatorAccess, host: Host,
   approval: string, panel: Confirmation): Promise<Receipt | null> {
   try {
     const result = await operator.issue(approval, panel);
@@ -34,8 +34,9 @@ async function dispatchConfirmed(operator: OperatorAccess, observer: DeliveryAcc
       const timeout = new Promise<null>(resolve => {
         timer = setTimeout(() => { controller.abort(); resolve(null); }, 3000);
       });
-      const evidence = await Promise.race([timeout, send(dispatch, controller.signal)]);
-      if (evidence && evidence.attempt === dispatch.attempt && await observer.observe(evidence)) {
+      const evidence = await Promise.race([timeout, host.send(dispatch, controller.signal)]);
+      if (evidence && evidence.attempt === dispatch.attempt && await host.observer.observe(evidence)) {
+        if (evidence.verdict === 'failed') signalFailure(host.controlFailed);
         return { ...receipt, status: evidence.verdict };
       }
     } catch {
@@ -43,9 +44,10 @@ async function dispatchConfirmed(operator: OperatorAccess, observer: DeliveryAcc
     } finally {
       clearTimeout(timer);
     }
+    signalFailure(host.controlFailed);
     return receipt;
   } catch {
-    // A lost commit response must be retried with the same approval only.
+    // A lost commit response and a missing receipt share the same outcome.
     return null;
   }
 }
@@ -57,6 +59,7 @@ type Host = {
   resolve(digest: Buffer, assertion?: string): Promise<OperatorAccess | null>;
   // Restricted diagnostics sink, never browser-controlled values.
   denied(): void;
+  controlFailed(): void;
   observer: DeliveryAccess;
   send: Sender;
 };
@@ -101,25 +104,47 @@ async function resolvePrincipal(request: IncomingMessage, host: Host): Promise<P
 
 function fingerprint(row: QueueItem) {
   return createHash('sha256').update(JSON.stringify([
-    row.approval, row.evidence, row.organization, row.recipient, row.email, row.replacement,
+    row.approval, row.request, row.evidence, row.organization, row.recipient, row.email, row.replacement,
   ])).digest('hex');
 }
 
 // The client sees a selection key. Approval and evidence IDs remain server-side.
 function publicItem(row: QueueItem) {
   return {
+    verificationRequired: row.request ? true : undefined,
     key: fingerprint(row), organization: row.organization, recipient: row.recipient, email: row.email,
     replacement: row.replacement, firm: row.firm, expiry: row.expiry, delivery: row.delivery,
     reference: row.reference, until: row.until, remaining: row.remaining,
   };
 }
 
-function confirmedItem(rows: QueueItem[], body: Record<string, unknown> | null) {
-  if (!body || Object.keys(body).length !== 4) return null;
-  const row = rows.find(item => fingerprint(item) === body.key);
-  if (!row || body.email !== row.email || body.reason !== onboardingReason) return null;
-  if (body.confirm !== (row.replacement ? 'replace' : 'issue')) return null;
-  return row;
+async function submitOnboarding(host: Host, { operator, digest }: Principal,
+  body: Record<string, unknown>, reply: Reply) {
+  if (Object.keys(body).length !== 4) return reply(403);
+  const queue = await operator.queue(digest);
+  const item = queue.find(row => fingerprint(row) === body.key);
+  if (!item || body.email !== item.email) return reply(403);
+
+  // Only a preassigned request can be verified. Sending requires a fresh
+  // selection from the verified queue and its new evidence-bound key.
+  if (item.request !== null) {
+    if (body.confirm !== 'verify' || body.reason !== 'existing_contact_confirmed') return reply(403);
+    const recorded = await operator.confirmRecipient(digest, item.approval, item.request, item.email);
+    if (!recorded) return declined(host, reply);
+    return reply(200, { recorded: true });
+  }
+
+  const intent = item.replacement ? 'replace' : 'issue';
+  if (body.confirm !== intent || body.reason !== onboardingReason) return reply(403);
+  const receipt = await dispatchConfirmed(operator, host, item.approval,
+    { digest, evidence: item.evidence, email: item.email, reason: onboardingReason });
+  if (!receipt) {
+    // A zero-row issue may mean a stale decision or a rolled-back audit
+    // write. Signal the uncertainty once without disclosing the cause.
+    signalFailure(host.controlFailed);
+    return reply(409);
+  }
+  reply(200, receipt);
 }
 
 function confirmedFeature(body: Record<string, unknown>): FeatureChange | null {
@@ -146,22 +171,22 @@ async function readCommand(request: IncomingMessage): Promise<Record<string, unk
 async function submit(request: IncomingMessage, host: Host, principal: Principal, target: 'onboarding' | 'features', reply: Reply) {
   if (request.method !== 'POST' || request.headers.origin !== host.origin ||
       request.headers['content-type'] !== 'application/json') return reply(403);
-  const body = await readCommand(request);
+  let body;
+  try {
+    body = await readCommand(request);
+  } catch {
+    return reply(403);
+  }
   if (!body) return reply(400);
   const { operator, digest } = principal;
   if (target === 'features') {
     const change = confirmedFeature(body);
     if (!change) return reply(403);
     // Current assignment, release, version and audit are one protected transaction.
-    if (!await operator.setFeature(digest, change)) return reply(409);
+    if (!await operator.setFeature(digest, change)) return declined(host, reply);
     return reply(200, { changed: true });
   }
-  const row = confirmedItem(await operator.queue(digest), body);
-  if (!row) return reply(403);
-  const receipt = await dispatchConfirmed(operator, host.observer, host.send, row.approval,
-    { digest, evidence: row.evidence, email: row.email, reason: onboardingReason });
-  if (!receipt) return reply(409);
-  reply(200, receipt);
+  return submitOnboarding(host, principal, body, reply);
 }
 
 async function panel(request: IncomingMessage, response: ServerResponse, host: Host, target: PanelRoute, reply: Reply) {
@@ -181,6 +206,21 @@ async function panel(request: IncomingMessage, response: ServerResponse, host: H
   reply(200, rows);
 }
 
+// Diagnostics must not disclose the error or change the access decision.
+function signalFailure(record: () => void) {
+  try { record(); } catch { /* Fail closed even when logging is unavailable. */ }
+}
+
+function declined(host: Host, reply: Reply) {
+  signalFailure(host.denied);
+  return reply(409);
+}
+
+function deniedSession(error: unknown) {
+  return error instanceof Error && 'code' in error && error.code === 'P0001' &&
+    (error.message === 'unavailable' || error.message === 'operator unavailable');
+}
+
 // Separate origin and listener. No serving CLI, customer routes or session issuer.
 function createOperatorServer(host: Host) {
   return createServer(async (request, response) => {
@@ -189,9 +229,7 @@ function createOperatorServer(host: Host) {
     response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const reply: Reply = (status, body) => {
-      if (status === 403) {
-        try { host.denied(); } catch { /* The denial still stands. */ }
-      }
+      if (status === 403 || status === 400) signalFailure(host.denied);
       response.writeHead(status, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
     };
     try {
@@ -206,8 +244,9 @@ function createOperatorServer(host: Host) {
       if (target === 'missing') return reply(404);
 
       await panel(request, response, host, target, reply);
-    } catch {
-      if (!response.headersSent) reply(403);
+    } catch (error) {
+      signalFailure(deniedSession(error) ? host.denied : host.controlFailed);
+      if (!response.headersSent) response.writeHead(403, { 'Content-Type': 'application/json' }).end();
     }
   });
 }

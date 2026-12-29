@@ -14,6 +14,25 @@ owner_script staging-app/configure-migration-access.sql
 owner_script staging-admin/bootstrap.sql
 docker cp infra/staging-admin/operator-issuer.sql "$cid:/tmp/infra/staging-admin/"
 owner_script staging-admin/operator-issuer.sql
+
+# The panel's verification permissions are a separate, OID-bound release decision.
+docker cp deploy/database/checks/lock.sql "$cid:/tmp/deploy/database/checks/"
+docker cp infra/staging-admin/verification-access.sql "$cid:/tmp/infra/staging-admin/"
+grant_verification() {
+  sql -U principle_staging_migrator -v expected_database_oid="$database_oid" \
+    -v expected_owner_oid="$owner_oid" -v expected_login_oid="$1" \
+    -f /tmp/infra/staging-admin/verification-access.sql
+}
+if output=$(grant_verification "$(fixture_sql "SELECT 'principle_staging_operator_backup'::regrole::oid")" 2>&1); then
+  fail_check 'A different approved role must not enable primary verification'
+fi
+[[ "$output" == *'Approved staging verification target required'* ]] || fail_check 'Missing role mismatch diagnostic'
+expect 'Rejected grant leaves primary without confirmation' \
+  "SELECT has_function_privilege('principle_staging_operator_primary',
+    'firm_access.confirm_recipient(bytea,uuid,uuid,text)','EXECUTE')" f
+grant_verification "$(fixture_sql "SELECT 'principle_staging_operator_primary'::regrole::oid")"
+expect 'Backup cannot list pending approvals' \
+  "SELECT has_function_privilege('principle_staging_operator_backup','firm_access.pending_verifications(bytea)','EXECUTE')" f
 tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed && node src/migrate.ts status'
 endpoint=$(docker port "$cid" 5432/tcp)
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail_check 'Expected one local disposable database'

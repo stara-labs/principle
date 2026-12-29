@@ -7,6 +7,15 @@ import type { Dispatch } from '../../../apps/operator/server/operator-panel.ts';
 import type { InitialInvitations, OperatorRoles } from '../fixtures/operator/approvals.ts';
 import { observeInitial, operatorEmail } from '../fixtures/operator/panel.ts';
 
+const primary = 'principle_staging_operator_primary';
+
+// These are fixed fixture signatures. Derive both commands from the same
+// signature so a case cannot restore a different function by mistake.
+function missingPermission(label: string, signature: string) {
+  const target = 'EXECUTE ON FUNCTION firm_access.' + signature;
+  return [label, `REVOKE ${target} FROM ${primary}`, `GRANT ${target} TO ${primary}`];
+}
+
 async function checkOperatorPrivileges(t: TestContext, db: Pool, { operator, observer, actor }: OperatorRoles) {
   const { verifyPrincipal, verifyObserver } = await loadPrivilegeChecks();
   const check = () => verifyPrincipal(operator, actor, operatorEmail);
@@ -17,16 +26,18 @@ async function checkOperatorPrivileges(t: TestContext, db: Pool, { operator, obs
   await db.query('CREATE ROLE panel_group NOLOGIN');
   try {
     for (const [reason, change, restore] of [
-      ['queue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.operator_queue(bytea) FROM initial_operator',
-        'GRANT EXECUTE ON FUNCTION firm_access.operator_queue(bytea) TO initial_operator'],
-      ['issue missing', 'REVOKE EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) FROM initial_operator',
-        'GRANT EXECUTE ON FUNCTION firm_access.panel_issue(bytea,uuid,uuid,text,text) TO initial_operator'],
-      ['session column access', 'GRANT SELECT(actor_id) ON firm_access.operator_sessions TO initial_operator',
-        'REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM initial_operator'],
-      ['table access', 'GRANT DELETE ON firm_access.operator_sessions TO initial_operator',
-        'REVOKE DELETE ON firm_access.operator_sessions FROM initial_operator'],
-      ['role membership', 'GRANT panel_group TO initial_operator', 'REVOKE panel_group FROM initial_operator'],
-      ['elevated login', 'ALTER ROLE initial_operator CREATEDB', 'ALTER ROLE initial_operator NOCREATEDB'],
+      missingPermission('pending requests missing', 'pending_verifications(bytea)'),
+      missingPermission('confirmation missing', 'confirm_recipient(bytea,uuid,uuid,text)'),
+      missingPermission('queue missing', 'operator_queue(bytea)'),
+      missingPermission('issue missing', 'panel_issue(bytea,uuid,uuid,text,text)'),
+      ['intake authority', `GRANT EXECUTE ON FUNCTION firm_access.retire_synthetic(uuid) TO ${primary}`,
+        `REVOKE EXECUTE ON FUNCTION firm_access.retire_synthetic(uuid) FROM ${primary}`],
+      ['session column access', `GRANT SELECT(actor_id) ON firm_access.operator_sessions TO ${primary}`,
+        `REVOKE SELECT(actor_id) ON firm_access.operator_sessions FROM ${primary}`],
+      ['table access', `GRANT DELETE ON firm_access.operator_sessions TO ${primary}`,
+        `REVOKE DELETE ON firm_access.operator_sessions FROM ${primary}`],
+      ['role membership', `GRANT panel_group TO ${primary}`, `REVOKE panel_group FROM ${primary}`],
+      ['elevated login', `ALTER ROLE ${primary} CREATEDB`, `ALTER ROLE ${primary} NOCREATEDB`],
     ]) {
       await db.query(change);
       try {
@@ -76,9 +87,12 @@ async function checkDenials(t: TestContext, request: PanelRequest, deliveries: D
   const { signed, path, api, cookie, origin, panel, body, post } = request;
   for (const [index, jwt] of ['', ...panel.deniedIdentities].entries()) {
     const headers = { cookie, 'x-goog-iap-jwt-assertion': jwt };
+    const before = panel.signals.length;
     await t.test('operator-panel / identity denied at panel ' + index, async () => assert.equal((await fetch(path, { headers })).status, 403));
     await t.test('operator-panel / identity denied on submission ' + index, async () => assert.equal((await fetch(api, { method: 'POST', headers: { ...headers, origin, 'content-type': 'application/json' },
       body: JSON.stringify(body) })).status, 403));
+    await t.test('operator-panel / page and submit are ordinary identity denials ' + index, () =>
+      assert.deepEqual(panel.signals.slice(before), ['denied', 'denied']));
   }
   for (const [index, denied] of ['', '__Host-operator=' + panel.withoutMfa, '__Host-principle=' + randomBytes(32).toString('base64url'),
     '__Host-operator=' + randomBytes(32).toString('base64url')].entries()) {
@@ -147,8 +161,34 @@ async function checkPresentation(t: TestContext, { firm, page }: Assignment) {
   await t.test('operator-panel / panel fits viewport', async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)));
 }
 
+async function checkInterruptedRead(t: TestContext, { page, firm, status }: Assignment) {
+  const endpoint = '**/internal/api/onboarding';
+  let reads = 0;
+  const count = (request: { url(): string }) => {
+    if (new URL(request.url()).pathname === '/internal/api/onboarding') reads++;
+  };
+  page.on('request', count);
+  try {
+    await page.route(endpoint, (route: { abort(): Promise<void> }) => route.abort(), { times: 1 });
+    await page.clock.runFor(30000);
+    await status.filter({ hasText: 'Access or status unavailable' }).waitFor();
+    await t.test('operator-panel / failed read clears stale delivery', async () => assert.equal(await firm.count(), 0));
+    // Five polling intervals, still within the test assignment's validity.
+    await page.clock.runFor(150000);
+    await t.test('operator-panel / interrupted read stops polling', () => assert.equal(reads, 1));
+    await page.getByRole('button', { name: 'Check status' }).press('Enter');
+    await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
+    await t.test('operator-panel / deliberate retry reads once', () => assert.equal(reads, 2));
+    await Promise.all([page.waitForResponse(endpoint), page.clock.runFor(30000)]);
+    await t.test('operator-panel / successful retry restores polling', () => assert.equal(reads, 3));
+  } finally {
+    page.off('request', count);
+  }
+}
+
 async function confirmDelivery(t: TestContext, setup: InitialInvitations, request: PanelRequest,
-  { confirm, page, firm, status }: Assignment, deliveries: Dispatch[]) {
+  assignment: Assignment, deliveries: Dispatch[]) {
+  const { confirm, page, firm, status } = assignment;
   const { item } = request;
   await confirm('Create firm and invite administrator', item.email);
   await firm.getByText(/Delivery unconfirmed/).waitFor();
@@ -157,11 +197,7 @@ async function confirmDelivery(t: TestContext, setup: InitialInvitations, reques
   assert.ok(await observeInitial(setup.observer, { attempt: deliveries[0].attempt, verdict: 'accepted' }));
   await page.clock.runFor(30000);
   await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
-  await page.route('**/internal/api/onboarding', (route: { abort(): Promise<void> }) => route.abort(), { times: 1 });
-  await page.clock.runFor(30000);
-  await status.filter({ hasText: 'Access or status unavailable' }).waitFor();
-  await page.clock.runFor(30000);
-  await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
+  await checkInterruptedRead(t, assignment);
   await page.reload();
   await firm.getByText(/Support reference/).waitFor();
   assert.equal(deliveries.length, 1, 'operator-panel / one initial send');
@@ -216,7 +252,7 @@ async function checkExpiredAssignment(t: TestContext, db: Pool, { panel }: Panel
     clearTimeout(timeout);
     held.resolve();
   }
-  await status.filter({ hasText: 'No current verified assignments' }).waitFor();
+  await status.filter({ hasText: 'No current assignments' }).waitFor();
   await t.test('operator-panel / expired assignment stays hidden', async () => assert.equal(await firm.count(), 0));
 }
 

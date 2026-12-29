@@ -40,6 +40,7 @@ resource "google_iap_web_backend_service_iam_member" "reviewer" {
   web_backend_service = google_compute_backend_service.edge.name
   role                = "roles/iap.httpsResourceAccessor"
   member              = var.operators[count.index]
+  depends_on          = [google_monitoring_alert_policy.operator_spike, google_monitoring_alert_policy.operator_control]
 }
 
 resource "google_compute_url_map" "edge" {
@@ -73,8 +74,12 @@ resource "google_compute_url_map" "edge" {
       error_message = "Prepare the issuer backend and specify the panel release before releasing the issuer."
     }
     precondition {
-      condition     = length(var.operators) == 0 || local.services_paired
-      error_message = "Named access requires both the panel and issuer releases."
+      condition     = var.operator_notification_channel == null || local.services_paired
+      error_message = "Prepare both services before configuring the operator alerts."
+    }
+    precondition {
+      condition     = length(var.operators) == 0 || local.monitored_pair
+      error_message = "Release both services and qualify the staging alert channel before admitting operators."
     }
   }
 }

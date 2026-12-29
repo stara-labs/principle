@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 
-const files = ['principal', 'observer', 'binding', 'queue', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
+const files = ['principal', 'observer', 'binding', 'queue', 'confirm-recipient', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
 type Statement = typeof files[number];
 let pending: Promise<Readonly<Record<Statement, string>>> | undefined;
 
@@ -76,12 +76,23 @@ function offerStatus(row: Record<string, unknown>) {
 
 function queueItem(row: Record<string, unknown>) {
   const { approval, evidence, organization, recipient, email, replacement, until_at: until, sampled } = row;
-  requireValid(uuid(approval) && uuid(evidence) && typeof organization === 'string' &&
+  const request = row.request_id;
+  requireValid(uuid(approval) && typeof organization === 'string' &&
     typeof recipient === 'string' && typeof email === 'string' && typeof replacement === 'boolean');
+  // This service is staging-only. Older, already verified approvals must
+  // satisfy the same delivery boundary before they are shown or selected.
+  requireValid(/^[^@]+@example\.test$/.test(email));
   const offer = offerStatus(row);
   requireValid(date(until) && date(sampled));
-  return { approval, evidence, organization, recipient, email, replacement, ...offer,
+  const item = { approval, organization, recipient, email, replacement, ...offer,
     until, remaining: until.getTime() - sampled.getTime() };
+  if (request === null) {
+    requireValid(uuid(evidence));
+    return { ...item, evidence, request: null };
+  }
+  requireValid(uuid(request) && evidence === null);
+  requireValid(!offer.delivery && !offer.reference && !offer.expiry && replacement === Boolean(offer.firm));
+  return { ...item, request, evidence: null };
 }
 
 function issuance(row: Record<string, unknown>, confirmedEmail: string) {
@@ -134,6 +145,12 @@ function operatorAccess(db: Pool) {
       const { queue } = await statements();
       const { rows } = await db.query<Record<string, unknown>>(queue, [digest]);
       return rows.map(queueItem);
+    },
+    async confirmRecipient(digest: Buffer, approval: string, request: string, email: string) {
+      const { 'confirm-recipient': confirm } = await statements();
+      const { rows } = await db.query<{ recorded: unknown }>(confirm, [digest, approval, request, email]);
+      requireValid(rows.length === 1 && typeof rows[0].recorded === 'boolean');
+      return rows[0].recorded;
     },
     async features(digest: Buffer) {
       const { features } = await statements();

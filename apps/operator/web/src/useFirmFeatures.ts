@@ -57,24 +57,24 @@ async function readBack(pending: Pending | null) {
   try {
     const result = await pending?.result;
     const rows = await readFeatures();
-    if (pending && result) return { rows, message: outcome(rows, pending.setting, result) };
-    return { rows, message: rows.length ? '' : 'No firms assigned for feature management.' };
+    if (pending && result) return { rows, paused: false, message: outcome(rows, pending.setting, result) };
+    return { rows, paused: false, message: rows.length ? '' : 'No firms assigned for feature management.' };
   } catch {
-    return { rows: [], message: (pending ? 'Change unconfirmed. ' : '') + unavailable };
+    return { rows: [], paused: true, message: (pending ? 'Change unconfirmed. ' : '') + unavailable };
   }
 }
 
-function usePageRefresh(clear: () => void, refresh: (request?: Change, background?: boolean) => Promise<void>) {
+function usePageRefresh(clear: () => void, refresh: (background?: boolean) => void) {
   useEffect(() => {
     document.title = 'Firm features | Principle';
-    const visibility = () => document.hidden ? clear() : void refresh();
+    const visibility = () => document.hidden ? clear() : refresh();
     const hide = () => { document.body.hidden = true; };
     const restore = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', restore);
-    const poll = window.setInterval(() => void refresh(undefined, true), 30000);
-    void refresh();
+    const poll = window.setInterval(() => refresh(true), 30000);
+    refresh();
     return () => {
       clear();
       window.clearInterval(poll);
@@ -92,6 +92,7 @@ function useFirmFeatures() {
   const generation = useRef(0);
   const status = useRef<HTMLParagraphElement>(null);
   const write = useRef<Pending | null>(null);
+  const pollingPaused = useRef(false);
 
   async function refresh(request?: Change, background = false) {
     if (document.hidden || (write.current && (background || request))) return;
@@ -104,6 +105,8 @@ function useFirmFeatures() {
     }
     const current = await readBack(pending);
     if (id !== generation.current) return;
+    // A successfully read empty directory remains eligible for polling.
+    pollingPaused.current = current.paused;
     setRows(current.rows);
     setMessage(current.message);
     write.current = null;
@@ -114,8 +117,11 @@ function useFirmFeatures() {
   usePageRefresh(() => {
     generation.current++;
     setRows([]);
-    setMessage('Checking operator access…');
-  }, refresh);
+    setBusy(false);
+    setMessage(pollingPaused.current ? unavailable : 'Checking operator access…');
+  }, background => {
+    if (!pollingPaused.current) void refresh(undefined, background);
+  });
   return { rows, busy, message, refresh, status, clearMessage: () => setMessage('') };
 }
 

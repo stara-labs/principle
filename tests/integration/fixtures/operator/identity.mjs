@@ -126,7 +126,7 @@ async function serveOperator(t, context, binding, { sessions, panel, deliveries 
   const panelProfile = { ...profile, audience: audience + '2' };
   const principals = new Map([[binding.subject, panel]]);
   const app = createOperatorServer({
-    origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {},
+    origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {}, controlFailed() {},
     resolve: (_digest, assertion) => principal(panelProfile, principals, assertion, iapKey),
     observer: deliveries, send: syntheticSink(deliveries),
   });
