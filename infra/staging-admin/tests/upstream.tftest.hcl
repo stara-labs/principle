@@ -48,6 +48,16 @@ run "reject_non_uid_input" {
   expect_failures = [var.operator_google_monitoring]
 }
 
+run "only_the_four_reviewed_google_warnings" {
+  command = plan
+  assert {
+    condition = toset(keys(google_monitoring_alert_policy.operator_google)) == toset([
+      "edge", "password", "enrollment", "challenge",
+    ])
+    error_message = "Plan exactly the four reviewed upstream warnings."
+  }
+}
+
 run "edge_counts_both_admin_targets_only_before_backend_selection" {
   command = plan
   assert {
