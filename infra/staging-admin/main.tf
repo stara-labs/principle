@@ -127,13 +127,13 @@ resource "google_cloud_run_v2_service" "admin" {
   depends_on = [google_secret_manager_secret_iam_member.config, google_project_iam_member.sql]
 }
 resource "google_service_account_iam_member" "attach" {
-  count              = local.enabled
+  count              = local.federated
   service_account_id = google_service_account.runtime.name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.release.email}"
 }
 resource "google_cloud_run_v2_service_iam_member" "deploy" {
-  count    = local.enabled
+  count    = local.federated
   location = "us-central1"
   name     = google_cloud_run_v2_service.admin[0].name
   role     = "roles/run.developer"

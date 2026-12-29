@@ -21,8 +21,9 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 
 A null `release` omits both services. A panel release requires a staging admin
 `image` digest and a numeric config `version`. `operators` supplies up to
-two named IAP reviewers. `enable_release_identity` permits federation only
-with a panel release. Use `staging_a_record` for DNS and
+two named IAP reviewers. With a panel release, `enable_release_identity`
+controls federation and both panel deployment grants together. Leave it
+off for manual deployments. Use `staging_a_record` for DNS and
 `audience_backend_id` for verifying the panel's IAP audience.
 
 ```mermaid
@@ -145,7 +146,10 @@ table grant. See the [release gates](../../docs/engineering/operator-service.md#
    If isolation cannot be proved, hold release and review an
    operator-only identity project. Never broaden access on a shared project.
 3. After database and identity qualification, review both releases with
-   `operators = []`. Pin `issuer_release.image` to the reviewed
+   `operators = []` and `enable_release_identity = false`. Confirm the plan
+   omits both the release account's panel deployment grant and its permission
+   to act as the panel runtime. The existing registry writer stays in place.
+   Pin `issuer_release.image` to the reviewed
    `staging-admin-images/operator-identity` digest and `issuer_release.version`
    to the numeric version mounted at `/var/run/operator-identity/config.json`.
    Verify that only `/internal/sign-in` and `/internal/sign-in/*` reach the issuer.
@@ -229,9 +233,14 @@ Require separate owner approval for each live change. No apply in CI.
    identity, negative role checks, and effective inherited policies. Admit
    only approved individual Stara users matching the server bindings. Qualify
    real IAP plus MFA, denied requests and synthetic delivery behind the edge.
-5. After approval, protect GitHub environment `staging-admin-auto` with the
+5. Before approving automatic delivery, review the release account's effective
+   permissions. Service Account User permits attaching the panel runtime.
+   Run Developer includes `run.routes.invoke` as well as service updates.
+   Keep automation disabled until a narrower grant preserves the IAP-only
+   invocation requirement. Check inherited access too.
+   After approval, protect GitHub environment `staging-admin-auto` with the
    main-only branch policy and no bypass. Keep the dedicated federation pool
-   exclusive to this provider. Set enable_release_identity and separately
+   exclusive to this provider. Set `enable_release_identity` and separately
    set the protected environment variable `STAGING_ADMIN_CONFIG_VERSION`
    to the approved numeric `release.version`. Enable the repository variable
    `STAGING_ADMIN_RELEASE_ENABLED=true` only after review.
