@@ -106,6 +106,7 @@
 .panel textarea {
   box-sizing: border-box;
   field-sizing: content;
+  min-block-size: max(80px, 5rem);
   padding-block: var(--principle-space-2);
   margin-bottom: var(--principle-space-4);
   font: 500 .875rem/1.5 ui-monospace, monospace;

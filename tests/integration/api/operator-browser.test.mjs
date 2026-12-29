@@ -139,6 +139,8 @@ async function verifySetupScreen(t, page) {
   assert.ok(await key.inputValue() === setupKey, 'The supplied key must be inside the masked field before capture');
   assert.ok(await code.inputValue() === '', 'Only capture the empty setup field');
   await verifyQr(t, page);
+  await t.test('the desktop setup key field is at least 80px tall', async () =>
+    assert.ok(await key.evaluate(el => el.getBoundingClientRect().height) >= 80));
   await snapshot(page, 'operator-setup');
 
   await page.setViewportSize({ width: 320, height: 400 });
