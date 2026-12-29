@@ -117,6 +117,13 @@ test('the issuer receives only the password proof when rechecking setup', async 
   assert.deepEqual(JSON.parse(String(requests.mock.calls[0].arguments[1]?.body)), password);
 });
 
+test('Google receives a non-personal display name for the new authenticator', async t => {
+  const requests = replies(t, allowed(), Response.json({ idToken: 'discard' }));
+  await confirmSetup(t.signal, operator, setup, '000123');
+  const confirmation = JSON.parse(String(requests.mock.calls[1].arguments[1]?.body));
+  assert.equal(confirmation.displayName, 'Authenticator app');
+});
+
 test('Google enrollment tokens are discarded without a session request', async t => {
   const result = { idToken: 'updated', refreshToken: 'refresh', totpAuthInfo: {} };
   const requests = replies(t, allowed(), Response.json(result));
