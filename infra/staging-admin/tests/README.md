@@ -10,6 +10,7 @@ Use `tofu test -filter=tests/contract.tftest.hcl` to repeat just the service che
 | [paired-release.json](paired-release.json) | Synthetic panel and issuer inputs use different image digests and numbered config versions. |
 | [contract.tftest.hcl](contract.tftest.hcl) | Check service ingress, startup, workload identities, secret mounts, deployment grants and instance restrictions. Reject incompatible or mutable pins. |
 | [monitoring.tftest.hcl](monitoring.tftest.hcl) | Verify the closed default, staging-only channel, event filters, aggregate threshold and admission guard before opening either backend. |
+| [upstream.tftest.hcl](upstream.tftest.hcl) | Plan [Google-side warnings](../README.md#google-side-warnings-before-operator-admission) with distinct synthetic scope inputs. Check exact filters, aggregation, channel, closed access and observed panel metadata. |
 | [routing.tftest.hcl](routing.tftest.hcl) | Follow the sign-in paths through IAP to the issuer. Verify matching named admission, then reject incomplete releases and disallowed reviewers. |
 
 ```mermaid
