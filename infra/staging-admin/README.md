@@ -433,17 +433,24 @@ Require separate owner approval for each live change. No apply in CI.
    Qualify [failure monitoring](#operator-failure-monitoring) first. Admit
    only approved individual Stara users matching the server bindings. Qualify
    real IAP plus MFA, denied requests and synthetic delivery behind the edge.
-5. Before approving automatic delivery, review the release account's effective
-   permissions. Service Account User permits attaching the panel runtime.
-   Run Developer includes `run.routes.invoke` as well as service updates.
-   Keep automation disabled until a narrower grant preserves the IAP-only
-   invocation requirement. Check inherited access too.
-   After approval, protect GitHub environment `staging-admin-auto` with the
-   main-only branch policy and no bypass. Keep the dedicated federation pool
-   exclusive to this provider. Set `enable_release_identity` and separately
-   set the protected environment variable `STAGING_ADMIN_CONFIG_VERSION`
-   to the approved numeric `release.version`. Enable the repository variable
-   `STAGING_ADMIN_RELEASE_ENABLED=true` only after review.
+5. Review the automatic panel delivery plan separately. Keep the switch off
+   while configuring access. The release identity can publish to the registry,
+   attach the panel runtime and replace its code, so protect it as a privileged
+   deployment identity. The panel-only custom role permits service read/update
+   and revision read. Never substitute Run Developer, which also grants direct
+   invocation and deletion. Verify inherited access before and after applying.
+   Only IAP may invoke. Reject release access to change IAM, read secret values,
+   deploy the issuer or client, or attach their runtimes.
+
+   Protect GitHub environment `staging-admin-auto` with one custom branch
+   policy for `main` and no bypass. Match the repository's immutable OIDC
+   subject prefix from `gh api repos/stara-labs/principle/actions/oidc/customization/sub`
+   against [federation.tf](federation.tf). Keep the pool exclusive to this
+   provider. Set the environment variable `STAGING_ADMIN_CONFIG_VERSION`
+   to the approved numeric `release.version`. Apply the reviewed
+   `enable_release_identity` plan only after approval. Set the repository
+   variable `STAGING_ADMIN_RELEASE_ENABLED=true` last.
+
    [Automatic panel delivery](../../.github/workflows/staging-admin.yml) runs on a
    new main push. It checks the packaged web tree in Chromium, transfers the
    checked image by artifact ID and hash to an isolated OIDC job, pushes a
@@ -452,6 +459,15 @@ Require separate owner approval for each live change. No apply in CI.
    mount `staging-admin-config` at `/var/run/operator/config.json` using the
    exact approved numeric version. Missing or inconsistent metadata stops
    promotion. The workflow never reads the secret payload.
+   A temporary `verify-r<run>-<attempt>` tag starts the zero-percent candidate
+   with direct URLs still disabled. Check active and healthy startup, the prior
+   allocation and the tag before promoting and removing the tag together.
+   On failure check actual traffic and tags before retrying. Cleanup attempts
+   to remove only this run's tag while the prior revision still serves 100%.
+   If readback is uncertain, stop and reconcile manually. Pause future releases
+   by setting the repository switch to `false` and drain in-flight runs.
+   A pause does not undo IAM or restore traffic. Keep sign-in on its separate
+   reviewed OpenTofu pin.
    Repeat the protected browser walkthrough for release qualification.
 
 ## Verify the intended panel capabilities
