@@ -13,18 +13,37 @@ image=us-central1-docker.pkg.dev/principle-staging-202611/staging-admin-images/a
 [[ "${EXPECTED_CONFIG_VERSION:-}" =~ ^[1-9][0-9]*$ ]] || stop 'configuration pin'
 suffix="r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 candidate="$service-$suffix"
+tag="verify-$suffix"
 
 run() {
   gcloud run "$@" --project=principle-staging-202611 --region=us-central1 --quiet --format=json 2>/dev/null
 }
 
 serving() {
-  run services describe "$service" | jq -er '
+  # A zero-percent tag starts the private candidate without changing the
+  # current allocation. Reject unrelated tags, traffic splits and stale state.
+  run services describe "$service" | jq -er --arg tag "${1:-}" --arg candidate "$candidate" '
     select(.metadata.annotations["run.googleapis.com/ingress"] == "internal-and-cloud-load-balancing"
       and .metadata.annotations["run.googleapis.com/default-url-disabled"] == "true"
-      and (.status.traffic | length) == 1 and .status.traffic[0].percent == 100
-      and .status.traffic[0].tag == null)
-    | .status.traffic[0].revisionName | select(startswith("principle-staging-admin-"))' 2>/dev/null
+      and (.metadata.annotations["run.googleapis.com/invoker-iam-disabled"] // "false") == "false"
+      and (.metadata.generation | type) == "number"
+      and .status.observedGeneration == .metadata.generation)
+    | [.status.traffic[] | select(.tag == null and .percent == 100)] as $live
+    | [.status.traffic[] | select(.tag == $tag and .revisionName == $candidate and (.percent // 0) == 0)] as $test
+    | select(($live | length) == 1)
+    | select(if $tag == "" then (.status.traffic | length) == 1
+             else (.status.traffic | length) == 2 and ($test | length) == 1 end)
+    | $live[0].revisionName | select(startswith("principle-staging-admin-"))' 2>/dev/null
+}
+
+# On failure remove only our own tag, and only with a fresh observation of
+# the original allocation. Never restore traffic after an uncertain write.
+cleanup_candidate() {
+  local current
+  current="$(serving "$tag")" || return 0
+  [[ "$current" == "$previous" ]] || return 0
+  run services update-traffic "$service" --remove-tags="$tag" >/dev/null ||
+    printf 'Check the temporary candidate tag before retrying.\n' >&2
 }
 
 verify_candidate() {
@@ -37,20 +56,26 @@ verify_candidate() {
     [.spec.containers[0].volumeMounts[] | select(.name == "config") | .mountPath] == ["/var/run/operator"] and
     ($configs | length) == 1 and $configs[0].secretName == "staging-admin-config" and
     [$configs[0].items[] | {key, path}] == [{key: $version, path: "config.json"}] and
-    any(.status.conditions[]; .type=="Ready" and .status=="True")' >/dev/null 2>&1
+    (.spec.volumes | length) == 1 and
+    .spec.containers[0].env == [{name:"OPERATOR_ENV",value:"staging"}] and
+    .spec.containers[0].startupProbe.tcpSocket.port == 8080 and
+    ([.status.conditions[] | select(.status == "True") | .type] as $ready |
+      (["Ready", "Active", "ContainerHealthy"] - $ready) == [])' >/dev/null 2>&1
 }
 
 bash scripts/ci/staging-admin-gate.sh || stop 'initial gate'
 previous="$(serving)" || stop 'initial traffic'
-run services update "$service" --image="$DIGEST" --revision-suffix="$suffix" --no-traffic >/dev/null ||
+trap cleanup_candidate EXIT
+run services update "$service" --image="$DIGEST" --revision-suffix="$suffix" --no-traffic --tag="$tag" >/dev/null ||
   stop 'candidate update'
 verify_candidate || stop 'candidate verification'
 
 # Recheck both main and the serving revision before changing traffic.
 bash scripts/ci/staging-admin-gate.sh || stop 'promotion gate'
-current="$(serving)" || stop 'traffic read before promotion'
+current="$(serving "$tag")" || stop 'traffic read before promotion'
 [[ "$current" == "$previous" ]] || stop 'traffic changed before promotion'
-run services update-traffic "$service" --to-revisions="$candidate=100" >/dev/null || stop 'promotion'
+run services update-traffic "$service" --to-revisions="$candidate=100" --remove-tags="$tag" >/dev/null || stop 'promotion'
+trap - EXIT
 promoted="$(serving)" || stop 'traffic read after promotion'
 [[ "$promoted" == "$candidate" ]] || stop 'promotion verification'
 

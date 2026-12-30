@@ -193,6 +193,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`bootstrap.tftest.hcl`](../../infra/staging-admin/tests/bootstrap.tftest.hcl)
 - [`contract.tftest.hcl`](../../infra/staging-admin/tests/contract.tftest.hcl)
+- [`federation.tftest.hcl`](../../infra/staging-admin/tests/federation.tftest.hcl)
 - [`monitoring.tftest.hcl`](../../infra/staging-admin/tests/monitoring.tftest.hcl)
 - [`paired-release.json`](../../infra/staging-admin/tests/paired-release.json)
 - [`routing.tftest.hcl`](../../infra/staging-admin/tests/routing.tftest.hcl)

@@ -152,10 +152,23 @@ resource "google_service_account_iam_member" "attach" {
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.release.email}"
 }
+# Bind this custom role only on the panel. Run Developer also allows
+# direct invocation and deletion. IAP remains the sole invoker.
+resource "google_project_iam_custom_role" "panel_release" {
+  count   = local.federated
+  project = local.project
+  role_id = "PrincipleStagePanelRelease"
+  title   = "Deploy the staging operator panel"
+  permissions = [
+    "run.services.get",
+    "run.services.update",
+    "run.revisions.get",
+  ]
+}
 resource "google_cloud_run_v2_service_iam_member" "deploy" {
   count    = local.federated
   location = "us-central1"
   name     = google_cloud_run_v2_service.admin[0].name
-  role     = "roles/run.developer"
+  role     = google_project_iam_custom_role.panel_release[0].name
   member   = "serviceAccount:${google_service_account.release.email}"
 }

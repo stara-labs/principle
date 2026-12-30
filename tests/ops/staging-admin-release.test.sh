@@ -53,23 +53,33 @@ fi
 [[ "$*" == *"--project=principle-staging-202611 --region=us-central1"* ]] || exit 1
 
 describe_service() {
+  tagged=
+  generation=10
   suffix=prior
   percent=100
   if [[ -f "$state/promotion" ]]; then
     suffix=r11-1
+    if [[ "$scenario" == tag_retained ]]; then tagged=',{"tag":"verify-r11-1","revisionName":"principle-staging-admin-r11-1"}'; fi
     if [[ "$scenario" == promotion_not_confirmed ]]; then suffix=prior; fi
   elif [[ -f "$state/update" ]]; then
+    tagged=',{"tag":"verify-r11-1","revisionName":"principle-staging-admin-r11-1"}'
+    case "$scenario" in
+      no_tag) tagged= ;;
+      other_tag) tagged=',{"tag":"verify-r11-1","revisionName":"other"}' ;;
+      allocated) tagged=',{"tag":"verify-r11-1","revisionName":"principle-staging-admin-r11-1","percent":1}' ;;
+      stale_generation) generation=9 ;;
+    esac
     if [[ "$scenario" == traffic_moved ]]; then suffix=changed; fi
   elif [[ "$scenario" == partial_traffic ]]; then
     percent=50
   fi
   cat <<JSON
 {
-  "metadata": {"annotations": {
+  "metadata": {"generation":10,"annotations": {
     "run.googleapis.com/ingress":"internal-and-cloud-load-balancing",
     "run.googleapis.com/default-url-disabled":"true"
   }},
-  "status":{"traffic":[{"revisionName":"principle-staging-admin-$suffix","percent":$percent}]}
+  "status":{"observedGeneration":$generation,"traffic":[{"revisionName":"principle-staging-admin-$suffix","percent":$percent}$tagged]}
 }
 JSON
   if [[ -f "$state/update" && "$scenario" == traffic_read_error ]]; then exit 1; fi
@@ -80,6 +90,7 @@ describe_candidate() {
   [[ -f "$state/update" ]] || exit 1
   version='"18"'
   ready=True
+  healthy=True
   account=stage-admin-runtime
   case "$scenario" in
     mismatch) DIGEST=other ;;
@@ -87,14 +98,15 @@ describe_candidate() {
     wrong) version='"17"' ;;
     alias) version='"latest"' ;;
     not_ready) ready=False ;;
+    unhealthy) healthy=False ;;
     wrong_identity) account=other ;;
   esac
   cat <<JSON
 {
   "metadata":{"name":"principle-staging-admin-r11-1"},
-  "status":{"imageDigest":"$DIGEST","conditions":[{"type":"Ready","status":"$ready"}]},
+  "status":{"imageDigest":"$DIGEST","conditions":[{"type":"Ready","status":"$ready"},{"type":"Active","status":"True"},{"type":"ContainerHealthy","status":"$healthy"}]},
   "spec":{
-    "containers":[{"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],
+    "containers":[{"env":[{"name":"OPERATOR_ENV","value":"staging"}],"startupProbe":{"tcpSocket":{"port":8080}},"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],
     "volumes":[{"name":"config","secret":{"secretName":"staging-admin-config",
       "items":[{"key":$version,"path":"config.json"}]}}],
     "serviceAccountName":"$account@principle-staging-202611.iam.gserviceaccount.com"
@@ -108,10 +120,15 @@ case "$2 $3 $4" in
   'services describe principle-staging-admin') describe_service ;;
   'services update principle-staging-admin')
     touch "$state/update"
-    [[ "$*" == *"--image=$DIGEST --revision-suffix=r11-1 --no-traffic"* ]] || exit 1
+    [[ "$*" == *"--image=$DIGEST --revision-suffix=r11-1 --no-traffic --tag=verify-r11-1"* ]] || exit 1
     [[ "$scenario" != update_error ]] || exit 1 ;;
   'revisions describe principle-staging-admin-r11-1') describe_candidate ;;
   'services update-traffic principle-staging-admin')
+    [[ "$*" == *"--remove-tags=verify-r11-1"* ]] || exit 1
+    if [[ "$*" != *"--to-revisions"* ]]; then
+      touch "$state/cleanup"
+      exit 0
+    fi
     touch "$state/promotion"
     [[ "$*" == *"--to-revisions=principle-staging-admin-r11-1=100"* ]] || exit 1
     [[ "$scenario" != promotion_error ]] || exit 1 ;;
@@ -221,6 +238,11 @@ run_case() (
   else
     [[ ! -f "$state/promotion" ]] || fail_case 'unexpected promotion'
   fi
+  case "$scenario" in
+    unhealthy|moved|wrong) [[ -f "$state/cleanup" ]] || fail_case 'own tag not removed' ;;
+    other_tag|allocated|traffic_moved|stale_generation|traffic_read_error|success)
+      [[ ! -f "$state/cleanup" ]] || fail_case 'unsafe tag cleanup' ;;
+  esac
   printf 'Passed %s\n' "$scenario"
 )
 
@@ -242,11 +264,15 @@ run_case unprotected before_update 'main-only policy'
 run_case partial_traffic before_update 'initial traffic'
 
 run_case update_error before_promotion 'candidate update'
-for defect in mismatch read_error missing wrong alias not_ready wrong_identity; do
+for defect in mismatch read_error missing wrong alias not_ready unhealthy wrong_identity; do
   run_case "$defect" before_promotion 'candidate verification'
 done
 run_case moved before_promotion 'current main'
 run_case traffic_moved before_promotion 'traffic changed before promotion'
+for defect in no_tag other_tag allocated stale_generation; do
+  run_case "$defect" before_promotion 'traffic read before promotion'
+done
+run_case tag_retained after_promotion 'traffic read after promotion'
 run_case traffic_read_error before_promotion 'traffic read before promotion'
 
 run_case promotion_error after_promotion 'promotion'
