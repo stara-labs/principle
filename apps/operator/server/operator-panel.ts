@@ -77,8 +77,9 @@ function matchesHost(request: IncomingMessage, origin: string) {
 
 type PanelRoute = { purpose: 'onboarding' | 'features'; kind: 'page' | 'api' };
 
-function route(method: string | undefined, path: string): PanelRoute | 'missing' | 'asset' | 'ready' {
+function route(method: string | undefined, path: string): PanelRoute | 'root' | 'missing' | 'asset' | 'ready' {
   if (method === 'GET') {
+    if (path === '/') return 'root';
     if (path === '/health/ready') return 'ready';
     if (/^\/assets\/[\w.-]+$/.test(path)) return 'asset';
     if (path === '/internal/onboarding') return { purpose: 'onboarding', kind: 'page' };
@@ -237,6 +238,21 @@ function deniedSession(error: unknown) {
     (error.message === 'unavailable' || error.message === 'operator unavailable');
 }
 
+async function landingPath(request: IncomingMessage, host: Host) {
+  const principal = await resolvePrincipal(request, host);
+  if (!principal) return '/internal/sign-in';
+
+  // A cookie can outlive its session. The destination checks access again.
+  try {
+    await principal.operator.queue(principal.digest);
+    return '/internal/onboarding';
+  } catch (error) {
+    if (!deniedSession(error)) throw error;
+    signalFailure(host.denied);
+    return '/internal/sign-in';
+  }
+}
+
 // Separate origin and listener. No serving CLI, customer routes or session issuer.
 function createOperatorServer(host: Host) {
   return createServer(async (request, response) => {
@@ -252,6 +268,11 @@ function createOperatorServer(host: Host) {
       if (!matchesHost(request, host.origin)) return reply(403);
       const path = request.url ?? '';
       const target = route(request.method, path);
+      if (target === 'root') {
+        const location = await landingPath(request, host);
+        response.writeHead(303, { Location: location }).end();
+        return;
+      }
       if (target === 'ready') return reply(204);
       if (target === 'asset') {
         await serve(response, host.webRoot, path);
