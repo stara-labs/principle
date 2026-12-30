@@ -64,6 +64,16 @@ async function invite({ provider, change }: Services, viewer: Viewer, op: 'invit
   return { status };
 }
 
+async function reopen({ change, provider }: Services, viewer: Viewer, action: Decision) {
+  const review = await change(viewer, { ...action, op: 'review_renewal' });
+  if (!review || typeof review.uid !== 'string') return refused;
+  // An enrolled operator can still complete their first sign-in after the window.
+  // Replacing that window would invalidate their already registered factor.
+  if (!await provider.canReopen(action.recipient, review.uid)) return refused;
+  const result = await change(viewer, { ...action, op: 'renew', label: review.uid });
+  return result ? { status: 'updated' } : refused;
+}
+
 async function execute(services: Services, viewer: Viewer, input: Input) {
   const { op } = input;
   const { change } = services;
@@ -77,7 +87,9 @@ async function execute(services: Services, viewer: Viewer, input: Input) {
       return reset(services, viewer, action.recipient, op, action.reason, action.expected);
     case 'invite': case 'resend':
       return invite(services, viewer, op, input.name, action);
-    case 'withdraw': case 'renew': case 'cancel': case 'revoke': case 'suspend': case 'restore':
+    case 'renew':
+      return reopen(services, viewer, action);
+    case 'withdraw': case 'cancel': case 'revoke': case 'suspend': case 'restore':
       return await change(viewer, { op, ...action }) ? { status: 'updated' } : refused;
     default:
       return refused;

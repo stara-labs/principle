@@ -140,7 +140,7 @@ async function invite(t, page, fixture) {
   return recipient;
 }
 
-async function enroll(t,page,admin) {
+async function enroll(t,page,admin, beforeFirstLogin) {
   // The signed tenant fixture orders password, setup and MFA in earlier seconds.
   // Advance the setup window by the same interval without relaxing the issuer.
   await admin.query("UPDATE firm_access.operator_accounts SET deadline=deadline-interval '60 seconds' WHERE state='enrolling'");
@@ -150,8 +150,43 @@ async function enroll(t,page,admin) {
   await page.getByText(/Authenticator added/).waitFor();
   await t.test('authenticator enrollment alone leaves the browser signed out', async () =>
     assert.equal((await page.context().cookies()).length,0));
+  if (beforeFirstLogin) await beforeFirstLogin();
   await enterPassword(page);
   await enterCode(page);
+}
+
+async function reopen(manager,email) {
+  await manager.getByRole('button',{name:'Check status'}).click();
+  await decide(manager,email,'Reopen setup');
+}
+
+async function delayedSignIn(t,manager,{ admin,second,mail,sessions }) {
+  const factor = mail.users.get(second.uid).mfaInfo?.[0];
+  assert.ok(factor?.enrolledAt,'Require confirmed provider enrollment before advancing the window');
+  // Place expiry between the fixture's enrollment and the later fresh login.
+  const end = Date.parse(factor.enrolledAt) / 1000 + 1;
+  await admin.query('UPDATE firm_access.operator_accounts SET deadline=to_timestamp($1) WHERE actor=$2',[end,second.actor]);
+  await reopen(manager,second.email);
+  const binding = await sessions.directory(second.subject,second.email);
+  await t.test('reopening preserves an enrolled factor’s original window before delayed first login', () =>
+    assert.equal(binding?.enrollmentDeadline,end));
+}
+
+async function reopenWithoutFactor(t,manager,{ admin,mail },email) {
+  await admin.query("UPDATE firm_access.operator_accounts SET deadline=now()-interval '1 minute' WHERE email=$1",[email]);
+  const isOpen = async () => {
+    const { rows } = await admin.query('SELECT deadline>now() AS open FROM firm_access.operator_accounts WHERE email=$1',[email]);
+    return rows[0]?.open;
+  };
+  mail.behavior.uncertainLookup = true;
+  try {
+    await reopen(manager,email);
+    await t.test('uncertain tenant lookup leaves setup closed',async () => assert.equal(await isOpen(),false));
+  } finally {
+    mail.behavior.uncertainLookup = false;
+  }
+  await reopen(manager,email);
+  assert.equal(await isOpen(),true,'Require reviewed renewal of the account without a factor before enrollment');
 }
 
 async function thirdAccount(t, manager, fixture) {
@@ -178,6 +213,7 @@ async function thirdAccount(t, manager, fixture) {
   await decide(manager,email,'Send invitation');
   await claimCode(page,codeFor(mail));
   await page.getByText(/Password created/).waitFor();
+  await reopenWithoutFactor(t,manager,fixture,email);
   await enroll(t,page,admin);
   await page.getByText(/Contact your administrator for an assignment/).waitFor();
   await t.test('third operator has no manager directory', async () =>
@@ -221,7 +257,7 @@ async function journey(t, admin) {
   await manager.getByRole('link',{name:'Operators'}).click();
   await manager.getByText(second.email,{exact:false}).waitFor();
   const recipient = await invite(t,manager,fixture);
-  await enroll(t,recipient,admin);
+  await enroll(t,recipient,admin, () => delayedSignIn(t,manager,fixture));
   await recipient.getByRole('link',{name:'Operators'}).click();
   await recipient.getByRole('button',{name:'Invite operator'}).waitFor();
   await t.test('new manager has a bound subject after fresh MFA', async () =>

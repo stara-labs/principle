@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 
 type Viewer = { subject: string; email: string; cookie?: Buffer; clientIp?: string };
 type Operation = 'list' | 'invite' | 'resend' | 'cancel' | 'reset' | 'forgot' | 'suspend' | 'restore' | 'revoke'
-  | 'withdraw' | 'renew' | 'setup_unknown' | 'claim' | 'activated' | 'accepted' | 'unknown' | 'failed' | 'reset_sent' | 'reset_unknown';
+  | 'withdraw' | 'review_renewal' | 'renew' | 'setup_unknown' | 'claim' | 'activated' | 'accepted' | 'unknown' | 'failed' | 'reset_sent' | 'reset_unknown';
 type Action = {
   op: Operation; recipient: string; reason: string;
   label?: string; challenge?: Buffer; attempt?: string; expected?: string;

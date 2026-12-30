@@ -12,7 +12,7 @@ type Account = {
 type Directory = { remaining: number; manager: boolean; accounts: Account[] };
 const operations = {
   withdraw: ['Stop setup','Block account setup and sign-in. A separate identity review is required before recovery.'],
-  renew: ['Reopen setup','Allow 15 more minutes to finish setup with the same account. Existing factors stay enrolled.'],
+  renew: ['Reopen setup','If the operator already added an authenticator, ask them to sign in. Only reopen for 15 minutes if they have no authenticator.'],
   invite: ['Send invitation','Send a one-time setup code valid for 24 hours.'],
   resend: ['Resend invitation','This replaces the previous code immediately.'],
   cancel: ['Cancel invitation','The code will stop working immediately.'],
@@ -154,7 +154,7 @@ function status(person: Account) {
   const expired = person.expiry && Date.parse(person.expiry) <= Date.now();
   switch (person.state) {
     case 'pending': return expired ? 'Invitation expired' : 'Invited';
-    case 'enrolling': return expired ? 'Check authenticator setup with support' : 'Authenticator setup';
+    case 'enrolling': return expired ? 'Setup window closed · sign in if already enrolled' : 'Authenticator setup';
     case 'withdrawn': return 'Setup stopped · review required';
     case 'claiming': return 'Check setup with support';
     case 'reserved': return 'Ready to invite';

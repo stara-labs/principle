@@ -11,7 +11,7 @@ Existing firm invitations stay on their synthetic transport. No production profi
    source fingerprint. Apply migration 26 and verify the ledger and unchanged protected
    grants. With separate approval, run [operator-accounts.sql](../../infra/staging-admin/operator-accounts.sql)
    after issuer bootstrap with the approved owner and database OIDs. Verify the new
-   login is disabled and has only the intended function. Provision its own password,
+   login is disabled and can execute only the permission verifier and account command in the access schema. Provision its own password,
    secret version and private connection separately.
 2. Verify both original panel roles, actor IDs and exact work addresses with the
    custodian. Pre-register exactly two manager records under the access owner,
@@ -68,7 +68,10 @@ firms. Verify recovery with a controlled account before real onboarding.
   stays blocked in `claiming`. Reconcile the exact UID, address, subject, disabled
   state and factor history privately before any separately reviewed repair.
   Never resend to bypass the hold. A confirmed account with an expired setup
-  window can reopen setup after review. It cannot replace an enrolled factor.
+  window can still sign in with an authenticator added on time. Ask the recipient
+  to sign in first. Reopen setup only after review and a fresh exact tenant lookup
+  confirming no factor. Uncertain lookup preserves the original window. If the
+  factor was added outside the window, require separate verified recovery.
 - **Stop setup** withdraws an unfinished account even while Google is processing a
   request. A late reply cannot enable it. Reconcile provider and edge permissions
   separately. Withdrawn setup has no ordinary restore path.

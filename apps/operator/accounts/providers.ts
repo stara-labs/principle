@@ -54,7 +54,13 @@ function providers(config: Config, send: typeof fetch = fetch) {
     if (reply?.email !== email || 'oobLink' in reply || 'oobCode' in reply) throw new Error('Reset unconfirmed');
   }
 
-  return { invite: invitations(config, send), enroll, reset };
+  async function canReopen(email: string, uid: string) {
+    const user = await lookup(email, uid);
+    return user.emailVerified === true && (!('disabled' in user) || user.disabled === false)
+      && emptyList(user.mfaInfo);
+  }
+
+  return { invite: invitations(config, send), enroll, reset, canReopen };
 }
 
 function invitations(config: Config, send: typeof fetch) {

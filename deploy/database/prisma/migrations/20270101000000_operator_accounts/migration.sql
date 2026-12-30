@@ -66,7 +66,7 @@ BEGIN
   IF current_setting('transaction_isolation') <> 'read committed'
     OR firm_access.valid_account_service() IS NOT TRUE
     OR google_subject IS NULL OR address IS NULL
-    OR op IS NULL OR op NOT IN ('list','invite','resend','cancel','claim','activated','setup_unknown','renew','withdraw','accepted','failed','unknown',
+    OR op IS NULL OR op NOT IN ('list','invite','resend','cancel','claim','activated','setup_unknown','review_renewal','renew','withdraw','accepted','failed','unknown',
       'reset','forgot','reset_sent','reset_unknown','revoke','suspend','restore')
     OR reason IS NULL OR reason NOT IN ('onboarding','support','security','reviewed','system')
     THEN RETURN NULL; END IF;
@@ -137,10 +137,17 @@ BEGIN
       UPDATE firm_access.operator_accounts SET state='withdrawn',attempt=request_id,deadline=NULL,
         withdrawn=sampled WHERE actor=person.actor;
       result := '{}'::jsonb;
-    ELSIF op='renew' AND person.state='enrolling' AND person.deadline<=sampled AND reason='reviewed' THEN
-      UPDATE firm_access.operator_accounts SET deadline=sampled+interval '15 minutes',attempt=request_id
-        WHERE actor=person.actor;
-      result := '{}'::jsonb;
+    ELSIF op IN ('review_renewal','renew') AND person.state='enrolling'
+        AND person.deadline<=sampled AND reason='reviewed' THEN
+      -- Authorize lookup before contacting Google. The second call rechecks the
+      -- manager, version and exact tenant UID after the provider round trip.
+      IF op='review_renewal' THEN
+        result := jsonb_build_object('uid',person.uid);
+      ELSIF person.uid=display_label THEN
+        UPDATE firm_access.operator_accounts SET deadline=sampled+interval '15 minutes',attempt=request_id
+          WHERE actor=person.actor;
+        result := '{}'::jsonb;
+      END IF;
     ELSIF op='cancel' AND person.state='pending' THEN
       UPDATE firm_access.operator_accounts SET state='canceled',attempt=request_id,challenge=NULL,deadline=NULL WHERE actor=person.actor;
       result := '{}'::jsonb;

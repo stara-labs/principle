@@ -21,7 +21,10 @@ function capturedProviders(existing) {
       return Response.json({ id: 'accepted' });
     }
     const endpoint = 'https://identitytoolkit.googleapis.com/v1/projects/operator-fixture/tenants/operators-only/accounts';
-    if (url === endpoint + ':lookup') return Response.json({ users: [users.get(body.localId[0])] });
+    if (url === endpoint + ':lookup') {
+      const usersFound = behavior.uncertainLookup ? [] : [users.get(body.localId[0])];
+      return Response.json({ users: usersFound });
+    }
     if (url === endpoint + ':sendOobCode' && body.requestType === 'PASSWORD_RESET' && body.userIp === '192.0.2.1' && !body.returnOobLink) {
       resets.push(body.email);
       return Response.json({ email: body.email });

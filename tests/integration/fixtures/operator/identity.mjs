@@ -117,12 +117,17 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupE
   return null;
 }
 
-function syntheticTenant(route, url, tenant) {
+function syntheticTenant(route, url, tenant, directory) {
   const request = route.request();
   const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (request.method() !== 'POST' || url.search !== '?key=' + apiKey) return route.abort();
   const json = tenantReply(url.pathname, request.postDataJSON(), tenant);
+  // The management lookup and the sign-in provider observe the same enrollment.
+  if (directory && tenant.user.mfaInfo.length) {
+    const record = directory.users.get(tenant.user.localId);
+    if (record) record.mfaInfo = tenant.user.mfaInfo;
+  }
   if (!json) return route.fulfill({ status: 400, headers });
   if (json.interrupted) return route.abort('connectionreset');
   return route.fulfill({ status: json.error?.code ?? 200, headers, json });
@@ -160,7 +165,7 @@ async function serveOperator(t, context, binding, { sessions, panel, deliveries 
   ]);
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, tenant);
+    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, tenant, directory);
     if (url.origin !== origin) return route.abort();
     if (accounts && url.pathname.startsWith('/internal/operators')) return localService(route, accounts);
     const signIn = url.pathname === '/internal/sign-in' || url.pathname.startsWith('/internal/sign-in/');
