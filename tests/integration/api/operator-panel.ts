@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { loadPrivilegeChecks } from '../../../apps/operator/server/database/operator.repository.ts';
 import type { Dispatch } from '../../../apps/operator/server/operator-panel.ts';
 import type { InitialInvitations, OperatorRoles } from '../fixtures/operator/approvals.ts';
-import { observeInitial, operatorEmail } from '../fixtures/operator/panel.ts';
+import { observeInitial, operatorEmail, operatorFixture } from '../fixtures/operator/panel.ts';
 
 const primary = 'principle_staging_operator_primary';
 
@@ -285,7 +285,11 @@ async function checkExpiredAssignment(t: TestContext, db: Pool, { panel }: Panel
 }
 
 async function checkPanel(t: TestContext, db: Pool, setup: InitialInvitations) {
-  const { approve, verify, panel } = setup;
+  const { approve, verify, operator, observer, actor } = setup;
+  // Polling advances the browser clock by four minutes. Start this journey
+  // with its own five-minute session, independent of earlier suite runtime.
+  await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [setup.panel.digest]);
+  const panel = await operatorFixture(db, operator, observer, actor);
   const first = await approve('Case+Admin@example.test');
   await verify(first.approval, 'River CPA');
   const deliveries: Dispatch[] = [];
