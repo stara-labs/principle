@@ -30,6 +30,9 @@ config:
 flowchart TD
     Request["Incoming request"] --> Host{"Host matches?"}
     Host -->|No| Denied["403"]
+    Host -->|GET /| Root{"Current operator session?"}
+    Root -->|Yes| Home["Redirect to onboarding"]
+    Root -->|No| Login["Redirect to operator sign-in"]
     Host -->|Health or assets| Static["Readiness or static file"]
     Host -->|Protected route| Verify["Resolve named operator and session digest"]
     Verify -->|Unavailable| Denied
@@ -49,6 +52,7 @@ flowchart TD
 
 | Route | Behavior |
 | --- | --- |
+| `GET /` | Redirect to `/internal/onboarding` after a successful protected queue read, otherwise send missing or invalid sessions to `/internal/sign-in`. Never cache the redirect. Unexpected failures deny access. |
 | `GET /internal/onboarding` and `GET /internal/features` | Run the matching protected read before serving the HTML shell. |
 | `/internal/api/onboarding` | GET returns keyed assignments. Only when delegated, it also returns `X-Principle-Test-Firms: allowed`. A POST with `confirm: prepare-test-firm` and a label rechecks authority and queues a test request. For pending rows, POST records existing-contact verification and returns `recorded: true`. A new key and separate issue or replacement confirmation are required for the firm ID, reference, expiry and delivery status. |
 | `/internal/api/features` | GET returns assigned firms and feature states. POST checks the requested change, reason and expected version. Success returns `changed: true`. |

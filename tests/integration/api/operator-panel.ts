@@ -83,6 +83,33 @@ async function panelRequest(origin: string, panel: InitialInvitations['panel']) 
 
 type PanelRequest = Awaited<ReturnType<typeof panelRequest>>;
 
+async function checkRoot(t: TestContext, { origin, signed, cookie, panel }: PanelRequest) {
+  const headers = { ...signed, cookie };
+  const response = await fetch(origin, { headers, redirect: 'manual' });
+  assert.equal(response.status, 303, 'operator root / temporary GET redirect required');
+  await t.test('operator root / fixed same-origin destination', () =>
+    assert.equal(response.headers.get('location'), '/internal/onboarding'));
+  await t.test('operator root / session decision is never cached', () =>
+    assert.equal(response.headers.get('cache-control'), 'private, no-store'));
+  await t.test('operator root / no assignment data in the redirect', async () =>
+    assert.equal(await response.text(), ''));
+
+  for (const [label, credentials] of [
+    ['missing session', signed],
+    ['unrecognized session', { ...signed, cookie: '__Host-operator=' + panel.withoutMfa }],
+    ['missing identity', { cookie }],
+  ] as const) {
+    await t.test('operator root / sign-in for ' + label, async () => {
+      const result = await fetch(origin, { headers: credentials, redirect: 'manual' });
+      assert.equal(result.headers.get('location'), '/internal/sign-in');
+    });
+  }
+  await t.test('operator root / POST stays unrouted', async () =>
+    assert.equal((await fetch(origin, { method: 'POST', headers, redirect: 'manual' })).status, 404));
+  await t.test('operator root / no query-driven destination', async () =>
+    assert.equal((await fetch(origin + '/?next=/internal/features', { headers, redirect: 'manual' })).status, 404));
+}
+
 async function checkDenials(t: TestContext, request: PanelRequest, deliveries: Dispatch[]) {
   const { signed, path, api, cookie, origin, panel, body, post } = request;
   for (const [index, jwt] of ['', ...panel.deniedIdentities].entries()) {
@@ -119,7 +146,8 @@ async function openAssignment(t: TestContext, request: PanelRequest, driver: str
     await page.clock.install({ time: new Date(start) });
     await page.clock.pauseAt(new Date(start + 1000));
     await page.setExtraHTTPHeaders(signed);
-    await page.goto(path);
+    await page.goto(origin + '/');
+    await t.test('operator root / browser follows the redirect to onboarding', () => assert.equal(page.url(), path));
     await page.getByText('Staging').waitFor();
     const firm = page.locator('section').filter({ hasText: 'River CPA' });
     const confirm = async (name: string, email: string) => {
@@ -266,6 +294,7 @@ async function checkPanel(t: TestContext, db: Pool, setup: InitialInvitations) {
     return deliveries.length === 1 ? null : { attempt: offer.attempt, verdict: 'accepted' };
   }, async origin => {
     const request = await panelRequest(origin, panel);
+    await checkRoot(t, request);
     await checkDenials(t, request, deliveries);
     if (process.env.INVITE_BROWSER) {
       const assignment = await openAssignment(t, request, process.env.INVITE_BROWSER);
@@ -280,6 +309,10 @@ async function checkPanel(t: TestContext, db: Pool, setup: InitialInvitations) {
     }
     const { post, cookie, api, signed } = request;
     await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [panel.digest]);
+    await t.test('operator root / a revoked session returns to sign-in', async () => {
+      const result = await fetch(origin, { headers: { ...signed, cookie }, redirect: 'manual' });
+      assert.equal(result.headers.get('location'), '/internal/sign-in');
+    });
     await t.test('operator-panel / revoked write denied', async () => assert.equal((await post(cookie)).status, 403));
     await t.test('operator-panel / revoked read denied', async () => assert.equal((await fetch(api, { headers: { cookie, ...signed } })).status, 403));
   });
