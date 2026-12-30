@@ -240,8 +240,8 @@ erDiagram
     invitations |o..o| memberships : "organization_id, invitation_id"
     memberships ||..o{ staff_invitations : "organization_id, issuer_id"
     staff_invitations |o..o| memberships : "organization_id, staff_invitation_id"
-    staff_invitations ||..o{ staff_actions : "invitation_id"
-    staff_invitations |o..o{ staff_actions : "target_id"
+    staff_invitations ||..o{ staff_actions : "organization_id, invitation_id"
+    staff_invitations |o..o{ staff_actions : "organization_id, target_id"
     memberships ||..o{ sessions : "organization_id, membership_id"
 ```
 
