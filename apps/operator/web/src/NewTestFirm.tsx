@@ -3,21 +3,25 @@ import styles from './OperatorPanel.module.css';
 
 type Props = { busy: boolean; prepare(label: string): void };
 
+function administratorAddress(label: string) {
+  return 'test-admin.' + label.toLowerCase().replaceAll(' ', '-') + '@example.test';
+}
+
 function NewTestFirm({ busy, prepare }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const hint = useId();
   const [label, setLabel] = useState('');
   const valid = /^[A-Za-z0-9]+( [A-Za-z0-9]+)*$/.test(label) && label.length <= 48;
-  const address = 'test-admin.' + label.toLowerCase().replaceAll(' ', '-') + '@example.test';
+  const address = administratorAddress(label);
 
   return <>
     <button className={styles.primary} disabled={busy} onClick={() => dialog.current?.showModal()}>
-      New test firm
+      New firm
     </button>
     <dialog ref={dialog} className={styles.newFirm} aria-labelledby={title} onClose={() => setLabel('')}>
-      <h2 id={title}>New test firm</h2>
-      <p>Staging only. Use a unique fictional name. No email will leave Principle.</p>
+      <h2 id={title}>New firm</h2>
+      <p>Enter a unique firm name to review the administrator’s address.</p>
       <form onSubmit={event => {
         event.preventDefault();
         if (!valid || busy) return;
@@ -30,11 +34,11 @@ function NewTestFirm({ busy, prepare }: Props) {
         </label>
         <p id={hint}>Use up to 48 letters (A–Z), numbers and single spaces.</p>
         {valid && <div className={styles.preview}>
-          <h3>Test · {label}</h3>
-          <p>Test Administrator</p>
+          <h3>{label}</h3>
+          <p>Administrator</p>
           <bdi>{address}</bdi>
         </div>}
-        <p>Add this request to your queue for 24 hours. You’ll verify the test address before creating the firm and inviting its administrator.</p>
+        <p>Requests stay in your queue for 24 hours. Verify the email address before creating the firm and inviting its administrator.</p>
         <div className={styles.actions}>
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button className={styles.primary} type="submit" disabled={!valid || busy}>Add to queue</button>
@@ -44,4 +48,4 @@ function NewTestFirm({ busy, prepare }: Props) {
   </>;
 }
 
-export { NewTestFirm };
+export { administratorAddress, NewTestFirm };

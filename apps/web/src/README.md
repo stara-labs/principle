@@ -29,7 +29,7 @@ flowchart TD
   CPA --> Layout["usePreviewLayout"]
   Client --> Layout
   Record --> API["GET /api/records/sample-return"]
-  API -->|Valid record| Fields["Key and label"]
+  API -->|Valid record| Fields["Return title"]
   API -->|Recognized missing record| Empty["Empty state"]
   API -->|Other failure| Alert["Error alert"]
 

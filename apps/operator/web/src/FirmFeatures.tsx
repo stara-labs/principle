@@ -97,7 +97,6 @@ function FirmFeatures() {
   // A newly observed version or release withdraws any review of the old state.
   const revision = JSON.stringify(selected);
   return <main className={styles.panel}>
-    <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
     <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/onboarding">First administrator invitations</a>
       <a href="/internal/sign-in/logout">Sign out</a>
     </nav>

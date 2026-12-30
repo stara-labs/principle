@@ -104,7 +104,7 @@ async function inviteAdministrator(t, page, admin, actor, posts, snapshot) {
   await email.fill(recipient);
   await assignment.getByRole('checkbox', { name: /invite the named administrator/ }).check();
   await issue.press('Enter');
-  await assignment.getByText('Accepted for test delivery').waitFor();
+  await assignment.getByText('Invitation accepted for delivery').waitFor();
   await t.test('the named operator sees the new firm ID', async () =>
     assert.match(await assignment.getByText(/^Firm ID /).textContent(), /^Firm ID [a-f0-9-]{36}$/));
   await t.test('the assigned recipient has one receipt in the staging sink', async () => {

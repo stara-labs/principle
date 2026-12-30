@@ -40,15 +40,6 @@
   .panel button:disabled { color: GrayText; border-color: GrayText; }
   .panel :focus-visible { outline-color: Highlight; }
 }
-.environment {
-  position: sticky;
-  top: 0;
-  display: block;
-  padding: var(--principle-space-3);
-  background: var(--principle-color-surface-primary);
-  border: 1px solid currentColor;
-  z-index: 1;
-}
 .panel :is(input,button,select,a,[role=status]) { scroll-margin-block-start: 6rem; }
 
 .panel nav, .features li, .actions {

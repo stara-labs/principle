@@ -3,13 +3,13 @@ import { describe, expect, vi, it } from 'vitest';
 import App from '../../../apps/web/src/App';
 import { view, type View } from './dom';
 
-const sampleRecord = { key: 'sample-return', label: 'Synthetic sample return' };
+const sampleRecord = { key: 'sample-return', label: '2026 income tax return' };
 const missing = () => Response.json({ error: 'not found' }, { status: 404 });
 const pending = () => new Promise<Response>(() => {});
 
 async function render({ mount, root }: View, response: () => Promise<Response>, path = '/') {
   window.history.replaceState(null, '', path);
-  document.title = 'Sample record';
+  document.title = 'Returns | Principle';
   const fetchRecord = vi.fn<typeof fetch>().mockReturnValue(response());
   vi.stubGlobal('fetch', fetchRecord);
   await act(async () => root.render(<App />));
@@ -32,14 +32,14 @@ function samplePage(response: () => Promise<Response>, path = '/') {
 
 describe('pending sample', () => {
   const page = samplePage(pending);
-  it('announces loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe('Loading sample record…'));
+  it('announces loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe('Loading returns…'));
   it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
 });
 
-for (const [code, status, alert] of [[404, 'No sample record yet.', ''], [503, '', 'Unable to load the sample record.']] as const) {
+for (const [code, status, alert] of [[404, 'No returns yet.', ''], [503, '', 'Unable to load returns.']] as const) {
   describe('pending request resolves to HTTP ' + code, () => {
     samplePage(pending);
-    for (const [role, initial, final] of [['status', 'Loading sample record…', status], ['alert', '', alert]]) {
+    for (const [role, initial, final] of [['status', 'Loading returns…', status], ['alert', '', alert]]) {
       async function transition(view: View) {
         const request = Promise.withResolvers<Response>();
         const { find } = await render(view, () => request.promise);
@@ -61,20 +61,28 @@ for (const [code, status, alert] of [[404, 'No sample record yet.', ''], [503, '
 
 describe('root sample', () => {
   const page = samplePage(async () => Response.json(sampleRecord));
-  it('shows the heading', async () => expect((await page()).find('h1')?.textContent).toBe('Sample record'));
-  it('preserves the title', async () => { expect((await page()).title).toBe('Sample record'); });
-  it('labels both fields in order', async () => {
-    const app = await page();
-    const fields = [...app.mount.querySelectorAll('dl > dt, dl > dd')].map(el => [el.tagName, el.textContent]);
-    expect(fields).toEqual([['DT', 'Key'], ['DD', sampleRecord.key], ['DT', 'Label'], ['DD', sampleRecord.label]]);
+  it('shows the heading', async () => expect((await page()).find('h1')?.textContent).toBe('Returns'));
+  it('preserves the title', async () => { expect((await page()).title).toBe('Returns | Principle'); });
+  it('presents the return name', async () => expect((await page()).find('li')?.textContent).toBe(sampleRecord.label));
+  it('keeps the storage key out of the UI', async () => expect((await page()).mount.textContent).not.toContain(sampleRecord.key));
+  it('shows a document title for the seeded return', async () => {
+    const app = await render(view(), async () => Response.json({ ...sampleRecord, label: 'Sample return' }));
+    expect(app.find('li')?.textContent).toBe('Tax return');
   });
+  it('marks the staging host above the main content', async () => {
+    const harness = view();
+    vi.stubGlobal('location', new URL('https://staging.principle.tax/'));
+    const app = await render(harness, pending);
+    expect(app.mount.firstElementChild?.textContent).toBe('Staging');
+  });
+  it('omits the banner outside staging', async () => expect((await page()).mount.textContent).not.toContain('Staging'));
   it('clears the loading notice', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
 });
 
 for (const path of ['/', '/preview/cpa']) {
   describe('missing sample at ' + path, () => {
     const page = samplePage(async () => missing(), path);
-    it('gives neutral status', async () => expect((await page()).find('main [role="status"]')?.textContent).toBe('No sample record yet.'));
+    it('gives neutral status', async () => expect((await page()).find('main [role="status"]')?.textContent).toBe('No returns yet.'));
     it('does not alert', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe(''));
   });
 }
@@ -92,7 +100,7 @@ for (const [name, response] of [
 ] as const) {
   describe(name, () => {
     const page = samplePage(response);
-    it('announces failure', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe('Unable to load the sample record.'));
+    it('announces failure', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe('Unable to load returns.'));
     it('clears loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
     it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
   });
@@ -106,10 +114,11 @@ for (const [kind, heading, content, aside] of [
     const path = '/preview/' + kind;
     const page = samplePage(async () => Response.json(sampleRecord), path);
     it('shows heading', async () => expect((await page()).find('h1')?.textContent).toBe(heading));
-    it('sets the document title', async () => { expect((await page()).title).toBe(heading + ' | Principle synthetic preview'); });
+    it('sets the document title', async () => { expect((await page()).title).toBe(heading + ' | Principle'); });
     it('shows workspace content', async () => expect((await page()).find('main')?.textContent).toContain(content));
     it('labels the sidebar', async () => expect((await page()).find('aside h2')?.textContent).toBe(aside));
     it('marks current navigation', async () => expect((await page()).find('nav a[aria-current="page"]')?.getAttribute('href')).toBe(path));
-    it('labels the preview', async () => { expect((await page()).mount.textContent).toContain('Synthetic preview'); });
+    it('keeps the workspace free of environment copy', async () =>
+      expect((await page()).mount.textContent).not.toMatch(/synthetic|preview|staging|sample|example/i));
   });
 }

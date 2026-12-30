@@ -9,7 +9,7 @@ dedicated internal host. Access depends on the environment and your assigned per
 Operators need a named Principle account, MFA and provisioning permission.
 They receive no shell, database credentials, firm membership or record access.
 
-For a staging walkthrough, sign in and select **New test firm** if
+For a staging walkthrough, sign in and check the **Staging** banner and select **New firm** if
 [delegated](../../infra/staging-admin/README.md#optional-panel-created-test-requests).
 Use a unique fictional name such as Cedar Ledger. Check the generated
 `test-admin.cedar-ledger@example.test` contact and choose **Add to queue**.
