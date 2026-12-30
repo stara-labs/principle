@@ -9,8 +9,9 @@ type Account = {
   version: string | null; name: string; email: string; state: string; manager: boolean; self: boolean;
   expiry: string | null; delivery: string | null; lastLogin: string | null;
 };
-type Directory = { manager: boolean; accounts: Account[] };
+type Directory = { remaining: number; manager: boolean; accounts: Account[] };
 const operations = {
+  withdraw: ['Stop setup','Block account setup and sign-in. A separate identity review is required before recovery.'],
   renew: ['Reopen setup','Allow 15 more minutes to finish setup with the same account. Existing factors stay enrolled.'],
   invite: ['Send invitation','Send a one-time setup code valid for 24 hours.'],
   resend: ['Resend invitation','This replaces the previous code immediately.'],
@@ -84,6 +85,10 @@ function Confirm({ op, person, close, refresh }: DialogProps) {
   const [busy,setBusy] = useState(false);
   const [title,copy] = operations[op];
   useEffect(() => { ref.current?.showModal(); }, []);
+  function dismiss() {
+    ref.current?.close();
+    close();
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -99,16 +104,16 @@ function Confirm({ op, person, close, refresh }: DialogProps) {
     } catch {
       // Read back before allowing another action after an uncertain reply.
     }
-    close();
+    dismiss();
     refresh(message);
   }
   return <dialog ref={ref} aria-labelledby="decision" onCancel={event => {
-    if (busy) event.preventDefault();
-    else close();
+    event.preventDefault();
+    if (!busy) dismiss();
   }}>
     <form onSubmit={submit} method="post">
       <h2 id="decision">{title}</h2>
-      {person && <p>{person.name} · {person.email}</p>}
+      {person && <p>{person.name} · {person.email} · {person.manager ? 'Account manager' : 'Operator'}</p>}
       {!person && <>
         <label>Full name<input name="name" required maxLength={80} /></label>
         <label>Work email<input type="email" name="email" required autoComplete="off" /></label>
@@ -125,7 +130,7 @@ function Confirm({ op, person, close, refresh }: DialogProps) {
         </select>
       </label>
       <div className={styles.actions}>
-        <button type="button" onClick={close} disabled={busy}>Go back</button>
+        <button type="button" onClick={dismiss} disabled={busy}>Go back</button>
         <button className={styles.primary} disabled={busy}>{busy ? 'Submitting…' : title}</button>
       </div>
     </form>
@@ -137,7 +142,8 @@ function actions(person: Account): Decision['op'][] {
   switch (person.state) {
     case 'reserved': case 'canceled': return ['invite'];
     case 'pending': return ['resend','cancel'];
-    case 'enrolling': return person.expiry && Date.parse(person.expiry) <= Date.now() ? ['renew'] : [];
+    case 'claiming': return ['withdraw'];
+    case 'enrolling': return person.expiry && Date.parse(person.expiry) <= Date.now() ? ['renew','withdraw'] : ['withdraw'];
     case 'active': return ['reset','revoke','suspend'];
     case 'suspended': return ['restore'];
     default: return [];
@@ -149,6 +155,7 @@ function status(person: Account) {
   switch (person.state) {
     case 'pending': return expired ? 'Invitation expired' : 'Invited';
     case 'enrolling': return expired ? 'Check authenticator setup with support' : 'Authenticator setup';
+    case 'withdrawn': return 'Setup stopped · review required';
     case 'claiming': return 'Check setup with support';
     case 'reserved': return 'Ready to invite';
     case 'canceled': return 'Invitation canceled';
@@ -168,39 +175,64 @@ function AccountDetails({ person }: { person: Account }) {
   </>;
 }
 
-function Operators() {
+function useDirectory() {
   const [decision,choose] = useState<Decision>();
   const [directory,setDirectory] = useState<Directory>();
   const [message,setMessage] = useState('Checking access…');
   const [query,search] = useState('');
-  async function refresh(notice: string) {
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const generation = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+
+  function clear(notice: string) {
+    generation.current++;
+    choose(undefined);
     setDirectory(undefined);
+    search('');
+    setMessage(notice + ' Sign in again to check access.');
+  }
+
+  async function refresh(notice: string) {
+    const current = ++generation.current;
+    const started = performance.now();
+    setDirectory(undefined);
+    if (notice) statusRef.current?.focus();
     try {
-      setDirectory(await post({ op: 'list' }));
+      const result: Directory = await post({ op: 'list' });
+      if (current !== generation.current) return;
+      const delay = result.remaining - (performance.now() - started);
+      if (!Number.isSafeInteger(result.remaining) || result.remaining > 300000 || delay <= 0) return clear(notice);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => clear(''), delay);
+      setDirectory(result);
       setMessage(notice);
     } catch {
-      setMessage(notice + ' Sign in again to check access.');
+      if (current === generation.current) clear(notice);
     }
   }
+
   useEffect(() => {
     void refresh('');
-    const timer = setTimeout(() => {
-      choose(undefined);
-      setDirectory(undefined);
-      setMessage('Sign in again to check access.');
-    }, 300000);
-    return () => clearTimeout(timer);
+    return () => {
+      generation.current++;
+      window.clearTimeout(timer.current);
+    };
   }, []);
+  return { decision, choose, directory, query, search, message, statusRef, refresh };
+}
+
+function Operators() {
+  const { decision, choose, directory, query, search, message, statusRef, refresh } = useDirectory();
   const people = directory?.accounts.filter(person =>
     (person.name + ' ' + person.email).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <nav aria-label="Internal operations">
       {directory?.manager && <a href="/internal/onboarding">First administrators</a>}
       <a href="/internal/sign-in">{directory ? 'Sign in again' : 'Sign in'}</a>
-      {directory && <a href="/internal/sign-in/logout">Sign out</a>}
+      {directory && <a href="/internal/sign-in/logout#operators">Sign out</a>}
     </nav>
     <h1>Operators</h1>
-    <p role="status">{message}</p>
+    <p role="status" tabIndex={-1} ref={statusRef}>{message}</p>
     {directory && !directory.manager && <p>You’re signed in. Contact your administrator for an assignment.</p>}
     {directory?.manager && <>
       <div className={styles.actions}>
@@ -213,7 +245,7 @@ function Operators() {
       {people?.map(person => <section key={person.email}>
         <AccountDetails person={person} />
         <div className={styles.actions}>
-          {actions(person).map(op => <button key={op} onClick={() => choose({ op, person })}>{operations[op][0]}</button>)}
+          {actions(person).map(op => <button key={op} aria-label={operations[op][0] + ' for ' + person.email} onClick={() => choose({ op, person })}>{operations[op][0]}</button>)}
         </div>
       </section>)}
       {decision && <Confirm {...decision} close={() => choose(undefined)} refresh={refresh} />}

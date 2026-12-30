@@ -64,6 +64,7 @@ async function localService(route, service) {
   const url = new URL(incoming.url());
   const headers = await incoming.allHeaders();
   headers.host = url.host;
+  headers['x-principle-client-ip'] = '192.0.2.1';
   headers['x-goog-iap-jwt-assertion'] = service.assertion;
   const outgoing = request({
     host: '127.0.0.1', port: service.port, headers, method: incoming.method(), path: url.pathname + url.search,
@@ -129,7 +130,13 @@ function syntheticTenant(route, url, tenant) {
 
 async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account, entries = [[binding, panel]], directory) {
   const tenant = await assertions(binding, account);
-  if (directory) tenant.password = directory.password;
+  if (directory) {
+    Object.defineProperty(tenant, 'password', { get() {
+      const record = directory.users.get(binding.uid);
+      if (!record || record.disabled || record.email !== binding.email || !record.emailVerified) return 'disabled';
+      return record.password;
+    } });
+  }
   const { assertion, iapKey, provider } = tenant;
   const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: entries.map(([item]) => item) };
   const identity = createIdentityServer({
@@ -142,7 +149,7 @@ async function serveOperator(t, context, binding, { sessions, panel, deliveries 
     webRoot: process.env.ACCOUNTS_WEB_ROOT ?? 'apps/operator/accounts/dist',
   }), assertion(audience + '3'));
   const panelProfile = { ...profile, audience: audience + '2' };
-  const principals = new Map(entries.map(([item, access]) => [item.subject, access]));
+  const principals = new Map(entries.map(([item, access]) => [item.actor, access]));
   const app = createOperatorServer({
     directory: Boolean(directory), origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {}, controlFailed() {},
     resolve: (_digest, assertion) => principal(panelProfile, principals, assertion, iapKey),

@@ -25,7 +25,7 @@ CREATE TABLE firm_access.operator_accounts (
   subject text UNIQUE,
   uid text UNIQUE,
   manager boolean NOT NULL DEFAULT false,
-  state text NOT NULL CHECK (state IN ('reserved','pending','claiming','enrolling','active','suspended','canceled')),
+  state text NOT NULL CHECK (state IN ('reserved','pending','claiming','enrolling','active','suspended','canceled','withdrawn')),
   challenge bytea UNIQUE, deadline timestamptz,
   attempt uuid, delivery text,
   last_login timestamptz, withdrawn timestamptz, last_reset timestamptz,
@@ -36,6 +36,20 @@ CREATE TABLE firm_access.operator_accounts (
 );
 
 -- Reserve before sending. An unknown send stays unknown until an explicit replacement.
+CREATE FUNCTION firm_access.valid_account_service()
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog,pg_temp AS $$
+  SELECT current_database()='principle_staging' AND session_user='principle_staging_accounts'
+    AND firm_access.restricted_operator_login(session_user::regrole)
+    AND NOT EXISTS (
+      SELECT FROM pg_namespace n WHERE n.nspname IN ('protected_audit','operator_test','public')
+        AND has_schema_privilege(session_user,n.oid,'USAGE'))
+    AND NOT EXISTS (
+      SELECT FROM pg_proc p WHERE p.pronamespace='firm_access'::regnamespace
+        AND p.proname NOT IN ('valid_account_service','account_command')
+        AND has_function_privilege(session_user,p.oid,'EXECUTE'))
+$$;
+REVOKE ALL ON FUNCTION firm_access.valid_account_service() FROM PUBLIC;
+
 CREATE FUNCTION firm_access.account_command(
   op text, google_subject text, address text, cookie bytea, recipient text,
   display_label text, secret_hash bytea, request_id uuid, reason text, expected uuid
@@ -44,13 +58,15 @@ DECLARE
   caller firm_access.operator_accounts;
   person firm_access.operator_accounts;
   manager_session boolean := false;
+  login firm_access.operator_sessions;
+  expires timestamptz;
   result jsonb;
   sampled timestamptz;
 BEGIN
-  IF current_database() <> 'principle_staging' OR session_user <> 'principle_staging_accounts'
-    OR NOT firm_access.restricted_operator_login(session_user::regrole)
+  IF current_setting('transaction_isolation') <> 'read committed'
+    OR firm_access.valid_account_service() IS NOT TRUE
     OR google_subject IS NULL OR address IS NULL
-    OR op IS NULL OR op NOT IN ('list','invite','resend','cancel','claim','activated','setup_unknown','renew','accepted','failed','unknown',
+    OR op IS NULL OR op NOT IN ('list','invite','resend','cancel','claim','activated','setup_unknown','renew','withdraw','accepted','failed','unknown',
       'reset','forgot','reset_sent','reset_unknown','revoke','suspend','restore')
     OR reason IS NULL OR reason NOT IN ('onboarding','support','security','reviewed','system')
     THEN RETURN NULL; END IF;
@@ -61,21 +77,23 @@ BEGIN
   SELECT * INTO caller FROM firm_access.operator_accounts a
     WHERE a.subject=google_subject AND a.email=address FOR UPDATE;
   SELECT * INTO person FROM firm_access.operator_accounts a WHERE a.email=recipient FOR UPDATE;
-  sampled := clock_timestamp();
   IF caller.state='active' AND caller.manager THEN
-    SELECT EXISTS(
-      SELECT FROM firm_access.operator_sessions s JOIN firm_access.operators o USING(actor_id)
+    SELECT s.* INTO login FROM firm_access.operator_sessions s JOIN firm_access.operators o USING(actor_id)
       WHERE s.actor_id=caller.actor AND o.verified_email=address AND s.digest=cookie
-        AND s.revoked_at IS NULL AND sampled >= s.mfa_at AND sampled < s.expires_at
-        AND s.mfa_at > sampled - interval '5 minutes' FOR SHARE OF s,o
-    ) INTO manager_session;
+      FOR SHARE OF s,o;
   END IF;
+  -- A lock wait may outlast the manager's proof.
+  sampled := clock_timestamp();
+  expires := least(login.expires_at, login.mfa_at + interval '5 minutes');
+  manager_session := login.digest IS NOT NULL AND login.revoked_at IS NULL
+    AND sampled>=login.mfa_at AND sampled<expires;
 
   IF op='list' AND caller.state='active' AND caller.session_key=cookie AND caller.session_end>sampled THEN
+    expires := caller.session_end;
     result := '{"manager":false,"accounts":[]}'::jsonb;
   ELSIF op='list' AND manager_session THEN
     SELECT jsonb_build_object('manager',true,'accounts',jsonb_agg(jsonb_build_object(
-      'version',a.attempt,'name',a.display_name,'email',a.email,'manager',a.manager,'self',a.actor=caller.actor,
+      'version',coalesce(a.attempt,a.actor),'name',a.display_name,'email',a.email,'manager',a.manager,'self',a.actor=caller.actor,
       'state',a.state,'expiry',a.deadline,'delivery',a.delivery,'lastLogin',a.last_login
     ) ORDER BY a.email)) INTO result FROM firm_access.operator_accounts a;
   ELSIF op='claim' AND person.state='pending' AND person.email=address
@@ -99,12 +117,12 @@ BEGIN
   ELSIF op IN ('reset_sent','reset_unknown') AND person.attempt=request_id THEN
     result := '{}'::jsonb;
   ELSIF op IN ('reset','forgot') AND person.state='active'
-    AND ((op='forgot' AND person.actor=caller.actor) OR (op='reset' AND manager_session AND person.attempt IS NOT DISTINCT FROM expected))
+    AND ((op='forgot' AND person.actor=caller.actor) OR (op='reset' AND manager_session AND coalesce(person.attempt,person.actor) IS NOT DISTINCT FROM expected))
     AND (person.last_reset IS NULL OR person.last_reset<sampled-interval '5 minutes') THEN
     UPDATE firm_access.operator_accounts SET last_reset=sampled,attempt=request_id WHERE actor=person.actor;
     result := jsonb_build_object('uid',person.uid);
   ELSIF manager_session AND person.actor IS DISTINCT FROM caller.actor
-    AND person.attempt IS NOT DISTINCT FROM expected THEN
+    AND coalesce(person.attempt,person.actor) IS NOT DISTINCT FROM expected THEN
     IF ((op='invite' AND (person.actor IS NULL OR person.state IN ('reserved','canceled')))
         OR (op='resend' AND person.state='pending'))
       AND octet_length(secret_hash)=32 AND request_id IS NOT NULL THEN
@@ -114,6 +132,10 @@ BEGIN
       END IF;
       UPDATE firm_access.operator_accounts SET state='pending',challenge=secret_hash,
         attempt=request_id,delivery='unknown',deadline=sampled+interval '24 hours' WHERE actor=person.actor;
+      result := '{}'::jsonb;
+    ELSIF op='withdraw' AND person.state IN ('claiming','enrolling') THEN
+      UPDATE firm_access.operator_accounts SET state='withdrawn',attempt=request_id,deadline=NULL,
+        withdrawn=sampled WHERE actor=person.actor;
       result := '{}'::jsonb;
     ELSIF op='renew' AND person.state='enrolling' AND person.deadline<=sampled AND reason='reviewed' THEN
       UPDATE firm_access.operator_accounts SET deadline=sampled+interval '15 minutes',attempt=request_id
@@ -137,6 +159,9 @@ BEGIN
       WHERE actor=person.actor;
     UPDATE firm_access.operator_sessions SET revoked_at=clock_timestamp()
       WHERE actor_id=person.actor AND revoked_at IS NULL;
+  END IF;
+  IF op='list' AND result IS NOT NULL THEN
+    result := result || jsonb_build_object('remaining',floor(extract(epoch FROM expires-sampled)*1000));
   END IF;
   PERFORM protected_audit.account_event(caller.actor,person.actor,op,reason,
     CASE WHEN result IS NULL THEN 'denied' ELSE 'recorded' END);
@@ -252,6 +277,14 @@ BEGIN
   SELECT a.* INTO entry FROM firm_access.operator_accounts a WHERE a.actor=$2 FOR UPDATE;
   IF NOT FOUND THEN
     RETURN firm_access.named_operator_session(operation,actor,login,email,key,authenticated,deadline);
+  END IF;
+  -- An initial session must still correspond to the exact setup window
+  -- checked against the provider's enrolledAt field before this lock.
+  IF entry.state='enrolling' THEN
+    IF operation IS DISTINCT FROM 'enrolled:' || floor(extract(epoch FROM entry.deadline))::text THEN
+      RETURN false;
+    END IF;
+    operation := 'issue';
   END IF;
   IF entry.email IS DISTINCT FROM email OR entry.state NOT IN ('enrolling','active') THEN RETURN false; END IF;
   sampled := extract(epoch FROM clock_timestamp());

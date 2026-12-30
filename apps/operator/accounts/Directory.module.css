@@ -15,5 +15,5 @@
   margin: var(--principle-space-2) 0;
 }
 .directory option { background: var(--principle-color-surface-primary); color: var(--principle-color-text-primary); }
-.directory .actions { align-items: end; }
+.directory input::placeholder { color: var(--principle-color-text-muted); opacity: 1; }
 .directory button, .directory input[type=search] { margin-block: var(--principle-space-2); }

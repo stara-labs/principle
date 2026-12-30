@@ -91,6 +91,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`providers.ts`](../../apps/operator/accounts/providers.ts) — `providers`
 - [`server.ts`](../../apps/operator/accounts/server.ts) — `accountServer`
 - [`service.ts`](../../apps/operator/accounts/service.ts)
+- [`verify.sql`](../../apps/operator/accounts/verify.sql) — `firm_access.account_command`, `firm_access.valid_account_service`
 - [`workflow.ts`](../../apps/operator/accounts/workflow.ts) — `digest`, `execute`, `type Services`
 
 ## [`apps/operator/identity`](../../apps/operator/identity/README.md)
@@ -205,7 +206,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`issuer.tf`](../../infra/staging-admin/issuer.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
 - [`monitoring.tf`](../../infra/staging-admin/monitoring.tf)
-- [`operator-accounts.sql`](../../infra/staging-admin/operator-accounts.sql) — `firm_access.account_command`, `firm_access.directory_binding`
+- [`operator-accounts.sql`](../../infra/staging-admin/operator-accounts.sql) — `firm_access.account_command`, `firm_access.directory_binding`, `firm_access.valid_account_service`
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
 - [`test-firm-access.sql`](../../infra/staging-admin/test-firm-access.sql) — `firm_access.prepare_test_firm`
 - [`upstream.tf`](../../infra/staging-admin/upstream.tf)

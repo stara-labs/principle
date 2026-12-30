@@ -7,6 +7,7 @@ import { issuerAccess } from '../../../apps/operator/identity/database/issuer.re
 import { operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
 import { capturedProviders } from '../fixtures/operator/accounts.mjs';
 import { origin, serveOperator } from '../fixtures/operator/identity.mjs';
+import { codeFor, expireDirectory, verifyLifecycle, withdrawal } from './operator-directory.mjs';
 import { login, registerOperator } from './operator-issuer.ts';
 import { submitSetup } from './operator-setup.mjs';
 
@@ -39,6 +40,7 @@ async function provision(t, admin) {
   const fixture = { panel, sessions };
   const entries = [[first,panel],[{ ...second, subject: 'directory' }, backup]];
   const mail = capturedProviders(second);
+  mail.users.set(first.uid, { email: first.email, emailVerified: true, localId: first.uid, tenantId: 'operators-only',password });
   const services = { change, provider: mail.provider, domain: 'example.test' };
   const { chromium } = await import(process.env.INVITE_BROWSER);
   const browser = await chromium.launch();
@@ -48,7 +50,7 @@ async function provision(t, admin) {
     t.after(() => context.close());
     context.setDefaultTimeout(12000);
     await serveOperator(t, context, binding, fixture, { uid: binding.uid, enrolled }, entries,
-      { ...services, password });
+      { ...services, users: mail.users });
     return context.newPage();
   }
   return { first, second, open, admin, services, mail, sessions };
@@ -91,18 +93,28 @@ async function claimCode(page, code) {
   await page.getByRole('button',{ name: 'Create password' }).click();
 }
 
-function codeFor(mail) {
-  return mail.messages.at(-1).text.split('\n\n')[3];
-}
-
 async function invite(t, page, fixture) {
   const { second, mail, open, services } = fixture;
   await screenshot(page,'directory');
   await page.getByRole('button',{ name: 'Invite operator' }).click();
+  await page.getByLabel('Full name').waitFor();
+  await screenshot(page,'invite');
   await page.keyboard.press('Escape');
+  await t.test('Escape returns focus to the invite action', async () => assert.equal(
+    await page.getByRole('button',{name:'Invite operator'}).evaluate(el => el === globalThis.document.activeElement),true));
+  const [session] = await page.context().cookies();
+  assert.ok(session, 'Manager session required before testing duplicate invitation');
+  const viewer = { ...fixture.first, cookie:digest(session.value) };
+  const duplicate = await execute(services,viewer,{
+    op:'invite',name:'Different name',recipient:second.email,reason:'onboarding',
+  });
+  await t.test('generic invite cannot adopt a reserved manager', () => assert.equal(duplicate.status,'unavailable'));
+  await t.test('duplicate reserved address does not send', () => assert.equal(mail.messages.length,0));
   await t.test('Escape dismisses the dialog', async () => assert.equal(await page.getByRole('dialog').count(),0));
   await decide(page, second.email, 'Send invitation');
   assert.equal(mail.messages.length,1,'Require captured invitation before testing replacement');
+  await t.test('focus remains on the result after submit', async () => assert.equal(
+    await page.getByRole('status').evaluate(el => el === globalThis.document.activeElement),true));
   const original = codeFor(mail);
   await t.test('invitation addresses only the reserved operator', () =>
     assert.deepEqual(mail.messages[0].to,[second.email]));
@@ -120,7 +132,7 @@ async function invite(t, page, fixture) {
   await t.test('superseded code leaves the original UID disabled', () => assert.equal(mail.users.get(second.uid).disabled,true));
   await claimCode(recipient,codeFor(mail));
   await recipient.getByText(/Password created/).waitFor();
-  await t.test('uses the existing provider account', () => assert.equal(mail.users.size,1));
+  await t.test('uses the existing provider account', () => assert.equal(mail.users.size,2));
   await t.test('the recipient chose the credential', () => assert.ok(mail.users.get(second.uid).password === password));
   await t.test('claim does not issue a session', async () => assert.equal((await recipient.context().cookies()).length,0));
   await t.test('consumed code cannot run a second time', async () =>
@@ -162,7 +174,7 @@ async function thirdAccount(t, manager, fixture) {
   const page = await open({ email,subject,uid:entry.actor });
   await claimCode(page,codeFor(mail));
   await page.getByText(/Setup couldn’t be confirmed/).waitFor();
-  await t.test('cancellation prevents creation', () => assert.equal(mail.users.size,1));
+  await t.test('cancellation prevents creation', () => assert.equal(mail.users.size,2));
   await decide(manager,email,'Send invitation');
   await claimCode(page,codeFor(mail));
   await page.getByText(/Password created/).waitFor();
@@ -170,6 +182,26 @@ async function thirdAccount(t, manager, fixture) {
   await page.getByText(/Contact your administrator for an assignment/).waitFor();
   await t.test('third operator has no manager directory', async () =>
     assert.equal(await page.getByRole('button',{name:'Invite operator'}).count(),0));
+  const forbidden = await page.evaluate(async () => {
+    const response = await fetch('/internal/operators/action',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({op:'invite', name:'Fourth', recipient:'fourth@example.test',reason:'onboarding'}),
+    });
+    return response.status;
+  });
+  await t.test('a signed-in operator without manager rights cannot submit invitations', () => assert.equal(forbidden,403));
+  await page.getByRole('link', { name:'Sign out' }).click();
+  await page.getByRole('link', { name:'Cancel' }).click();
+  await page.getByText(/Contact your administrator for an assignment/).waitFor();
+  await t.test('cancel returns to the accessible directory', () => assert.equal(page.url(),url));
+  const denied = await page.goto(origin + '/internal/onboarding');
+  await t.test('a directory session cannot read the firm panel', () => assert.equal(denied.status(),403));
+  await manager.getByRole('button',{name:'Check status'}).click();
+  await decide(manager,email,'Sign out everywhere');
+  await page.goto(url);
+  await page.getByText(/Sign in again to check access/).waitFor();
+  await t.test('session revocation closes the directory', async () =>
+    assert.equal(await page.getByText(/Contact your administrator for an assignment/).count(),0));
   await t.test('third operator has no named provisioning login', async () =>
     assert.equal((await sessions.directory(subject,email)).user,'directory'));
 }
@@ -196,53 +228,21 @@ async function journey(t, admin) {
     assert.equal((await sessions.directory(second.subject,second.email)).actor,second.actor));
   await thirdAccount(t,recipient,fixture);
   await verifyLifecycle(t,manager,fixture);
+  await withdrawal(t,manager,fixture);
   await manager.getByRole('button', { name: 'Check status' }).click();
   await decide(manager,second.email,'Send password reset');
   await t.test('reset goes to the verified work account', () => assert.deepEqual(mail.resets,[second.email]));
   await recipient.reload();
   await recipient.getByText(/Sign in again to check access/).waitFor();
+  await recipient.goto(url + '/forgot');
+  await recipient.getByRole('button',{name:'Send password reset'}).click();
+  await recipient.getByText(/If eligible/).waitFor();
+  await t.test('forgot password honors the existing reset cooldown', () => assert.equal(mail.resets.length,1));
   await decide(manager,second.email,'Suspend access');
   await t.test('suspension closes issuer lookup', async () =>
     assert.equal(await sessions.directory(second.subject,second.email),undefined));
   await decide(manager,second.email,'Restore access');
   await t.test('reviewed restore retains the original UID', async () =>
     assert.equal((await sessions.directory(second.subject,second.email)).uid,second.uid));
-}
-
-async function verifyLifecycle(t, page, fixture) {
-  const { admin, first, services, mail } = fixture;
-  const [session] = await page.context().cookies();
-  assert.ok(session?.name === '__Host-operator','Require the recent manager session for concurrency checks');
-  const viewer = { ...first, cookie: digest(session.value) };
-  const recipient = 'additional@example.test';
-  const invitation = { op:'invite', reason:'onboarding', name:'New Person', recipient };
-  const invite = () => execute(services, viewer, invitation);
-  const initial = mail.messages.length;
-  await Promise.all([invite(), invite()]);
-  await t.test('concurrent invitations dispatch once', () => assert.equal(mail.messages.length, initial + 1));
-  const pending = await execute(services,viewer,{op:'list'});
-  const version = pending.accounts.find(person => person.email === recipient).version;
-  const replace = () => execute(services,viewer,{...invitation, op:'resend', version});
-  await Promise.all([replace(),replace()]);
-  await t.test('only one replacement wins for the reviewed invitation', () =>
-    assert.equal(mail.messages.length,initial + 2));
-  await admin.query("UPDATE firm_access.operator_accounts SET deadline=now() WHERE email=$1",[recipient]);
-  const expired = await execute(services,{ subject:'accounts.google.com:1234567893',email:recipient },
-    {op:'claim',code:codeFor(mail),password});
-  await t.test('expired invitation cannot start enrollment', () => assert.equal(expired.status,'unavailable'));
-  const denied = await execute(services,viewer,{ op:'suspend', recipient:first.email, reason:'security' });
-  await t.test('manager cannot suspend themselves', () => assert.equal(denied.status,'unavailable'));
-  const { rows } = await admin.query(`SELECT count(*) FROM protected_audit.operator_account_events
-    WHERE actor=$1 AND action='suspend' AND outcome='denied'`,[first.actor]);
-  await t.test('denial is attributable', () => assert.equal(rows[0].count,'1'));
-  await admin.query('REVOKE EXECUTE ON FUNCTION protected_audit.account_event(uuid,uuid,text,text,text) FROM principle_access_owner');
-  try {
-    await assert.rejects(execute(services,viewer,{...invitation,recipient:'rollback@example.test'}),{code:'42501'});
-  } finally {
-    await admin.query('GRANT EXECUTE ON FUNCTION protected_audit.account_event(uuid,uuid,text,text,text) TO principle_access_owner');
-  }
-  const lost = await admin.query("SELECT FROM firm_access.operator_accounts WHERE email='rollback@example.test'");
-  await t.test('audit failure rolls back the invitation', () => assert.equal(lost.rowCount,0));
-  await t.test('no email is sent before protected evidence commits', () =>
-    assert.equal(mail.messages.length, initial + 2));
+  await expireDirectory(t,manager,fixture);
 }

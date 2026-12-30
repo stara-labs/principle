@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
 import { join, extname } from 'node:path';
 import { workIdentity, type JWTVerifyGetKey } from '../server/iap.ts';
 import { execute, digest, type Services } from './workflow.ts';
@@ -54,7 +55,11 @@ async function handle(host: Host, request: IncomingMessage, response: ServerResp
   if (request.method === 'GET') return servePage(host, request, response);
   const input = await readInput(request, host.origin);
   if (!input) return response.writeHead(403).end();
-  const result = await execute(host, { ...work, cookie: session(request) }, input);
+  // The protected backend must overwrite this header at the load balancer.
+  // Never forward user-supplied X-Forwarded-For lists or persist the address.
+  const ip = request.headers['x-principle-client-ip'];
+  const clientIp = typeof ip === 'string' && isIP(ip) ? ip : undefined;
+  const result = await execute(host, { ...work, cookie: session(request), clientIp }, input);
   if (result.status === 'unavailable') console.warn('operator.accounts.denied');
   response.writeHead(result.status === 'unavailable' ? 403 : 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
 }

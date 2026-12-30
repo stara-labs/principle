@@ -190,7 +190,7 @@ function SignOut({ page }: AccessProps) {
     <p>This ends your operator session. Your Google account stays signed in.</p>
     <div className={styles.actions}>
       <button type="button" disabled={state === 'busy'} onClick={confirm}>Sign out</button>
-      {state === 'idle' && <a href="/internal/onboarding">Cancel</a>}
+      {state === 'idle' && <a href={location.hash === '#operators' ? '/internal/operators' : '/internal/onboarding'}>Cancel</a>}
     </div>
     <div role="status">{state === 'busy' && 'Signing out…'}</div>
     {state === 'failed' && <>

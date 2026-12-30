@@ -32,12 +32,13 @@ async function claim({ change, provider }: Services, viewer: Viewer, input: Inpu
 }
 
 async function reset({ change, provider }: Services, viewer: Viewer, recipient: string, op: 'forgot' | 'reset', reason = 'support', expected?: string) {
+  if (!viewer.clientIp) return op === 'forgot' ? neutral : refused;
   const action = { recipient, attempt: randomUUID(), reason, expected };
   const result = await change(viewer, { ...action, op });
   if (!result || typeof result.uid !== 'string') return op === 'forgot' ? neutral : refused;
   let sent = false;
   try {
-    await provider.reset(recipient, result.uid);
+    await provider.reset(recipient, result.uid, viewer.clientIp);
     sent = true;
   } finally {
     await change(viewer, { ...action, op: sent ? 'reset_sent' : 'reset_unknown' });
@@ -76,7 +77,7 @@ async function execute(services: Services, viewer: Viewer, input: Input) {
       return reset(services, viewer, action.recipient, op, action.reason, action.expected);
     case 'invite': case 'resend':
       return invite(services, viewer, op, input.name, action);
-    case 'renew': case 'cancel': case 'revoke': case 'suspend': case 'restore':
+    case 'withdraw': case 'renew': case 'cancel': case 'revoke': case 'suspend': case 'restore':
       return await change(viewer, { op, ...action }) ? { status: 'updated' } : refused;
     default:
       return refused;

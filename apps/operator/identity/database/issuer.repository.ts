@@ -43,12 +43,13 @@ function issuerAccess(pool: Pool) {
       if (typeof entry.uid !== 'string' || !entry.uid || typeof entry.actor !== 'string') return undefined;
       if (!['directory','principle_staging_operator_primary','principle_staging_operator_backup'].includes(entry.user)) return undefined;
       return { subject, email, uid: entry.uid, actor: entry.actor, user: entry.user,
-        setupExpiresAt: entry.setupExpiresAt ?? undefined };
+        enrollmentDeadline: entry.setupExpiresAt ?? undefined, setupExpiresAt: entry.setupExpiresAt ?? undefined };
     },
-    async issue({ actor, user, email }: OperatorBinding, digest: Buffer, authTime: number, expiresAt: number) {
+    async issue({ actor, user, email, enrollmentDeadline }: OperatorBinding, digest: Buffer, authTime: number, expiresAt: number) {
       if (!Number.isSafeInteger(authTime) || !Number.isSafeInteger(expiresAt)) return false;
       const { issue } = await statements();
-      return change(issue, [actor, user, email, digest, authTime, expiresAt]);
+      const operation = enrollmentDeadline === undefined ? 'issue' : 'enrolled:' + enrollmentDeadline;
+      return change(issue, [actor, user, email, digest, authTime, expiresAt, operation]);
     },
     async revoke({ actor, user, email }: OperatorBinding, digest: Buffer) {
       const { revoke } = await statements();

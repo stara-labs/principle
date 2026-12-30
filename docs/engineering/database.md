@@ -8,7 +8,7 @@ constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
 **After 26 Prisma migrations** the database includes 37 tables and 31 foreign keys, including the baseline.
-<!-- erd:rules b33f728d64b7b810161370df64f9112f9b8edde825d051dbaae0a5d268ea6e68 -->
+<!-- erd:rules 3fe0014328ff529c32492c50bc5ca991f74d841a84edbe33b915b60a75c1d6e0 -->
 
 Use `npm run db:status` against an approved target to check the installed history.
 

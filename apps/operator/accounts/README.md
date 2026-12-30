@@ -10,7 +10,7 @@ and acting on anyone else require a separate account manager permission and curr
 [service.ts](service.ts) loads the dedicated staging profile and connects to Cloud SQL.
 [server.ts](server.ts) checks the IAP assertion, origin and body before calling
 [workflow.ts](workflow.ts). [accounts.repository.ts](accounts.repository.ts)
-binds the parameters to [account.sql](account.sql). Only a committed reservation can
+checks the dedicated login at startup with [verify.sql](verify.sql), then binds parameters to [account.sql](account.sql). Only a committed reservation can
 reach [providers.ts](providers.ts). The invitation code is hashed for storage.
 The recipient's new password goes to the managed tenant, never to the inviter.
 
@@ -28,13 +28,14 @@ flowchart LR
     Browser["POST action"] --> Edge["Signed work identity"]
     Edge --> Decision["execute"]
     Decision --> DB["account.sql"]
+    Startup["verify.sql"] --> Access["valid_account_service"]
     DB --> Guard["account_command"]
     Decision --> Resend["Resend invitation"]
     Decision --> Google["Tenant enrollment or reset"]
     Google --> Issuer["Separate sign-in with MFA"]
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Browser entry
+    class Browser,Startup entry
 ```
 
 The query calls a protected routine. [Migration 26](../../../deploy/database/prisma/migrations/20270101000000_operator_accounts/migration.sql)

@@ -12,6 +12,7 @@ async function start() {
     throw new Error('Invalid operator identity startup');
   }
   const secret = await readFile('/var/run/operator-identity/config.json', 'utf8');
+  if (![undefined, 'enabled', 'disabled'].includes(process.env.OPERATOR_DIRECTORY)) throw new Error('Invalid directory mode');
   const profile = issuerSettings(process.env.OPERATOR_ENV, secret);
   const connector = new Connector();
   const transport = await connector.getOptions({ instanceConnectionName: profile.instance, ipType: IpAddressTypes.PRIVATE });

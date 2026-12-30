@@ -70,6 +70,11 @@ expect 'Backup activation is still a separate decision' \
 tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed && node src/migrate.ts status'
 docker cp infra/staging-admin/operator-accounts.sql "$cid:/tmp/infra/staging-admin/"
 owner_script staging-admin/operator-accounts.sql
+migration status
+sql -U postgres -c 'GRANT EXECUTE ON FUNCTION firm_access.named_operator_session(text,uuid,text,text,bytea,bigint,bigint) TO principle_staging_accounts'
+if migration status; then fail_check 'Unexpected named session grant must fail verification'; fi
+sql -U postgres -c 'REVOKE EXECUTE ON FUNCTION firm_access.named_operator_session(text,uuid,text,text,bytea,bigint,bigint) FROM principle_staging_accounts'
+migration status
 endpoint=$(docker port "$cid" 5432/tcp)
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail_check 'Expected one local disposable database'
 export FIXTURE_PORT="${endpoint##*:}" FIXTURE_PASSWORD="$fixture_password"

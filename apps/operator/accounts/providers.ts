@@ -47,10 +47,11 @@ function providers(config: Config, send: typeof fetch = fetch) {
     return localId;
   }
 
-  async function reset(email: string, uid: string) {
+  async function reset(email: string, uid: string, userIp: string) {
     const user = await lookup(email, uid);
     if (user.disabled || user.emailVerified !== true) throw new Error('Reset unavailable');
-    await google(':sendOobCode', { requestType: 'PASSWORD_RESET', email });
+    const reply = await google(':sendOobCode', { requestType: 'PASSWORD_RESET', email, userIp });
+    if (reply?.email !== email || 'oobLink' in reply || 'oobCode' in reply) throw new Error('Reset unconfirmed');
   }
 
   return { invite: invitations(config, send), enroll, reset };

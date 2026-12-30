@@ -54,3 +54,4 @@
 !apps/operator/accounts/main.tsx
 !apps/operator/accounts/index.html
 !apps/operator/accounts/Directory.module.css
+!apps/operator/accounts/verify.sql

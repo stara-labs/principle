@@ -10,7 +10,8 @@ GRANT CONNECT ON DATABASE principle_staging TO principle_staging_accounts;
 GRANT principle_access_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
 SET LOCAL ROLE principle_access_owner;
 GRANT USAGE ON SCHEMA firm_access TO principle_staging_accounts;
-GRANT EXECUTE ON FUNCTION firm_access.account_command(text,text,text,bytea,text,text,bytea,uuid,text,uuid)
+GRANT EXECUTE ON FUNCTION firm_access.valid_account_service(),
+  firm_access.account_command(text,text,text,bytea,text,text,bytea,uuid,text,uuid)
   TO principle_staging_accounts;
 GRANT EXECUTE ON FUNCTION firm_access.directory_binding(text,text)
   TO principle_staging_operator_issuer,principle_staging_operator_primary,principle_staging_operator_backup;

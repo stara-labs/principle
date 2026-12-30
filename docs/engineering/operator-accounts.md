@@ -29,11 +29,15 @@ Existing firm invitations stay on their synthetic transport. No production profi
    Route the exact `/internal/operators` path and descendants to its own private
    IAP-protected backend. Pin that backend's audience. Allow only approved work
    identities at the edge. Administrative and sign-in backends need their own
-   admission decisions. The existing two-user IAP configuration needs an approved
+   admission decisions. Configure the backend to overwrite
+   `X-Principle-Client-IP` with the verified client address, including when a header
+   already exists. Check the trusted proxy path and block direct ingress. The reset
+   handler fails closed without a single IP and passes it only to Google. The existing two-user IAP configuration needs an approved
    group or equivalent enrollment policy before onboarding additional staff without
    infrastructure edits. Do not give the application IAM delegation.
 5. Restrict the new service identity to the intended database, its own mounted
-   secret and tenant user lookup, creation, update and reset. Demonstrate effective
+   secret and tenant user lookup, creation, update and reset (including tenant-scoped
+   `firebaseauth.users.sendEmail`). Demonstrate effective
    denial outside that tenant before use. Do not grant project-wide user management.
    Configure `OPERATOR_ENV=staging` and mount `/var/run/operator-accounts/config.json`
    with environment, project, tenantId, audience, password, resendKey and sender
@@ -52,7 +56,7 @@ Open **Operators**, review the reserved address and choose **Send invitation**.
 Resend acceptance means queued for delivery. Check the controlled inbox separately.
 The recipient opens the fixed setup page under their Google work account, enters
 the one-time code within 24 hours and creates their own password. Complete
-authenticator setup within 15 minutes. Only a fresh password and TOTP sign-in
+authenticator setup within 15 minutes. Confirm Google’s recorded enrollment time falls inside that window. Only a fresh password and TOTP sign-in
 opens a session. Confirm the named backup can reach the panel and see only assigned
 firms. Verify recovery with a controlled account before real onboarding.
 
@@ -65,6 +69,9 @@ firms. Verify recovery with a controlled account before real onboarding.
   state and factor history privately before any separately reviewed repair.
   Never resend to bypass the hold. A confirmed account with an expired setup
   window can reopen setup after review. It cannot replace an enrolled factor.
+- **Stop setup** withdraws an unfinished account even while Google is processing a
+  request. A late reply cannot enable it. Reconcile provider and edge permissions
+  separately. Withdrawn setup has no ordinary restore path.
 - Reset requests invalidate current application sessions and use Google email.
   Revoke and suspension act at the application boundary. Suspension also prevents
   future session issuance. Verify provider disablement and edge removal separately

@@ -72,7 +72,7 @@ RUN echo '{"type":"module","private":true}' > package.json
 COPY --from=directory-build /app/apps/operator/accounts/dist/ directory/
 COPY apps/web/public/Inter-OFL.txt directory/Inter-OFL.txt
 COPY apps/operator/server/iap.ts server/iap.ts
-COPY apps/operator/accounts/*.ts apps/operator/accounts/account.sql accounts/
+COPY apps/operator/accounts/*.ts apps/operator/accounts/account.sql apps/operator/accounts/verify.sql accounts/
 RUN chmod -R a+rX server accounts directory
 ENV NODE_ENV=production
 USER node
