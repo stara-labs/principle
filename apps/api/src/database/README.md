@@ -68,6 +68,7 @@ flowchart LR
 | --- | --- |
 | [records.repository.ts](records.repository.ts) | `createRecordRepository` uses the [Prisma models](../../../../deploy/database/prisma/schema.prisma) through the [adapter](../db.ts). Startup and request reads share `requireReadiness`, which checks for the singleton row with ID 1. A ready database without a sample yields `null`. |
 | [read-deadline.sql](read-deadline.sql) | Set the remaining statement budget on the current read transaction. No tables or persistent settings change. |
+| [customer.repository.ts](customer.repository.ts) | `verifyCustomerLogin` checks the protected login contract. `acceptStaffHandoff` records a correlated staging handoff. |
 | [statements.ts](statements.ts) | `loadStatements` reads a repository’s fixed SQL files in parallel when the module loads. Only bound parameter values vary per call. |
 | [identifier.ts](identifier.ts) | `identifier` and `workEmail` narrow unknown values to strings with the expected UUID or address shape. They establish no identity or authority. |
 | [activation.repository.ts](activation.repository.ts) | `activationAccess` loads initial or staff invitation context, reads a label and submits verified activation with a session digest. `signIn` rotates handles for an existing membership. The [firm restoration contract](../../../../docs/engineering/firm-access-and-audit.md#fresh-authentication-after-firm-restoration-pri-53) passes the verified authentication time on initial activation too. |
@@ -81,6 +82,20 @@ firm and membership IDs. A missing scope or null result rolls back the
 transaction. For a write, the protected database function owns authorization,
 locking and the required receipt. An uncertain send uses the original
 attempt for reconciliation.
+
+## Staging access and delivery
+
+[customer-principal.sql](customer-principal.sql) confirms the active login and database.
+[customer-bindings.sql](customer-bindings.sql) checks each approved firm and
+tenant together through [customer_binding](../../../../deploy/database/prisma/migrations/20261231000000_customer_binding/migration.sql).
+The function returns a boolean without exposing a directory.
+[customer-access.sql](customer-access.sql) inspects PostgreSQL catalogs for
+the complete set of restricted logins and privileges. It changes no schema.
+[accept-staff-handoff.sql](accept-staff-handoff.sql) invokes the
+[existing handoff](../../../../deploy/database/prisma/migrations/20261222150000_staff_delivery/migration.sql).
+The function matches the offer and exact recipient before recording a sink
+acknowledgement. See the existing invitation relationships below and in the
+[database](../../../../docs/engineering/database.md).
 
 ## Protected SQL calls
 
@@ -172,6 +187,10 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
+    Startup["Verify customer roles"] --> Login["customer-principal.sql"]
+    Startup --> Check["customer-access.sql"]
+    Check --> Bindings["customer-bindings.sql"]
+    Sender["Staging sink"] --> Handoff["accept-staff-handoff.sql"]
     Issuer["Invitation issuer"] --> Issuer0["list-staff.sql, list-staff-for-firms.sql"]
     Issuer --> Issuer1["check-staff.sql, staff-delivery.sql"]
     Issuer --> Issuer2["staff-action.sql"]
@@ -181,7 +200,7 @@ flowchart LR
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Issuer,Observer entry
+    class Startup,Sender,Issuer,Observer entry
 ```
 
 | Statement | Purpose |
@@ -221,6 +240,8 @@ erDiagram
     invitations |o..o| memberships : "organization_id, invitation_id"
     memberships ||..o{ staff_invitations : "organization_id, issuer_id"
     staff_invitations |o..o| memberships : "organization_id, staff_invitation_id"
+    staff_invitations ||..o{ staff_actions : "organization_id, invitation_id"
+    staff_invitations |o..o{ staff_actions : "organization_id, target_id"
     memberships ||..o{ sessions : "organization_id, membership_id"
 ```
 

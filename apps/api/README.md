@@ -4,8 +4,8 @@
 
 The customer API starts a Node HTTP server. By default it serves health
 checks and a synthetic record. It can also serve the customer web build.
-A separate host must explicitly assemble protected onboarding and firm
-features. The [operator service](../operator/README.md) has its own entry point.
+The [private staging profile](../../infra/staging-app/README.md#managed-customer-entry)
+can register protected onboarding and firm features. The [operator service](../operator/README.md) has its own entry point.
 
 | Path | Purpose |
 | --- | --- |

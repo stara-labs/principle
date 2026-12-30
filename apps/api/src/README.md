@@ -71,6 +71,9 @@ config:
 ---
 flowchart TD
     Host["onboarding(candidate)"] --> Settings["resolveFeatures"]
+    Staging["CUSTOMER_PROFILE=staging"] --> Config["customerProfile"]
+    Config --> Login["Verify restricted logins"]
+    Login --> Routes["customerRoutes"] --> Settings
     Settings -->|"organization enabled"| Register["Register feature handlers"]
     Register --> Activation["Activation and return"]
     Register --> Home["Organization and session"]
@@ -86,11 +89,13 @@ flowchart TD
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Host entry
+    class Host,Staging entry
 ```
 
 | File | Responsibility |
 | --- | --- |
+| [customer-config.ts](customer-config.ts) | `customerProfile` validates the single staging target, bounded firm and tenant lists, browser key and separate secrets. |
+| [customer.ts](customer.ts) | `stagingCustomer` verifies private logins before registering `customerRoutes`. `workloadToken` obtains the attached identity’s short-lived credential. See [staging gates](../../../infra/staging-app/README.md#managed-customer-entry). |
 | [onboarding.ts](onboarding.ts) | `onboarding` builds an unstarted server from host settings, identity adapters, dedicated pools and the requested feature handlers. |
 | [features.ts](features.ts) | `resolveFeatures` validates settings. `rolloutFirms` supplies database scope. `entryCapabilities` derives UI actions from verified entry, rollout and, in managed mode, current firm settings. |
 | [initial-activation.ts](initial-activation.ts) | `initialActivation` handles verification, activation and return. `activationRoutes` and `memberRoutes` register the corresponding pages and APIs. |

@@ -9,10 +9,11 @@ import { SignJWT } from 'jose';
 import type { Pool } from 'pg';
 import { onboarding } from '../../../../apps/api/src/onboarding.ts';
 import type { FeatureSettings } from '../../../../apps/api/src/features.ts';
-import type { Lifecycle } from '../../../../apps/api/src/memberships.ts';
+import type { Notice } from '../../../../apps/api/src/memberships.ts';
 import type { Observation, Operation } from '../../../../apps/api/src/database/memberships.repository.ts';
 import { sessionDigest } from '../../../../apps/api/src/request-guard.ts';
-import { loopback } from '../../../../apps/api/src/server.ts';
+import { customerRoutes } from '../../../../apps/api/src/customer.ts';
+import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 import { reserveLoopback } from '../loopback.ts';
 import type { checkInitialInvitation, Login } from '../../api/initial-invitation.ts';
 import { certificate } from '../identity/certificate.ts';
@@ -213,7 +214,7 @@ type Logins = Awaited<ReturnType<typeof restrictedLogins>>;
 async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: Pool, observer: Pool) {
   const events: string[] = [];
   const includesJoinLink: boolean[] = [];
-  const notices: Parameters<Lifecycle['notify']>[0][] = [];
+  const notices: Notice[] = [];
   let verdict: Observation | 'interrupt' = 'accepted';
   const identity = identityProvider();
   const { port } = await reserveLoopback();
@@ -223,17 +224,25 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
   const all: FeatureSettings = {
     organization: true, staffInvitations: 'all', memberEntry: 'all', membershipManagement: 'all',
   };
-  function host(features: FeatureSettings) {
+  const webRoot = fileURLToPath(new URL('../../../../apps/web/dist/', import.meta.url));
+  async function restartCustomer(firms: Session[], sender: Pool) {
+    await stop();
+    const config = { browserKey: 'synthetic-key', firms: firms.map(({ firm, tenant }) => ({ id: firm, tenant })) };
+    const pools = { ...logins, issuer, observer, sender, notices: logins.noticeObserver };
+    server = createApiServer(undefined, webRoot, customerRoutes(config, pools, webRoot, origin));
+    await listen();
+  }
+  function host(features: FeatureSettings, stagingNotices = false) {
     return onboarding({
       origin, features, project, verifier: logins.verifier, home: logins.home, browserKey: 'synthetic-key',
       accessToken: async () => 'fixture', signal: event => events.push(event),
-      webRoot: fileURLToPath(new URL('../../../../apps/web/dist/', import.meta.url)),
+      webRoot,
       staff: features.staffInvitations ? { issuer, observer, send: async (_address, _reference, _action, link) => {
         includesJoinLink.push(link !== undefined);
         return 'sent';
       } } : undefined,
       memberLifecycle: { manager: logins.manager, noticeObserver: logins.noticeObserver,
-        notify: async notice => {
+        notify: stagingNotices ? 'protected-staging-sink' : async notice => {
           notices.push(notice);
           if (verdict === 'interrupt') throw new Error('synthetic notice acknowledgement loss');
           return verdict;
@@ -255,9 +264,9 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
     server.listen(port, loopback);
     await once(server, 'listening');
   }
-  async function restart(features = all) {
+  async function restart(features = all, stagingNotices = false) {
     await stop();
-    server = host(features);
+    server = host(features, stagingNotices);
     await listen();
   }
   async function close() {
@@ -274,7 +283,7 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
     throw error;
   }
 
-  return { db, origin, logins, ...teams, sign: identity.sign, ...client, events, notices, includesJoinLink, restart,
+  return { db, origin, logins, ...teams, sign: identity.sign, ...client, events, notices, includesJoinLink, restart, restartCustomer,
     setOutcome(next: Observation | 'interrupt') { verdict = next; }, close };
 }
 

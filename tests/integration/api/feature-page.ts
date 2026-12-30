@@ -136,4 +136,4 @@ async function featurePage(t: TestContext, scenario: Scenario, driver: string) {
   }
 }
 
-export { featurePage };
+export { featurePage, openPanel };

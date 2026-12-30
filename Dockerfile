@@ -22,6 +22,7 @@ RUN node_modules/.bin/prisma generate --schema deploy/database/prisma && \
 FROM prisma-client AS database-tools
 ENV NODE_ENV=production
 COPY apps/api/src/database-connection.ts apps/api/src/
+COPY apps/api/src/database/customer-access.sql apps/api/src/database/
 COPY deploy/database/prisma.config.ts deploy/database/
 COPY deploy/database/prisma/migrations/ deploy/database/prisma/migrations/
 COPY deploy/database/checks/ deploy/database/checks/

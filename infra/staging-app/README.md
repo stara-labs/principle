@@ -26,6 +26,7 @@ use that instance.
 | [main.tf](main.tf) | Registry, three workload identities, service, jobs, smoke invocation grant and retirement of the original database. |
 | [database-access.tf](database-access.tf) | Pairs each workload with its own database secret and limits its connector to the required instance. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [customer-grants.sql](customer-grants.sql) | Optional protected customer functions only. See [managed customer entry](#managed-customer-entry). |
 | [bootstrap-roles.sql](bootstrap-roles.sql) | Creates the two database roles with login disabled and limits public access. |
 | [verify-onboarding-owner.sql](verify-onboarding-owner.sql) | Checks the signed-off database and owner OIDs inside each owner transaction. |
 | [prepare-onboarding.sql](prepare-onboarding.sql) | Prepares roles and temporary migration grants on an empty staging database. |
@@ -74,11 +75,12 @@ flowchart TD
     Configure["configure-migration-access.sql"] -->|Once per database| Check
     Check -->|Verify owner and database| DB["Private Prisma database"]
     Service --> Runtime["Runtime role"] --> DB
+    Grants["customer-grants.sql"] -->|Optional customer setup| DB
     Migration --> Migrator["Migrator role"] --> DB
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class App,Tools,Roles,Prepare,Retire,Configure entry
+    class App,Tools,Roles,Prepare,Retire,Configure,Grants entry
 ```
 
 The smoke job has no database secret. The owner scripts create no tables.
@@ -372,3 +374,75 @@ require no planned change to the service, smoke job or their access. Review any 
    Prisma-compatible revision with valid credentials. Keep the
    tools pin and ledger intact. Use forward repairs or a separately approved
    rehearsed recovery. Never use the former runner against the new database.
+
+## Managed customer entry
+
+The normal app serves the sample without this profile. The optional customer
+routes run **only** behind the protected staging edge, with synthetic data.
+Merging the image performs none of the following provisioning. Treat each
+live change as a separate approved operation and keep release rows off
+until the matching routes are qualified.
+
+1. **Before merge**, obtain approval to pause customer releases. Confirm
+   `STAGING_MAIN_RELEASE_ENABLED` is off, hold manual candidates and drain
+   queued and running releases. The previous pin fails the source check
+   because the [committed archive](../../scripts/ci/staging-migration-source.sh)
+   changes, including the shared customer access check. Follow the
+   [migration image sequence](#independent-migration-image-pri-84).
+   After merge use approved **publish-only** on the exact main SHA, review
+   the checked tools digest and source label, then approve the image-only
+   plan. Read back the actual job and match `STAGING_PRISMA_DIGEST` to
+   its full immutable reference. Verify the target, command, identity and
+   numeric secret version. Separately authorize migration 24, synthetic
+   refresh and verification rerun before provisioning. Keep the legacy
+   staff roles disconnected and preserve the previous app digest and
+   default profile for rollback. Resume automatic releases only after
+   the approved compatible candidate and serving checks pass with matching
+   pins and the intended profile. No old tools rollback after upgrade.
+2. Confirm the current private target, owner, approved roles and migration
+   history. Create the seven isolated `principle_staging_customer_` logins
+   in [the catalog check](../../apps/api/src/database/customer-access.sql)
+   with separate generated credentials and CONNECT only. Use the restricted
+   owner procedure for role administration. Apply [customer-grants.sql](customer-grants.sql)
+   as the protected migrator with SET authority over both schemas, never
+   the runtime. Use psql with the approved `expected_owner_oid` and
+   `expected_database_oid` and preserve relative includes. The transaction
+   checks effective authority before committing. Rerun the pinned migration gate.
+   Missing or partial setup blocks release. No login can delegate, read
+   application tables directly or manage operator settings.
+3. Verify an isolated Identity Platform tenant per approved synthetic firm
+   in the staging project with mandatory TOTP and controlled accounts.
+   Verify each unique firm and tenant pair in `firm_access.identity_tenants`
+   against the approved list. Startup rejects any mismatched pair.
+   Tenant changes require closing entry, draining existing sessions and
+   requalifying a cold revision. A feature withdrawal alone does not end
+   administrator access. Never reuse the operator tenant. Require
+   effective lookup only in those customer tenants, including inherited
+   permissions, with a positive and out-of-scope check. Stop if that boundary
+   cannot be proven. Restrict a separate browser key to Identity Toolkit and
+   the staging customer site. Use fresh offers if previous offers expired.
+4. Mount a pinned, restricted secret at `/var/run/customer/config.json` and set
+   `CUSTOMER_PROFILE=staging` on a private no-traffic candidate. Use the
+   [validated fields](../../apps/api/src/customer-config.ts) for the staging
+   origin, project, instance, browserKey, delivery set to `synthetic-sink`,
+   firms (one or two id and tenant pairs), and passwords keyed by role suffix.
+   Allow for up to two connections per role in addition to the runtime pool
+   per instance. Validate capacity, the cold start and the exact deployed
+   revision, including the independent runtime database and sample checks.
+5. Verify sign-in, activation, session expiry and denial on that candidate.
+   Staff actions accept only reserved example.test addresses. A positive
+   handoff means the protected staging sink committed. The protected notice
+   ledger is the terminal sink for administrator changes. Neither sends mail.
+   Verify handoff and notice evidence independently before approving release.
+6. Follow [firm feature release and assignment](../staging-admin/README.md#verify-the-intended-panel-capabilities)
+   and confirm both firms start disabled. In the operator panel enable member
+   sign-in in both firms and enable invitations and membership management
+   in just the first. Reload and compare both protected customer sessions.
+   Verify withdrawal on the next request, including a stale mutation.
+   Keep real mail, real data and partner access outside this walkthrough.
+
+To stop, withdraw releases, revert to the previously qualified default app
+without the customer mount or profile and verify sample and route isolation.
+Drain the old revision before retiring its access. Keep compatible migration
+tools until all seven logins and grants are retired together. Verify the
+catalog and rollover again. Never downgrade the Prisma ledger.

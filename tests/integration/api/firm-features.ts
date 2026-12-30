@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import { change, withFeatures, type Feature, type Logins, type Roles, type Scenario, type Setup }
   from '../fixtures/access/firm-features.ts';
 import { command, type Session } from '../fixtures/access/lifecycle.ts';
+import { walkCustomerSettings } from './customer-settings.ts';
 import { featurePage } from './feature-page.ts';
 
 async function roleBoundaries(t: TestContext, setup: Setup, logins: Logins, roles: Roles) {
@@ -181,6 +182,9 @@ async function checkFirmFeatures(t: TestContext, db: Pool, roles: Roles, logins:
     await memberAccess(t, scenario);
     if (process.env.INVITE_BROWSER) await featurePage(t, scenario, process.env.INVITE_BROWSER);
     await staffAccess(t, scenario);
+    if (process.env.INVITE_BROWSER) {
+      await walkCustomerSettings(t, scenario, roles.sender, process.env.INVITE_BROWSER);
+    }
     await db.query('UPDATE firm_access.operator_sessions SET revoked_at=now() WHERE digest=$1', [scenario.operator.panel.digest]);
     await t.test('firm features / revoked operator read denied', async () =>
       assert.equal((await scenario.operator.read()).status, 403));

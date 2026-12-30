@@ -40,7 +40,7 @@ async function endSession(access: ReturnType<typeof organizationAccess>, request
   return access.logout(digest, member);
 }
 
-// Only the disposable composition supplies this restricted database principal.
+// The protected host supplies this restricted database principal.
 function organization(origin: string, pool: Pool, signal: Signal, features: Features,
   endIfCutOff?: EndIfCutOff): Handler {
   const access = organizationAccess(pool, features.memberEntry);

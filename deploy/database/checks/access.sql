@@ -41,13 +41,20 @@ SELECT (SELECT count(*) = 2 FROM namespaces)
             AND has_function_privilege(g.grantee,entry.oid,'EXECUTE'))))
       OR g.proname IN ('assign_synthetic','retire_synthetic','verification_session','eligible_invitation')
       OR g.proname IN ('restricted_operator_login','provision','seal_restoration','await_restoration_commit','rotate_session','member_included',
-        'feature_enabled','feature_session','assigned_firms','included_feature','member_directory',
-        'membership_ended','change_membership','refresh_access_version','fresh_membership_proof',
-        'retire_member_offers','observe_membership_notice')
+        'feature_enabled','feature_session','assigned_firms','included_feature','refresh_access_version','fresh_membership_proof','retire_member_offers')
+      OR (g.proname IN ('member_directory','membership_ended','change_membership')
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_manager'))
+      OR (g.proname = 'customer_binding'
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_verifier'))
+      OR (g.proname = 'observe_membership_notice'
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_notices'))
       OR (g.proname IN ('pending_staff_for_session','pending_staff','staff_delivery')
-        AND g.grantee <> 'principle_staff_issuer'::regrole)
+        AND g.grantee <> 'principle_staff_issuer'::regrole
+        AND (g.proname = 'pending_staff_for_session'
+          OR g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_issuer')))
       OR (g.oid IN (SELECT oid FROM audit_writers) AND g.grantee <> 'principle_access_owner'::regrole)
       OR (g.proname IN ('panel_features','panel_set_feature','organization_features')
+        AND (g.proname <> 'organization_features' OR g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_home'))
         AND NOT EXISTS (
           SELECT FROM routines entry WHERE entry.proname = CASE g.proname
             WHEN 'organization_features' THEN 'organization_entry_with_members' ELSE 'operator_binding' END

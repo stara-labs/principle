@@ -9,7 +9,7 @@ const read = managedAccounts(key.project, async () => 'fixture');
 
 for (const [reason, users] of Object.entries({
   absent: [], ambiguous: [user, user], disabled: [{ ...user, disabled: true }],
-  unknown: [{ ...user, disabled: undefined }], unverified: [{ ...user, emailVerified: false }],
+  malformed: [{ ...user, disabled: 'false' }], unknown: [{ ...user, disabled: null }], unverified: [{ ...user, emailVerified: false }],
   tenant: [{ ...user, tenantId: 'south' }], subject: [{ ...user, localId: 'other' }],
   cutoff: [{ ...user, validSince: '0' }],
 })) {
@@ -18,6 +18,11 @@ for (const [reason, users] of Object.entries({
     assert.equal(await read(key, t.signal), null);
   });
 }
+
+test('account lookup normalizes an omitted enabled-account flag', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ users: [{ ...user, disabled: undefined }] }));
+  assert.equal((await read(key, t.signal))?.disabled, false);
+});
 
 test('another project never requests credentials', async t => {
   const credentials = t.mock.fn(async () => 'fixture');

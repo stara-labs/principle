@@ -9,12 +9,12 @@
   },
   "dependencies": {
     "@google-cloud/cloud-sql-connector": "1.13.1",
-    "pg": "^8.16.3",
     "@prisma/adapter-pg": "7.10.1",
-    "@prisma/client": "7.10.1"
+    "@prisma/client": "7.10.1",
+    "jose": "6.3.1",
+    "pg": "^8.16.3"
   },
   "devDependencies": {
-    "@types/pg": "^8.15.5",
-    "jose": "6.3.1"
+    "@types/pg": "^8.15.5"
   }
 }

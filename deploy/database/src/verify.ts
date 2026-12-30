@@ -32,9 +32,10 @@ async function fingerprint(name: 'catalog' | 'grants') {
   };
 }
 
-const [target, authority, history, verifyCatalog, verifyGrants, checks, readiness] = await Promise.all([
+const [target, authority, history, verifyCatalog, verifyGrants, customerAccess, checks, readiness] = await Promise.all([
   checkFile('target.sql'), checkFile('migration-access.sql'), checkFile('history.sql'),
   fingerprint('catalog'), fingerprint('grants'),
+  readFile(new URL('../../../apps/api/src/database/customer-access.sql', import.meta.url), 'utf8'),
   Promise.all(['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile)),
   checkFile('readiness.sql'),
 ]);
@@ -66,6 +67,7 @@ async function pendingMigrations(db: Database) {
 
 async function verifyPermissions(db: Database) {
   await verifyGrants(db);
+  await db.query(customerAccess);
   for (const check of checks) {
     const { rows: [state] } = await db.query(check);
     requireState(state.valid === true);

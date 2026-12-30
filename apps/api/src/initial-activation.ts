@@ -108,7 +108,7 @@ function replyToActivation(response: ServerResponse, { label, session }: Result)
   response.writeHead(204).end();
 }
 
-// Only composed by an authenticated identity host. No route in the serving CLI.
+// Only the protected host composes these routes. Default startup leaves them off.
 // The protected activation transaction owns the durable success receipt.
 function initialActivation(origin: string, verifier: Pool, account: AccountReader, signal: Signal,
   browserKey?: string, project?: string, memberEntry?: FirmEntitlement): Handler {

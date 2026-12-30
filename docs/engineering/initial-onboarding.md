@@ -104,8 +104,8 @@ acquisition and lookup share one three-second account deadline. The host
 must pass the supplied abort signal through to the token request and stop
 work on cancellation. Verify this with the actual provider before enablement.
 
-Keep service credentials and user tokens out of URLs. Customer startup does
-not install these routes. The default Docker image omits this server.
+Keep service credentials and user tokens out of URLs. The image includes
+the customer handlers. Only protected staging startup registers them.
 
 The upstream identity owner must pre-provision the intended account, verify
 mailbox ownership and support password setup. Disable public signup and use
@@ -240,9 +240,9 @@ that restoring a revoked membership cannot renew its session.
   exposure. Collect design partner feedback only during separately
   authorized onboarding. Preflight requires no partner participation.
 
-Only the loopback test supplies a dedicated entry login and the optional
-handlers. The serving image includes inactive customer
-browser assets. It excludes the entry handler, migration CLI and migrations.
+The customer image packages the handlers and assets, without migration
+tools or migrations. The [protected staging profile](../../infra/staging-app/README.md#managed-customer-entry)
+checks its dedicated logins before registering routes. Ordinary startup leaves them off.
 Installing the schema does not register entry routes or provision a user account.
 
 Run the [disposable rehearsal and internal qualification walkthrough](qualification.md) before candidate review.
@@ -338,8 +338,8 @@ Engineering owns the default-off `membershipManagement` rollout for PRI-39.
 The [protected candidate](../../apps/api/src/onboarding.ts) requires organization
 entry, the [membership routines](../../deploy/database/prisma/migrations/20261222180000_membership_actions/migration.sql) and restricted roles,
 separate manager and observer pools and a trusted firm notification adapter.
-Only the disposable rehearsal provides these dependencies. The shared web
-bundle contains the UI. The customer service excludes the handlers.
+The protected staging profile uses a committed audit sink for notices.
+External notification qualification remains separate. The default listener leaves these routes off.
 
 For a synthetic firm set
 `features: { organization: true, membershipManagement: [firm] }`.
