@@ -40,7 +40,9 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`confirm-staff-send.sql`](../../apps/api/src/database/confirm-staff-send.sql) — `firm_access.finish_staff_send`
 - [`continue-session.sql`](../../apps/api/src/database/continue-session.sql) — `firm_access.continue_session`
 - [`customer-access.sql`](../../apps/api/src/database/customer-access.sql)
-- [`customer.repository.ts`](../../apps/api/src/database/customer.repository.ts) — `acceptStaffHandoff`, `verifyCustomerLogin`
+- [`customer-bindings.sql`](../../apps/api/src/database/customer-bindings.sql) — `firm_access.customer_binding`
+- [`customer-principal.sql`](../../apps/api/src/database/customer-principal.sql)
+- [`customer.repository.ts`](../../apps/api/src/database/customer.repository.ts) — `acceptStaffHandoff`, `verifyCustomerBindings`, `verifyCustomerLogin`
 - [`deny-staff-action.sql`](../../apps/api/src/database/deny-staff-action.sql) — `firm_access.staff_action`
 - [`deny-staff-check.sql`](../../apps/api/src/database/deny-staff-check.sql) — `firm_access.pending_staff`
 - [`end-session.sql`](../../apps/api/src/database/end-session.sql) — `firm_access.end_session`
@@ -209,7 +211,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`.terraform.lock.hcl`](../../infra/staging-app/.terraform.lock.hcl)
 - [`bootstrap-roles.sql`](../../infra/staging-app/bootstrap-roles.sql)
 - [`configure-migration-access.sql`](../../infra/staging-app/configure-migration-access.sql)
-- [`customer-grants.sql`](../../infra/staging-app/customer-grants.sql) — `firm_access.accept_staff`, `firm_access.accept_staff_handoff`, `firm_access.activate`, `firm_access.change_membership`, `firm_access.continue_session`, `firm_access.end_session`, `firm_access.finish_staff_send`, `firm_access.initial_context`, `firm_access.initial_label`, `firm_access.member_directory`, `firm_access.membership_ended`, `firm_access.organization_features`, `firm_access.own_profile`, `firm_access.pending_staff`, `firm_access.reconcile_staff_send`, `firm_access.session_time`, `firm_access.sign_in_with_members`, `firm_access.staff_action`, `firm_access.staff_context`, `firm_access.staff_delivery`, `protected_audit.observe_membership_notice`
+- [`customer-grants.sql`](../../infra/staging-app/customer-grants.sql) — `firm_access.accept_staff`, `firm_access.accept_staff_handoff`, `firm_access.activate`, `firm_access.change_membership`, `firm_access.continue_session`, `firm_access.customer_binding`, `firm_access.end_session`, `firm_access.finish_staff_send`, `firm_access.initial_context`, `firm_access.initial_label`, `firm_access.member_directory`, `firm_access.membership_ended`, `firm_access.organization_features`, `firm_access.own_profile`, `firm_access.pending_staff`, `firm_access.reconcile_staff_send`, `firm_access.session_time`, `firm_access.sign_in_with_members`, `firm_access.staff_action`, `firm_access.staff_context`, `firm_access.staff_delivery`, `protected_audit.observe_membership_notice`
 - [`database-access.tf`](../../infra/staging-app/database-access.tf)
 - [`main.tf`](../../infra/staging-app/main.tf)
 - [`prepare-onboarding.sql`](../../infra/staging-app/prepare-onboarding.sql)

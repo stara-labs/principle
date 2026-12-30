@@ -104,8 +104,8 @@ acquisition and lookup share one three-second account deadline. The host
 must pass the supplied abort signal through to the token request and stop
 work on cancellation. Verify this with the actual provider before enablement.
 
-Keep service credentials and user tokens out of URLs. Customer startup does
-not install these routes. The default Docker image omits this server.
+Keep service credentials and user tokens out of URLs. The image includes
+the customer handlers. Only protected staging startup registers them.
 
 The upstream identity owner must pre-provision the intended account, verify
 mailbox ownership and support password setup. Disable public signup and use

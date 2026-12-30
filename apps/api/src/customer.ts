@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { Connector, IpAddressTypes } from '@google-cloud/cloud-sql-connector';
 import pg from 'pg';
 import { customerProfile, instance, origin, project, roles, type CustomerProfile, type Role } from './customer-config.ts';
-import { acceptStaffHandoff, verifyCustomerLogin } from './database/customer.repository.ts';
+import { acceptStaffHandoff, verifyCustomerBindings, verifyCustomerLogin } from './database/customer.repository.ts';
 import { onboardingRoutes } from './onboarding.ts';
 
 type CustomerPools = Record<Role, pg.Pool>;
@@ -63,6 +63,7 @@ async function stagingCustomer(webRoot: string | undefined, target: string | und
       pools[role] = pool;
       await verifyCustomerLogin(pool, user);
     }));
+    await verifyCustomerBindings(pools.verifier, project, config.firms);
     return { routes: customerRoutes(config, pools, webRoot), close };
   } catch (error) {
     await close();

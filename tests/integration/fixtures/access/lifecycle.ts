@@ -232,7 +232,7 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
     server = createApiServer(undefined, webRoot, customerRoutes(config, pools, webRoot, origin));
     await listen();
   }
-  function host(features: FeatureSettings) {
+  function host(features: FeatureSettings, stagingNotices = false) {
     return onboarding({
       origin, features, project, verifier: logins.verifier, home: logins.home, browserKey: 'synthetic-key',
       accessToken: async () => 'fixture', signal: event => events.push(event),
@@ -242,7 +242,7 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
         return 'sent';
       } } : undefined,
       memberLifecycle: { manager: logins.manager, noticeObserver: logins.noticeObserver,
-        notify: async notice => {
+        notify: stagingNotices ? 'protected-staging-sink' : async notice => {
           notices.push(notice);
           if (verdict === 'interrupt') throw new Error('synthetic notice acknowledgement loss');
           return verdict;
@@ -264,9 +264,9 @@ async function lifecycleFixture(db: Pool, setup: Setup, logins: Logins, issuer: 
     server.listen(port, loopback);
     await once(server, 'listening');
   }
-  async function restart(features = all) {
+  async function restart(features = all, stagingNotices = false) {
     await stop();
-    server = host(features);
+    server = host(features, stagingNotices);
     await listen();
   }
   async function close() {

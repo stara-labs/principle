@@ -78,14 +78,18 @@ function senderForFirm({ origin, memberEntry, send }: Invitations, firm: string)
   return { origin, send, rollout: memberEntry };
 }
 
+function permittedTarget(deps: Invitations, available: FirmEntitlement, command: Command) {
+  if (!available.includes(command.firm.toLowerCase())) return false;
+  return !('email' in command) || deps.permittedAddress?.(command.email) !== false;
+}
+
 async function executeCommand(deps: Invitations, available: FirmEntitlement,
   token: string | undefined, digest: Buffer, command: Command) {
   const { issuer, observer } = deps;
   const { firm, requestId } = command;
   // The requested firm can only narrow access. SQL independently matches the
   // exact firm to the session under lock, including on a replay.
-  const excludedAddress = 'email' in command && deps.permittedAddress?.(command.email) === false;
-  if (excludedAddress || !available.includes(firm.toLowerCase())) {
+  if (!permittedTarget(deps, available, command)) {
     // Match each operation's existing response to database unavailability.
     if (command.operation === 'check') await recordInvitationDenial(issuer, digest, 'check');
     else await recordInvitationDenial(issuer, digest, command.operation).catch(() => null);

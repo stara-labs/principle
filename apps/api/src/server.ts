@@ -167,6 +167,14 @@ function createApiServer(
   return server;
 }
 
+async function configuredCustomer(webRoot?: string, target?: string) {
+  const mode = process.env.CUSTOMER_PROFILE;
+  if (mode === undefined) return;
+  if (mode !== 'staging') throw new Error('Unexpected customer profile');
+  const { stagingCustomer } = await import('./customer.ts');
+  return stagingCustomer(webRoot, target);
+}
+
 async function start() {
   try {
     const { DATABASE_URL, CLOUD_SQL_INSTANCE, WEB_ROOT } = process.env;
@@ -179,11 +187,7 @@ async function start() {
       });
       database = await prepareDatabase(pool, close);
     }
-    const mode = process.env.CUSTOMER_PROFILE;
-    if (mode !== undefined && mode !== 'staging') throw new Error('Unexpected customer profile');
-    const customer = mode === 'staging'
-      ? await (await import('./customer.ts')).stagingCustomer(WEB_ROOT, CLOUD_SQL_INSTANCE)
-      : undefined;
+    const customer = await configuredCustomer(WEB_ROOT, CLOUD_SQL_INSTANCE);
     const server = createApiServer(database, WEB_ROOT, customer?.routes);
     if (customer) server.once('close', () => { void customer.close(); });
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {

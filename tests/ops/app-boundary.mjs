@@ -94,7 +94,7 @@ const statementNames = [
   'member-directory', 'membership-ended', 'observe-membership-notice', 'organization-entry-with-members',
   'organization-entry', 'organization-features', 'own-profile', 'sign-in-with-members',
   'sign-in', 'staff-context',
-  'read-deadline', 'session-time', 'continue-session', 'request-context', 'deny-staff-check', 'deny-staff-action',
+  'customer-principal', 'customer-bindings', 'read-deadline', 'session-time', 'continue-session', 'request-context', 'deny-staff-check', 'deny-staff-action',
   'staff-action', 'list-staff', 'list-staff-for-firms', 'staff-delivery', 'check-staff',
   'finish-staff-send', 'confirm-staff-send', 'reconcile-staff-send',
 ];

@@ -453,7 +453,7 @@ Disabled. The Prisma migrations separate
 and [protected audit](../../deploy/database/prisma/migrations/20261222070000_audit_staff/migration.sql).
 The issuer, observer and sender receive separate function permissions.
 PRI-40 alone enables no public route, account creation or acceptance.
-Only the disposable host supplies a sender.
+The [staging profile](../../infra/staging-app/README.md#managed-customer-entry) supplies a restricted sink. No customer mail is sent.
 
 Use `issueStaffInvitation` with separate trusted autocommit pools. Only the
 issuer executes `staff_action` and only the delivery observer executes

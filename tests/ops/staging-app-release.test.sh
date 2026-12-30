@@ -152,7 +152,7 @@ grep -Fq 'bash scripts/ci/staging-migration-source.sh build' .github/workflows/s
 echo 'Publish-only verifies the packaged upgrade path'
 grep -Fq 'bash tests/ops/migration-upgrade.test.sh' .github/workflows/staging-app.yml
 DATABASE_TOOLS_IMAGE=principle-database-tools:checked bash scripts/ci/staging-migration-source.sh build
-for input in package-lock.json deploy/database/checks/target.sql deploy/database/src/migrate.ts; do
+for input in package-lock.json apps/api/src/database/customer-access.sql deploy/database/checks/target.sql deploy/database/src/migrate.ts; do
   grep -Fxq "$input" "$tmp/migration-inputs" || { echo "Omitted tools input: $input" >&2; exit 1; }
 done
 grep -Eq '^deploy/database/prisma/migrations/[^/]+/migration.sql$' "$tmp/migration-inputs"

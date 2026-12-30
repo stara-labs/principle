@@ -7,7 +7,7 @@ The [migration history](../../deploy/database/prisma/migrations/) also enforces 
 constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**After 23 Prisma migrations** the database includes 35 tables and 31 foreign keys, including the baseline.
+**After 24 Prisma migrations** the database includes 35 tables and 31 foreign keys, including the baseline.
 <!-- erd:rules fd74ec82037966815de1cdd6bd0778c483ec1485588df24cfb8e589b3e5b03fb -->
 
 Use `npm run db:status` against an approved target to check the installed history.

@@ -6,6 +6,7 @@ import { checkStaleRestore } from './stale-restore.ts';
 import { checkFirmContainment } from './firm-containment.ts';
 import type { Login } from './initial-invitation.ts';
 import { privileged, removeActive } from './lifecycle/administrator.ts';
+import { stagingNotices } from './lifecycle/staging-notices.ts';
 import { concurrency } from './lifecycle/concurrency.ts';
 import { ordinary } from './lifecycle/member.ts';
 import { rollout } from './lifecycle/rollout.ts';
@@ -29,6 +30,7 @@ async function checkLifecycle(t: TestContext, db: Pool, runner: Pool, login: Log
       const { membershipPage } = await import('./membership-page.ts');
       await membershipPage(t, fixture, process.env.INVITE_BROWSER);
     }
+    await stagingNotices(t, fixture);
     await checkStaleRestore(t, fixture, setup, snapshot);
   } finally {
     await fixture.close();

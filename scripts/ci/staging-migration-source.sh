@@ -6,6 +6,7 @@ set -euo pipefail
 inputs=(
   Dockerfile .dockerignore package.json package-lock.json
   apps/api/package.json apps/web/package.json apps/api/src/database-connection.ts
+  apps/api/src/database/customer-access.sql
   deploy/database/package.json deploy/database/prisma.config.ts
   deploy/database/prisma deploy/database/checks deploy/database/src
 )

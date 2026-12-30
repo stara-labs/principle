@@ -35,6 +35,12 @@ function requireIdentity({ project, browserKey, webRoot, accessToken, signal }: 
   }
 }
 
+function requireLifecycle(config?: Lifecycle): asserts config is Lifecycle {
+  if (config?.notify !== 'protected-staging-sink' && typeof config?.notify !== 'function') {
+    throw new Error('Membership notification unavailable');
+  }
+}
+
 // Only a protected host can construct this application. Resolve one immutable
 // rollout before accepting a request, independently of ordinary API startup.
 function onboardingRoutes(candidate: Candidate) {
@@ -51,7 +57,7 @@ function onboardingRoutes(candidate: Candidate) {
   let lifecycle;
   if (features.membershipManagement) {
     const config = candidate.memberLifecycle;
-    if (config?.notify !== 'protected-staging-sink' && typeof config?.notify !== 'function') throw new Error('Membership notification unavailable');
+    requireLifecycle(config);
     pools.push(config.manager, config.noticeObserver);
     requireSeparatePools(pools);
     lifecycle = memberLifecycle(config, features.membershipManagement, origin, project, account, signal);

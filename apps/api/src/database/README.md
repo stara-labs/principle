@@ -85,6 +85,10 @@ attempt for reconciliation.
 
 ## Staging access and delivery
 
+[customer-principal.sql](customer-principal.sql) confirms the active login and database.
+[customer-bindings.sql](customer-bindings.sql) checks each approved firm and
+tenant together through [customer_binding](../../../../deploy/database/prisma/migrations/20261231000000_customer_binding/migration.sql).
+The function returns a boolean without exposing a directory.
 [customer-access.sql](customer-access.sql) inspects PostgreSQL catalogs for
 the complete set of restricted logins and privileges. It changes no schema.
 [accept-staff-handoff.sql](accept-staff-handoff.sql) invokes the
@@ -183,7 +187,9 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
-    Startup["Verify customer roles"] --> Check["customer-access.sql"]
+    Startup["Verify customer roles"] --> Login["customer-principal.sql"]
+    Startup --> Check["customer-access.sql"]
+    Check --> Bindings["customer-bindings.sql"]
     Sender["Staging sink"] --> Handoff["accept-staff-handoff.sql"]
     Issuer["Invitation issuer"] --> Issuer0["list-staff.sql, list-staff-for-firms.sql"]
     Issuer --> Issuer1["check-staff.sql, staff-delivery.sql"]

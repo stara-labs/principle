@@ -68,8 +68,8 @@ async function withFeatures(db: Pool, roles: Roles, logins: Logins, previous: Se
       await db.query('DELETE FROM firm_access.firm_features WHERE organization_id=ANY($1)',
         [[north.firm, south.firm, unassigned]]);
       await configure(db, setup.actor, north.firm, south.firm);
-      // Cut over to the new host once. All subsequent changes and denials
-      // run on these same two listeners with the original session handles.
+      // Exercise withdrawals on a single listener with existing sessions
+      // before the separate staging composition walkthrough.
       await customer.restart({ organization: true, managed: true,
         staffInvitations: 'all', memberEntry: 'all', membershipManagement: 'all' });
       await run({ operator, customer, north, south, member, unassigned, actor: setup.actor });

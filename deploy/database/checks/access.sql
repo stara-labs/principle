@@ -44,6 +44,8 @@ SELECT (SELECT count(*) = 2 FROM namespaces)
         'feature_enabled','feature_session','assigned_firms','included_feature','refresh_access_version','fresh_membership_proof','retire_member_offers')
       OR (g.proname IN ('member_directory','membership_ended','change_membership')
         AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_manager'))
+      OR (g.proname = 'customer_binding'
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_verifier'))
       OR (g.proname = 'observe_membership_notice'
         AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_customer_notices'))
       OR (g.proname IN ('pending_staff_for_session','pending_staff','staff_delivery')

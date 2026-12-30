@@ -383,23 +383,40 @@ Merging the image performs none of the following provisioning. Treat each
 live change as a separate approved operation and keep release rows off
 until the matching routes are qualified.
 
-1. Publish and pin compatible database tools first. Pause releases during
-   setup. Keep the legacy staff roles disconnected and the sample runtime
-   unchanged. The prior tools reject the new grants. Preserve the previous
-   app digest and its default profile for service rollback.
+1. **Before merge**, obtain approval to pause customer releases. Confirm
+   `STAGING_MAIN_RELEASE_ENABLED` is off, hold manual candidates and drain
+   queued and running releases. The previous pin fails the source check
+   because the [committed archive](../../scripts/ci/staging-migration-source.sh)
+   changes, including the shared customer access check. Follow the
+   [migration image sequence](#independent-migration-image-pri-84).
+   After merge use approved **publish-only** on the exact main SHA, review
+   the checked tools digest and source label, then approve the image-only
+   plan. Read back the actual job and match `STAGING_PRISMA_DIGEST` to
+   its full immutable reference. Verify the target, command, identity and
+   numeric secret version. Separately authorize migration 24, synthetic
+   refresh and verification rerun before provisioning. Keep the legacy
+   staff roles disconnected and preserve the previous app digest and
+   default profile for rollback. Resume automatic releases only after
+   the approved compatible candidate and serving checks pass with matching
+   pins and the intended profile. No old tools rollback after upgrade.
 2. Confirm the current private target, owner, approved roles and migration
    history. Create the seven isolated `principle_staging_customer_` logins
    in [the catalog check](../../apps/api/src/database/customer-access.sql)
    with separate generated credentials and CONNECT only. Use the restricted
    owner procedure for role administration. Apply [customer-grants.sql](customer-grants.sql)
    as the protected migrator with SET authority over both schemas, never
-   the runtime. Verify the full set and rerun the pinned migration gate.
+   the runtime. Use psql with the approved `expected_owner_oid` and
+   `expected_database_oid` and preserve relative includes. The transaction
+   checks effective authority before committing. Rerun the pinned migration gate.
    Missing or partial setup blocks release. No login can delegate, read
    application tables directly or manage operator settings.
 3. Verify an isolated Identity Platform tenant per approved synthetic firm
    in the staging project with mandatory TOTP and controlled accounts.
    Verify each unique firm and tenant pair in `firm_access.identity_tenants`
-   against the approved list. Never reuse the operator tenant. Require
+   against the approved list. Startup rejects any mismatched pair.
+   Tenant changes require closing entry, draining existing sessions and
+   requalifying a cold revision. A feature withdrawal alone does not end
+   administrator access. Never reuse the operator tenant. Require
    effective lookup only in those customer tenants, including inherited
    permissions, with a positive and out-of-scope check. Stop if that boundary
    cannot be proven. Restrict a separate browser key to Identity Toolkit and

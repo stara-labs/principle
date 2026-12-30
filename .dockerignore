@@ -35,6 +35,8 @@
 !apps/api/src/database/activation.repository.ts
 !apps/api/src/database/change-membership.sql
 !apps/api/src/database/customer-access.sql
+!apps/api/src/database/customer-bindings.sql
+!apps/api/src/database/customer-principal.sql
 !apps/api/src/database/customer.repository.ts
 !apps/api/src/database/end-session.sql
 !apps/api/src/database/initial-context.sql

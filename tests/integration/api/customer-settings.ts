@@ -65,6 +65,10 @@ async function walkCustomerSettings(t: TestContext, scenario: Scenario, sender: 
       assert.equal((await customer.post('admin/invitations', north, {
         operation: 'issue', requestId: randomUUID(), firm: north.firm, email: 'person@example.org',
       })).status, 409));
+    await t.test('customer / refused address created no offer', async () =>
+      assert.equal((await customer.db.query(
+        'SELECT FROM firm_access.staff_invitations WHERE organization_id=$1 AND work_email=$2',
+        [north.firm, 'person@example.org'])).rowCount, 0));
     const reference = await customer.issue(north, 'colleague@example.test');
     const receipt = await customer.db.query('SELECT sender_ack_at IS NOT NULL AS accepted FROM firm_access.staff_actions WHERE invitation_id=$1', [reference]);
     await t.test('customer / exact invitation handoff persisted in staging sink', () =>
