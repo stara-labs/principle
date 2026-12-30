@@ -1,7 +1,8 @@
 import type { PrismaClient } from '@prisma/client';
 
 type ReadModels = Pick<PrismaClient, 'databaseReadiness' | 'syntheticRecord'>;
-type ReadSnapshot = <T>(read: (models: ReadModels, checkDeadline: () => void) => Promise<T>) => Promise<T>;
+type RecordRead<T> = (models: ReadModels, checkDeadline: () => void) => Promise<T>;
+type ReadSnapshot = <T>(read: RecordRead<T>) => Promise<T>;
 
 const sampleRecordKey = 'sample-return';
 
@@ -33,4 +34,4 @@ function createRecordRepository(readSnapshot: ReadSnapshot) {
 }
 
 export { createRecordRepository, requireReadiness, sampleRecordKey };
-export type { ReadModels };
+export type { ReadModels, RecordRead };

@@ -29,7 +29,7 @@ config:
 ---
 flowchart TD
     Start["npm start in apps/api"] --> Main["server.ts"]
-    Main -->|"optional database"| DB["openDatabasePool → createDatabase"]
+    Main -->|"optional database"| DB["openDatabasePool → prepareDatabase"]
     Main -->|"optional web root"| Server["createApiServer"]
     DB --> Server
     Host["Protected host only"] -->|"settings and adapters"| Onboard["onboarding"]

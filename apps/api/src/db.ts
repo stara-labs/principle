@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { createRecordRepository, requireReadiness, sampleRecordKey, type ReadModels } from './database/records.repository.ts';
+import { createRecordRepository, requireReadiness, sampleRecordKey, type RecordRead } from './database/records.repository.ts';
 import { loadStatements } from './database/statements.ts';
 
 const statements = await loadStatements('read-deadline');
@@ -51,11 +51,7 @@ function modelsFor(connection: PoolClient) {
   return models;
 }
 
-async function readSnapshot<T>(
-  pool: Pool,
-  read: (models: ReadModels, checkDeadline: () => void) => Promise<T>,
-  budgetMs = databaseDeadlineMs,
-) {
+async function readSnapshot<T>(pool: Pool, read: RecordRead<T>, budgetMs = databaseDeadlineMs) {
   const deadline = performance.now() + budgetMs;
   const timedOut = new DatabaseDeadlineError('Database deadline exceeded');
   let timer: ReturnType<typeof setTimeout> | undefined;

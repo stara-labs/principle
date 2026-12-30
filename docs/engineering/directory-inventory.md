@@ -56,7 +56,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`own-profile.sql`](../../apps/api/src/database/own-profile.sql) — `firm_access.own_profile`
 - [`read-deadline.sql`](../../apps/api/src/database/read-deadline.sql)
 - [`reconcile-staff-send.sql`](../../apps/api/src/database/reconcile-staff-send.sql) — `firm_access.reconcile_staff_send`
-- [`records.repository.ts`](../../apps/api/src/database/records.repository.ts) — `createRecordRepository`, `requireReadiness`, `sampleRecordKey`, `type ReadModels`
+- [`records.repository.ts`](../../apps/api/src/database/records.repository.ts) — `createRecordRepository`, `requireReadiness`, `sampleRecordKey`, `type ReadModels`, `type RecordRead`
 - [`request-context.sql`](../../apps/api/src/database/request-context.sql) — `firm_access.request_context`
 - [`session-time.sql`](../../apps/api/src/database/session-time.sql) — `firm_access.session_time`
 - [`session.repository.ts`](../../apps/api/src/database/session.repository.ts) — `continueIdleSession`, `readSessionTime`, `runScopedRead`, `type ReadCapability`, `type ScopedRead`
