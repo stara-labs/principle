@@ -35,7 +35,10 @@ async function fingerprint(name: 'catalog' | 'grants') {
 const [target, authority, history, verifyCatalog, verifyGrants, checks, readiness] = await Promise.all([
   checkFile('target.sql'), checkFile('migration-access.sql'), checkFile('history.sql'),
   fingerprint('catalog'), fingerprint('grants'),
-  Promise.all(['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile)),
+  Promise.all([
+    ...['runtime.sql', 'roles.sql', 'access.sql'].map(checkFile),
+    readFile(new URL('../../../apps/api/src/database/customer-access.sql', import.meta.url), 'utf8'),
+  ]),
   checkFile('readiness.sql'),
 ]);
 

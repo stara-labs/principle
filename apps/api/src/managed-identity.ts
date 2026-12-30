@@ -13,10 +13,11 @@ function verifiedAccount(users: unknown, key: AccountKey) {
 
 // A dedicated read-only service identity supplies a short-lived OAuth token.
 // Never derive the provider origin, project or callback from request input.
-function managedAccounts(project: string, accessToken: AccessTokenSource): AccountReader {
+function managedAccounts(project: string, accessToken: AccessTokenSource, tenants?: readonly string[]): AccountReader {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) throw new Error('Invalid identity project');
   return async (key, signal) => {
     if (key.project !== project || !/^[A-Za-z0-9_-]{1,128}$/.test(key.tenant)) return null;
+    if (tenants && !tenants.includes(key.tenant)) return null;
     if (signal.aborted) return null;
     const credential = await accessToken(signal);
     if (!credential || signal.aborted) return null;

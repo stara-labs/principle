@@ -13,6 +13,8 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/api/src`](../../apps/api/src/README.md)
 
+- [`customer-config.ts`](../../apps/api/src/customer-config.ts) — `customerProfile`, `instance`, `origin`, `project`, `roles`, `type CustomerProfile`, `type Role`
+- [`customer.ts`](../../apps/api/src/customer.ts) — `customerRoutes`, `stagingCustomer`, `workloadToken`
 - [`database-connection.ts`](../../apps/api/src/database-connection.ts) — `PrivateDatabaseStartupError`, `openDatabasePool`
 - [`db.ts`](../../apps/api/src/db.ts) — `DatabaseDeadlineError`, `createDatabase`, `databaseDeadlineMs`, `prepareDatabase`, `sampleRecordKey`
 - [`features.ts`](../../apps/api/src/features.ts) — `entryCapabilities`, `resolveFeatures`, `rolloutFirms`, `type FeatureSettings`, `type Features`, `type FirmEntitlement`, `type FirmFeatures`, `type Rollout`
@@ -20,8 +22,8 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`initial-activation.ts`](../../apps/api/src/initial-activation.ts) — `activationRoutes`, `initialActivation`, `memberRoutes`, `type ActivationEvent`
 - [`invitations.ts`](../../apps/api/src/invitations.ts) — `credential`, `invitationRoutes`, `type Invitations`
 - [`managed-identity.ts`](../../apps/api/src/managed-identity.ts) — `managedAccounts`, `type AccessTokenSource`
-- [`memberships.ts`](../../apps/api/src/memberships.ts) — `memberLifecycle`, `type EndIfCutOff`, `type Lifecycle`, `type LifecycleEvent`
-- [`onboarding.ts`](../../apps/api/src/onboarding.ts) — `onboarding`
+- [`memberships.ts`](../../apps/api/src/memberships.ts) — `memberLifecycle`, `type EndIfCutOff`, `type Lifecycle`, `type LifecycleEvent`, `type Notice`
+- [`onboarding.ts`](../../apps/api/src/onboarding.ts) — `onboarding`, `onboardingRoutes`
 - [`organization.ts`](../../apps/api/src/organization.ts) — `organization`, `organizationRoutes`, `type OrganizationEvent`
 - [`request-guard.ts`](../../apps/api/src/request-guard.ts) — `continueSession`, `sessionDigest`, `sessionTime`, `withFirmAccess`
 - [`server.ts`](../../apps/api/src/server.ts) — `createApiServer`, `loopback`, `type Handler`, `type RegisterRoutes`
@@ -29,6 +31,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/api/src/database`](../../apps/api/src/database/README.md)
 
+- [`accept-staff-handoff.sql`](../../apps/api/src/database/accept-staff-handoff.sql) — `firm_access.accept_staff_handoff`
 - [`accept-staff.sql`](../../apps/api/src/database/accept-staff.sql) — `firm_access.accept_staff`
 - [`activate.sql`](../../apps/api/src/database/activate.sql) — `firm_access.activate`
 - [`activation.repository.ts`](../../apps/api/src/database/activation.repository.ts) — `activationAccess`, `signIn`
@@ -36,6 +39,8 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`check-staff.sql`](../../apps/api/src/database/check-staff.sql) — `firm_access.pending_staff`
 - [`confirm-staff-send.sql`](../../apps/api/src/database/confirm-staff-send.sql) — `firm_access.finish_staff_send`
 - [`continue-session.sql`](../../apps/api/src/database/continue-session.sql) — `firm_access.continue_session`
+- [`customer-access.sql`](../../apps/api/src/database/customer-access.sql)
+- [`customer.repository.ts`](../../apps/api/src/database/customer.repository.ts) — `acceptStaffHandoff`, `verifyCustomerLogin`
 - [`deny-staff-action.sql`](../../apps/api/src/database/deny-staff-action.sql) — `firm_access.staff_action`
 - [`deny-staff-check.sql`](../../apps/api/src/database/deny-staff-check.sql) — `firm_access.pending_staff`
 - [`end-session.sql`](../../apps/api/src/database/end-session.sql) — `firm_access.end_session`
@@ -204,6 +209,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`.terraform.lock.hcl`](../../infra/staging-app/.terraform.lock.hcl)
 - [`bootstrap-roles.sql`](../../infra/staging-app/bootstrap-roles.sql)
 - [`configure-migration-access.sql`](../../infra/staging-app/configure-migration-access.sql)
+- [`customer-grants.sql`](../../infra/staging-app/customer-grants.sql) — `firm_access.accept_staff`, `firm_access.accept_staff_handoff`, `firm_access.activate`, `firm_access.change_membership`, `firm_access.continue_session`, `firm_access.end_session`, `firm_access.finish_staff_send`, `firm_access.initial_context`, `firm_access.initial_label`, `firm_access.member_directory`, `firm_access.membership_ended`, `firm_access.organization_features`, `firm_access.own_profile`, `firm_access.pending_staff`, `firm_access.reconcile_staff_send`, `firm_access.session_time`, `firm_access.sign_in_with_members`, `firm_access.staff_action`, `firm_access.staff_context`, `firm_access.staff_delivery`, `protected_audit.observe_membership_notice`
 - [`database-access.tf`](../../infra/staging-app/database-access.tf)
 - [`main.tf`](../../infra/staging-app/main.tf)
 - [`prepare-onboarding.sql`](../../infra/staging-app/prepare-onboarding.sql)

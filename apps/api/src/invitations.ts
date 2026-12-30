@@ -15,6 +15,7 @@ type Invitations = {
   issuer: Pool;
   observer: Pool;
   send: SyntheticSender;
+  permittedAddress?: (email: string) => boolean;
   memberEntry?: FirmEntitlement;
   endIfCutOff?: EndIfCutOff;
 };
@@ -83,7 +84,8 @@ async function executeCommand(deps: Invitations, available: FirmEntitlement,
   const { firm, requestId } = command;
   // The requested firm can only narrow access. SQL independently matches the
   // exact firm to the session under lock, including on a replay.
-  if (!available.includes(firm.toLowerCase())) {
+  const excludedAddress = 'email' in command && deps.permittedAddress?.(command.email) === false;
+  if (excludedAddress || !available.includes(firm.toLowerCase())) {
     // Match each operation's existing response to database unavailability.
     if (command.operation === 'check') await recordInvitationDenial(issuer, digest, 'check');
     else await recordInvitationDenial(issuer, digest, command.operation).catch(() => null);

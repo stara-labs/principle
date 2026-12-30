@@ -12,7 +12,7 @@ type Notice = Readonly<{ firm: string; reference: string; operation: Operation }
 type Lifecycle = {
   manager: Pool;
   noticeObserver: Pool;
-  notify: (notice: Notice, signal: AbortSignal) => Promise<Observation>;
+  notify: 'protected-staging-sink' | ((notice: Notice, signal: AbortSignal) => Promise<Observation>);
 };
 type LifecycleEvent = 'membership.denied' | 'membership.unavailable' | 'membership.changed' |
   'membership.replayed' | 'membership.cutoff' | 'membership.notice.accepted' |
@@ -65,8 +65,13 @@ async function notify(config: Lifecycle, notice: Notice): Promise<Observation> {
   const deadline = AbortSignal.timeout(3000);
   let result: Observation = 'unknown';
   try {
+    const deliver = config.notify;
+    if (deliver === 'protected-staging-sink') {
+      const committed = await observeNotice(config.noticeObserver, notice.reference, 'accepted');
+      return committed ? 'accepted' : 'unknown';
+    }
     const answer = await Promise.race([
-      Promise.resolve().then(() => config.notify(Object.freeze(notice), deadline)).catch(() => null),
+      Promise.resolve().then(() => deliver(Object.freeze(notice), deadline)).catch(() => null),
       new Promise<null>(resolve => deadline.addEventListener('abort', () => resolve(null), { once: true })),
     ]);
     if (answer === 'accepted' || answer === 'failed') result = answer;
@@ -145,4 +150,4 @@ function memberLifecycle(config: Lifecycle, available: FirmEntitlement, origin: 
 }
 
 export { memberLifecycle };
-export type { EndIfCutOff, Lifecycle, LifecycleEvent };
+export type { EndIfCutOff, Lifecycle, LifecycleEvent, Notice };

@@ -5,6 +5,7 @@ trap 'printf "Failed %s at line %s\n" "${0##*/}" "$LINENO" >&2' ERR
 cd "$(dirname "$0")/../.."
 : "${PRI20_APP_IMAGE:?set packaged candidate image}"
 source tests/ops/onboarding-scripts.sh
+source tests/ops/customer-host.sh
 : "${DATABASE_TOOLS_IMAGE:?set packaged database tools image}"
 runtime=postgresql://principle_staging_runtime@127.0.0.1/principle_staging
 
@@ -211,6 +212,7 @@ verify_customer() {
       if ((await fetch(origin + "/health/ready").catch(() => null))?.ok) break;
       await new Promise(resolve => setTimeout(resolve, 500));
     }
+    if ((await fetch(origin + "/sign-in")).status !== 404) throw new Error("unexpected customer profile");
     if (!(await fetch(origin + "/health/ready")).ok ||
         (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
   '
@@ -242,6 +244,8 @@ if [[ -n "${ROLLBACK_APP_IMAGE:-}" ]]; then verify_customer "$ROLLBACK_APP_IMAGE
 check_role_drift
 check_privilege_drift
 check_schema_drift
+customer_access
+customer_listener
 migration migrate
 [[ $(ledger) == "$installed" ]] || fail_check 'Role or schema checks changed migration history'
 fixture_sql 'DELETE FROM public._prisma_migrations WHERE migration_name=(SELECT min(migration_name) FROM public._prisma_migrations)'

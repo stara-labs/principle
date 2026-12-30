@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { initialInvitations } from '../operator/approvals.ts';
 import { lifecycleFixture, type Logins, type ServerFixture, type Session, type Setup } from './lifecycle.ts';
 
-type Roles = { runner: Pool; issuer: Pool; observer: Pool };
+type Roles = { runner: Pool; issuer: Pool; sender: Pool; observer: Pool };
 type Feature = 'staffInvitations' | 'memberEntry' | 'membershipManagement';
 type Setting = { firm: string; label: string; feature: Feature; released: boolean; enabled: boolean; version: string | null };
 

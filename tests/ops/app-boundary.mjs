@@ -69,9 +69,9 @@ function imageFiles(tag, tools) {
   clean(paths);
   assert.ok(!paths.some(path => path.includes('/private/') || path.includes('scripts/operator') ||
     path.endsWith('/handoff.ts') || path.endsWith('/operator-panel.ts') || path.endsWith('/initial-invitation.ts')));
-  for (const module of ['features', 'identity', 'organization', 'initial-activation', 'database/activation.repository',
+  if (tools) for (const module of ['customer', 'customer-config', 'database/customer.repository', 'features', 'identity', 'organization', 'initial-activation', 'database/activation.repository',
     'database/organization.repository', 'managed-identity', 'onboarding', 'memberships', 'database/memberships.repository']) {
-    assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from shared images');
+    assert.ok(!paths.some(path => path.endsWith('/' + module + '.ts')), module + ' excluded from migration tools');
   }
   return { paths, resources };
 }
@@ -89,17 +89,27 @@ assert.ok(files.includes('apps/api/src/database/records.repository.ts'), 'custom
 assert.ok(!files.some(path => path.startsWith('deploy/') || path.endsWith('/migrate.ts') ||
   path.endsWith('/seed-demo.ts')), 'serving image has no deployment code');
 const statementNames = [
+  'accept-staff-handoff', 'accept-staff', 'activate', 'change-membership',
+  'customer-access', 'end-session', 'initial-context', 'initial-label',
+  'member-directory', 'membership-ended', 'observe-membership-notice', 'organization-entry-with-members',
+  'organization-entry', 'organization-features', 'own-profile', 'sign-in-with-members',
+  'sign-in', 'staff-context',
   'read-deadline', 'session-time', 'continue-session', 'request-context', 'deny-staff-check', 'deny-staff-action',
   'staff-action', 'list-staff', 'list-staff-for-firms', 'staff-delivery', 'check-staff',
   'finish-staff-send', 'confirm-staff-send', 'reconcile-staff-send',
 ];
 verifyResources(resources, statementNames.map(name => 'apps/api/src/database/' + name + '.sql'));
-for (const module of ['invitations', 'request-guard', 'staff-issue', 'database/identifier',
+for (const module of [
+  'customer-config', 'customer', 'database/activation.repository', 'database/customer.repository',
+  'database/memberships.repository', 'database/organization.repository', 'features', 'identity',
+  'initial-activation', 'managed-identity', 'memberships', 'onboarding',
+  'organization',
+  'invitations', 'request-guard', 'staff-issue', 'database/identifier',
   'database/session.repository', 'database/staff-invitations.repository']) {
   assert.ok(files.includes('apps/api/src/' + module + '.ts'), module + ' packaged for the customer API');
 }
 const imports = spawnSync('docker', [...args, '--input-type=module', '-e',
-  "await Promise.all([import('./src/invitations.ts'), import('./src/request-guard.ts'), import('./src/staff-issue.ts')]);"],
+  "await Promise.all([import('./src/customer.ts'), import('./src/invitations.ts'), import('./src/request-guard.ts'), import('./src/staff-issue.ts')]);"],
 { encoding: 'utf8', timeout: 30000 });
 assert.equal(imports.status, 0, 'customer image resolves session and invitation dependencies offline');
 if (process.argv[3]) {
@@ -108,13 +118,15 @@ if (process.argv[3]) {
   const checks = globSync('deploy/database/checks/*.sql');
   assert.ok(migrations.length, 'the Prisma history must not be empty');
   assert.ok(checks.length, 'owner and role checks are packaged');
-  verifyResources(toolResources, [...migrations, ...checks,
+  verifyResources(toolResources, [...migrations, ...checks, 'apps/api/src/database/customer-access.sql',
     'deploy/database/checks/catalog.json', 'deploy/database/checks/grants.json']);
   for (const path of ['prisma.config.ts', 'prisma/schema.prisma', 'prisma/migrations/migration_lock.toml',
     'src/migrate.ts', 'src/verify.ts', 'src/seed-demo.ts']) {
     assert.ok(tools.includes('deploy/database/' + path), 'tooling contains ' + path);
   }
-  assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')), ['apps/api/src/database-connection.ts']);
+  assert.deepEqual(tools.filter(path => path.startsWith('apps/api/src/')).sort(), [
+    'apps/api/src/database', 'apps/api/src/database-connection.ts', 'apps/api/src/database/customer-access.sql',
+  ]);
   // npm workspace metadata is shared by every installation target.
   assert.deepEqual(tools.filter(path => path.startsWith('apps/web/')), ['apps/web/package.json']);
 }

@@ -13,6 +13,7 @@ type Candidate = {
   project: string;
   browserKey: string;
   accessToken: AccessTokenSource;
+  permittedTenants?: readonly string[];
   verifier: Pool;
   home: Pool;
   staff?: Omit<Invitations, 'origin' | 'memberEntry' | 'endIfCutOff'>;
@@ -36,21 +37,21 @@ function requireIdentity({ project, browserKey, webRoot, accessToken, signal }: 
 
 // Only a protected host can construct this application. Resolve one immutable
 // rollout before accepting a request, independently of ordinary API startup.
-function onboarding(candidate: Candidate) {
+function onboardingRoutes(candidate: Candidate) {
   const features = resolveFeatures(candidate.features);
-  const { webRoot, origin, verifier, home, staff, signal, project, browserKey, accessToken } = candidate;
-  if (!features.organization) return createApiServer(undefined, webRoot);
+  const { origin, verifier, home, staff, signal, project, browserKey, accessToken } = candidate;
+  if (!features.organization) return [];
   requireIdentity(candidate);
   const pools = [verifier, home];
   requireSeparatePools(pools);
-  const account = managedAccounts(project, accessToken);
+  const account = managedAccounts(project, accessToken, candidate.permittedTenants);
   const activate = initialActivation(origin, verifier, account, signal, browserKey, project, features.memberEntry);
   // Suspending existing memberships does not require a staff entry
   // rollout or invitation delivery. Each enabled adapter gets its own login.
   let lifecycle;
   if (features.membershipManagement) {
     const config = candidate.memberLifecycle;
-    if (typeof config?.notify !== 'function') throw new Error('Membership notification unavailable');
+    if (config?.notify !== 'protected-staging-sink' && typeof config?.notify !== 'function') throw new Error('Membership notification unavailable');
     pools.push(config.manager, config.noticeObserver);
     requireSeparatePools(pools);
     lifecycle = memberLifecycle(config, features.membershipManagement, origin, project, account, signal);
@@ -65,7 +66,11 @@ function onboarding(candidate: Candidate) {
     requireSeparatePools([...pools, staff.issuer, staff.observer]);
     routes.push(invitationRoutes({ ...staff, origin, endIfCutOff, memberEntry: features.memberEntry }, features.staffInvitations));
   }
-  return createApiServer(undefined, webRoot, routes);
+  return routes;
 }
 
-export { onboarding };
+function onboarding(candidate: Candidate) {
+  return createApiServer(undefined, candidate.webRoot, onboardingRoutes(candidate));
+}
+
+export { onboarding, onboardingRoutes };
