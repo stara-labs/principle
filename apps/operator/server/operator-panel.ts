@@ -168,6 +168,16 @@ async function readCommand(request: IncomingMessage): Promise<Record<string, unk
   return body;
 }
 
+async function prepareTestFirm(body: Record<string, unknown>, host: Host, principal: Principal, reply: Reply) {
+  const { label } = body;
+  if (Object.keys(body).length !== 2 || typeof label !== 'string' || label.length > 48 ||
+      !/^[A-Za-z0-9]+( [A-Za-z0-9]+)*$/.test(label)) return reply(403);
+  const { operator, digest } = principal;
+  if (!await operator.canPrepareTestFirm()) return reply(403);
+  if (!await operator.prepareTestFirm(digest, label)) return declined(host, reply);
+  return reply(200, { prepared: true });
+}
+
 async function submit(request: IncomingMessage, host: Host, principal: Principal, target: 'onboarding' | 'features', reply: Reply) {
   if (request.method !== 'POST' || request.headers.origin !== host.origin ||
       request.headers['content-type'] !== 'application/json') return reply(403);
@@ -186,6 +196,7 @@ async function submit(request: IncomingMessage, host: Host, principal: Principal
     if (!await operator.setFeature(digest, change)) return declined(host, reply);
     return reply(200, { changed: true });
   }
+  if (body.confirm === 'prepare-test-firm') return prepareTestFirm(body, host, principal, reply);
   return submitOnboarding(host, principal, body, reply);
 }
 
@@ -197,13 +208,18 @@ async function panel(request: IncomingMessage, response: ServerResponse, host: H
   }
   // Even the HTML requires a fresh, purpose-specific MFA check under the named login.
   const { operator, digest } = principal;
-  const rows = target.purpose === 'features'
-    ? await operator.features(digest)
-    : (await operator.queue(digest)).map(publicItem);
-  if (target.kind === 'page') {
-    return await serve(response, host.webRoot, 'index.html');
+  if (target.purpose === 'features') {
+    const rows = await operator.features(digest);
+    if (target.kind === 'page') return serve(response, host.webRoot, 'index.html');
+    return reply(200, rows);
   }
-  reply(200, rows);
+  const [rows, allowed] = await Promise.all([
+    operator.queue(digest),
+    target.kind === 'api' && operator.canPrepareTestFirm(),
+  ]);
+  if (target.kind === 'page') return serve(response, host.webRoot, 'index.html');
+  if (allowed) response.setHeader('X-Principle-Test-Firms', 'allowed');
+  reply(200, rows.map(publicItem));
 }
 
 // Diagnostics must not disclose the error or change the access decision.

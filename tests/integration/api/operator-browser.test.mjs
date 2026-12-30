@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
+import { testFirmFlow } from './operator-test-firms.mjs';
 import { inviteAdministrator, verifyAfterInterruption } from './operator-invitations.mjs';
 import { confirmationCases, submitSetup, verifyExit, verifyQr, verifyRejection, watchSetup } from './operator-setup.mjs';
 import { origin, serveOperator, setupKey } from '../fixtures/operator/identity.mjs';
@@ -12,7 +13,8 @@ async function snapshot(page, state) {
   const capture = process.env.CAPTURE_OPERATOR;
   const setupState = state === 'operator-setup' || confirmationCases.some(item =>
     item.capture && state === 'operator-setup-' + item.capture);
-  if (capture !== '1' && !(capture === 'setup' && setupState)) return;
+  const testFirm = capture === 'test-firm' && state === 'operator-test-firm';
+  if (!testFirm && capture !== '1' && !(capture === 'setup' && setupState)) return;
   const root = 'docs/engineering/evidence/pri-84/';
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
@@ -306,6 +308,12 @@ async function checkBrowser(t, fixture) {
     });
   }
   await t.test('lost verification reply', child => interruptedVerification(child, browser, fixture));
+  await t.test('new test firm through the staging panel', async child => {
+    const operator = await openOperator(child, browser, fixture);
+    await operator.page.clock.install();
+    await signIn(child, operator.page);
+    await testFirmFlow(child, operator, fixture.admin, snapshot);
+  });
   await t.test('returning operator, invitation and sign-out', child => returningOperator(child, browser, fixture));
 }
 

@@ -4,6 +4,8 @@ const image = process.argv[2];
 const resources = [
   'principal.sql', 'observer.sql', 'binding.sql', 'queue.sql', 'issue.sql',
   'confirm-recipient.sql',
+  'test-firm-access.sql',
+  'prepare-test-firm.sql',
   'features.sql', 'set-feature.sql', 'receive.sql', 'observe.sql',
 ];
 assert.ok(image, 'operator image required');

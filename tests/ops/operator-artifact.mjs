@@ -8,6 +8,8 @@ const files = readdirSync(root, { recursive: true, withFileTypes: true });
 const serverFiles = ['iap.ts', 'operator-panel.ts', 'service.ts', 'database/operator.repository.ts',
   'database/principal.sql', 'database/observer.sql', 'database/binding.sql', 'database/queue.sql',
   'database/confirm-recipient.sql',
+  'database/test-firm-access.sql',
+  'database/prepare-test-firm.sql',
   'database/issue.sql', 'database/features.sql', 'database/set-feature.sql', 'database/receive.sql',
   'database/observe.sql'];
 let scripts = 0;

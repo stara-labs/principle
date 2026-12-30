@@ -18,6 +18,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
+| [test-firm-access.sql](test-firm-access.sql) | Optional primary-only delegation to queue synthetic first invitations. |
 | [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for the primary login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
@@ -91,6 +92,8 @@ flowchart TD
     Org["organizations"] --> Verify["Check firm and approval"]
     Approval["approvals"] --> Verify
     DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
+    Test["test-firm-access.sql"] -->|Grant execution only| Primary
+    Primary --> Simulate["prepare_test_firm"]
     Access["verification-access.sql"] -->|Grant execution only| Primary["Primary operator"]
     Primary --> Pending["pending_verifications"]
     Primary --> Record["confirm_recipient"]
@@ -103,7 +106,7 @@ flowchart TD
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Handoff,Invite,Org,Approval,DDL,Access,Identity entry
+    class Handoff,Invite,Org,Approval,DDL,Test,Access,Identity entry
 ```
 
 The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
@@ -218,6 +221,31 @@ grant, list transaction and browser path on PostgreSQL 17. Before admission,
 qualify intake with separately approved synthetic data, review audit access,
 retention and holds, then retire the test entries. The first sign-in can
 begin with an empty queue. No panel user receives database access.
+
+### Optional panel-created test requests
+
+This is a separate staging delegation for fictional firms. The reviewed list
+and custodian steps above still govern imported approvals and replacements.
+The panel receives neither assignment nor retirement privileges for that path.
+
+1. Obtain approval for the synthetic-only delegation before enabling it.
+   Apply [migration 23](../../deploy/database/prisma/migrations/20261230000000_panel_test_firm/migration.sql)
+   through the separately approved database release. Verify the ledger and
+   rerun with compatible tools. This creates a function with no operator grant.
+2. With a separately approved grant, use [test-firm-access.sql](test-firm-access.sql)
+   privately as the migrator with the same three independently verified OIDs
+   as [verification access](#synthetic-firm-approvals). Check only the primary
+   can execute among application logins, and rerun migration status. No service
+   credentials or general assignment access are needed by the operator.
+3. Verify [the staging panel](../../docs/engineering/initial-onboarding.md#internal-operator-panel--pri-36-and-pri-84)
+   after the approved release. Check the two distinct IDs, synthetic receipts
+   and protected assignment references. Feature assignments require separate
+   authorization. Never count this simulation as real contact verification.
+4. To withdraw the capability, separately approve revoking only execution of
+   `firm_access.prepare_test_firm(bytea,text)` from the primary via the
+   same target and owner checks. Verify the action disappears on refresh.
+   Withdrawal stops new requests. Retire existing requests separately through
+   the custodian if needed. Keep the compatible database tools in place.
 
 ## Operator failure monitoring
 

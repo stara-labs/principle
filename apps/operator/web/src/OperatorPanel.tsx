@@ -1,5 +1,6 @@
 import '@fontsource-variable/inter';
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { NewTestFirm } from './NewTestFirm';
 import styles from './OperatorPanel.module.css';
 
 type Assignment = {
@@ -50,13 +51,20 @@ function assignmentAction(item: ReviewCase) {
   };
 }
 
-async function submitAssignment(entry: ReviewCase): Promise<Outcome> {
+type Action = ReviewCase | { label: string };
+
+function command(entry: Action) {
+  if ('label' in entry) return { confirm: 'prepare-test-firm', label: entry.label };
   const { reason, confirm } = assignmentAction(entry);
+  return { key: entry.key, email: entry.email, reason, confirm };
+}
+
+async function submitAssignment(entry: Action): Promise<Outcome> {
   try {
     const result = await fetch(path, {
       ...options, method: 'POST', signal: AbortSignal.timeout(10000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: entry.key, email: entry.email, reason, confirm }),
+      body: JSON.stringify(command(entry)),
     });
     return result.status === 200 ? 'confirmed' : 'unconfirmed';
   } catch {
@@ -70,11 +78,19 @@ async function readAssignments() {
   const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error('Assignments unavailable');
   const assignments: Assignment[] = await response.json();
-  return { sentMs, assignments };
+  return { sentMs, assignments, canPrepare: response.headers.get('X-Principle-Test-Firms') === 'allowed' };
 }
 
-function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome, entry?: ReviewCase) {
+function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome, entry?: Action) {
+  if (entry && 'label' in entry) {
+    if (outcome === 'confirmed') return 'Test firm added to your queue. Verify the test address next.';
+    return 'Request unconfirmed. Check your queue for this name before adding another test firm.';
+  }
   if (entry?.verificationRequired) return verificationMessage(outcome);
+  return deliveryMessage(items, trackedKey, outcome);
+}
+
+function deliveryMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome) {
   const current = items.find(item => item.key === trackedKey);
   if ((outcome === 'unconfirmed' && !current?.delivery) || (outcome !== 'read' && !current)) {
     return 'Action unconfirmed. Check status before taking further action.';
@@ -90,53 +106,75 @@ function verificationMessage(outcome: Outcome) {
   return 'Verification response unavailable. Review the refreshed assignments before continuing.';
 }
 
-function useAssignments() {
-  const [busy, setBusy] = useState(true);
-  const [message, setMessage] = useState('Checking operator access…');
-  const { queue, setQueue } = useCurrentAssignments(setMessage);
-  const active = useRef(false);
-  const pollingPaused = useRef(false);
+function progress(entry?: Action) {
+  if (!entry) return 'Checking operator access…';
+  if ('label' in entry) return 'Adding test firm to your queue…';
+  return assignmentAction(entry).progress;
+}
+
+function stale(entry?: Action) {
+  return entry && 'key' in entry && !inWindow(entry);
+}
+
+function useQueueRequests(setBusy: (busy: boolean) => void, setMessage: (message: string) => void) {
+  const active = useRef<'poll' | 'foreground' | null>(null);
   const generation = useRef(0);
   const tracked = useRef('');
-  const status = useRef<HTMLParagraphElement>(null);
 
-  function begin(entry: ReviewCase | undefined, background: boolean) {
-    if (active.current) {
+  function begin(entry: Action | undefined, background: boolean) {
+    // A new test request does not depend on the displayed queue. Supersede
+    // an older poll so submitting the dialog never silently loses the name.
+    const supersedesPoll = active.current === 'poll' && entry && 'label' in entry;
+    if (active.current && !supersedesPoll) {
       if (entry) setMessage('Checking status. Review the current assignment before confirming again.');
       return;
     }
-    if (document.hidden || (entry && !inWindow(entry))) return;
+    if (document.hidden || stale(entry)) return;
     const id = ++generation.current;
-    if (entry) tracked.current = entry.key;
-    active.current = true;
+    if (entry) tracked.current = 'key' in entry ? entry.key : '';
+    active.current = background ? 'poll' : 'foreground';
     if (!background) {
       setBusy(true);
-      setMessage(entry ? assignmentAction(entry).progress : 'Checking operator access…');
+      setMessage(progress(entry));
     }
     return id;
   }
 
-  async function refresh(entry?: ReviewCase, background = false) {
+  return { active, generation, tracked, begin };
+}
+
+function useAssignments() {
+  const [canPrepare, setCanPrepare] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('Checking operator access…');
+  const { queue, setQueue } = useCurrentAssignments(setMessage);
+  const { active, generation, tracked, begin } = useQueueRequests(setBusy, setMessage);
+  const pollingPaused = useRef(false);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  async function refresh(entry?: Action, background = false) {
     const id = begin(entry, background);
     if (!id) return;
     try {
       const outcome = entry ? await submitAssignment(entry) : 'read';
       if (id !== generation.current) return;
-      const { sentMs, assignments } = await readAssignments();
+      const { sentMs, assignments, canPrepare: allowed } = await readAssignments();
       if (id !== generation.current || document.hidden) return;
       const items = assignments.map(item => ({ ...item, deadlineMs: sentMs + item.remaining })).filter(inWindow);
       pollingPaused.current = false;
+      setCanPrepare(allowed);
       setQueue(items);
       setMessage(queueMessage(items, tracked.current, outcome, entry));
     } catch {
       if (id !== generation.current) return;
       pollingPaused.current = true;
+      setCanPrepare(false);
       setQueue([]);
       setMessage(unavailable);
     } finally {
       if (id === generation.current) {
         setBusy(false);
-        active.current = false;
+        active.current = null;
         if (entry) status.current?.focus();
       }
     }
@@ -144,7 +182,8 @@ function useAssignments() {
 
   usePanelVisibility(() => {
     generation.current++;
-    active.current = false;
+    active.current = null;
+    setCanPrepare(false);
     setQueue([]);
     setBusy(false);
     setMessage(pollingPaused.current ? unavailable : 'Checking operator access…');
@@ -152,7 +191,7 @@ function useAssignments() {
     // An expired tab must not generate repeat access failures, even on refocus.
     if (!pollingPaused.current) void refresh(undefined, background);
   }, generation);
-  return { busy, message, queue, refresh, status };
+  return { busy, canPrepare, message, queue, refresh, status };
 }
 
 // Remove an expired selection even if a read is still in flight.
@@ -231,7 +270,7 @@ function AssignmentAction({ item, busy, refresh }: AssignmentActionProps) {
 }
 
 function OperatorPanel() {
-  const { busy, message, queue, refresh, status } = useAssignments();
+  const { busy, canPrepare, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
     <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
     <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/features">Firm features</a>
@@ -240,7 +279,10 @@ function OperatorPanel() {
     <h1>First administrator invitations</h1>
     <p>Review the firm and recipient. If any details differ, request a new approval through the existing onboarding contact.</p>
     <p ref={status} tabIndex={-1} role="status" aria-atomic="true">{message}</p>
-    <button disabled={busy} onClick={() => refresh()}>Check status</button>
+    <div className={styles.actions}>
+      {canPrepare && <NewTestFirm busy={busy} prepare={label => void refresh({ label })} />}
+      <button disabled={busy} onClick={() => refresh()}>Check status</button>
+    </div>
     {queue.map(item => <section key={item.key}>
       <h2>{item.organization}</h2>
       <p>{item.firm ? 'Firm ID ' + item.firm : 'New allowlisted firm'}</p>
