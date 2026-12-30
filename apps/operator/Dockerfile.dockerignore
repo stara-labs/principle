@@ -43,3 +43,14 @@
 !apps/operator/identity/proof.ts
 !apps/operator/identity/server.ts
 !apps/operator/identity/service.ts
+!apps/operator/server/database/directory.sql
+!apps/operator/identity/database/directory.sql
+!apps/operator/accounts/accounts.repository.ts
+!apps/operator/accounts/account.sql
+!apps/operator/accounts/server.ts
+!apps/operator/accounts/service.ts
+!apps/operator/accounts/providers.ts
+!apps/operator/accounts/workflow.ts
+!apps/operator/accounts/main.tsx
+!apps/operator/accounts/index.html
+!apps/operator/accounts/Directory.module.css

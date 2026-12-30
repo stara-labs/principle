@@ -4,7 +4,7 @@ type NamedIdentity = { subject: string; email: string };
 
 const keys = createRemoteJWKSet(new URL('https://www.gstatic.com/iap/verify/public_key-jwk'), { timeoutDuration: 4000 });
 
-async function identity<T extends NamedIdentity>(profile: { audience: string; operators: T[] }, assertion: string, key: JWTVerifyGetKey = keys) {
+async function workIdentity(profile: { audience: string }, assertion: string, key: JWTVerifyGetKey = keys) {
   let payload;
   try {
     ({ payload } = await jwtVerify(assertion, key, {
@@ -20,9 +20,15 @@ async function identity<T extends NamedIdentity>(profile: { audience: string; op
         error instanceof errors.JWKSNoMatchingKey) return undefined;
     throw error;
   }
-  return profile.operators.find(item => item.subject === payload.sub && item.email === payload.email &&
-    payload.aud === profile.audience);
+  if (payload.aud !== profile.audience || !payload.sub || typeof payload.email !== 'string') return undefined;
+  return { subject: payload.sub, email: payload.email };
 }
 
-export { identity };
+async function identity<T extends NamedIdentity>(profile: { audience: string; operators: T[] }, assertion: string, key?: JWTVerifyGetKey) {
+  const work = await workIdentity(profile, assertion, key);
+  if (!work) return undefined;
+  return profile.operators.find(item => item.subject === work.subject && item.email === work.email);
+}
+
+export { identity, workIdentity };
 export type { JWTVerifyGetKey };

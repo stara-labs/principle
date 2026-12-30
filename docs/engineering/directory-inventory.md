@@ -81,6 +81,18 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`Dockerfile.dockerignore`](../../apps/operator/Dockerfile.dockerignore)
 - [`package.json`](../../apps/operator/package.json)
 
+## [`apps/operator/accounts`](../../apps/operator/accounts/README.md)
+
+- [`Directory.module.css`](../../apps/operator/accounts/Directory.module.css)
+- [`account.sql`](../../apps/operator/accounts/account.sql) — `firm_access.account_command`
+- [`accounts.repository.ts`](../../apps/operator/accounts/accounts.repository.ts) — `accountStore`, `type Action`, `type Viewer`
+- [`index.html`](../../apps/operator/accounts/index.html)
+- [`main.tsx`](../../apps/operator/accounts/main.tsx)
+- [`providers.ts`](../../apps/operator/accounts/providers.ts) — `providers`
+- [`server.ts`](../../apps/operator/accounts/server.ts) — `accountServer`
+- [`service.ts`](../../apps/operator/accounts/service.ts)
+- [`workflow.ts`](../../apps/operator/accounts/workflow.ts) — `digest`, `execute`, `type Services`
+
 ## [`apps/operator/identity`](../../apps/operator/identity/README.md)
 
 - [`account.ts`](../../apps/operator/identity/account.ts) — `lookupAccount`, `matchesCurrentAccount`, `type AccountLookup`, `type Authentication`, `type OperatorTenant`
@@ -91,6 +103,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/operator/identity/database`](../../apps/operator/identity/database/README.md)
 
+- [`directory.sql`](../../apps/operator/identity/database/directory.sql) — `firm_access.directory_binding`
 - [`issue.sql`](../../apps/operator/identity/database/issue.sql) — `firm_access.change_operator_session`
 - [`issuer.repository.ts`](../../apps/operator/identity/database/issuer.repository.ts) — `issuerAccess`, `verifyIssuer`
 - [`revoke.sql`](../../apps/operator/identity/database/revoke.sql) — `firm_access.change_operator_session`
@@ -98,7 +111,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`apps/operator/server`](../../apps/operator/server/README.md)
 
-- [`iap.ts`](../../apps/operator/server/iap.ts) — `identity`, `type JWTVerifyGetKey`
+- [`iap.ts`](../../apps/operator/server/iap.ts) — `identity`, `type JWTVerifyGetKey`, `workIdentity`
 - [`operator-panel.ts`](../../apps/operator/server/operator-panel.ts) — `createOperatorServer`, `type Dispatch`, `type Host`, `type Sender`
 - [`service.ts`](../../apps/operator/server/service.ts) — `principal`, `settings`, `syntheticSink`
 
@@ -106,6 +119,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 - [`binding.sql`](../../apps/operator/server/database/binding.sql) — `firm_access.operator_binding`
 - [`confirm-recipient.sql`](../../apps/operator/server/database/confirm-recipient.sql) — `firm_access.confirm_recipient`
+- [`directory.sql`](../../apps/operator/server/database/directory.sql) — `firm_access.directory_binding`
 - [`features.sql`](../../apps/operator/server/database/features.sql) — `firm_access.panel_features`
 - [`issue.sql`](../../apps/operator/server/database/issue.sql) — `firm_access.panel_issue`
 - [`observe.sql`](../../apps/operator/server/database/observe.sql) — `firm_access.observe_initial`
@@ -191,6 +205,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`issuer.tf`](../../infra/staging-admin/issuer.tf)
 - [`main.tf`](../../infra/staging-admin/main.tf)
 - [`monitoring.tf`](../../infra/staging-admin/monitoring.tf)
+- [`operator-accounts.sql`](../../infra/staging-admin/operator-accounts.sql) — `firm_access.account_command`, `firm_access.directory_binding`
 - [`operator-issuer.sql`](../../infra/staging-admin/operator-issuer.sql) — `firm_access.change_operator_session`, `firm_access.valid_operator_issuer`
 - [`test-firm-access.sql`](../../infra/staging-admin/test-firm-access.sql) — `firm_access.prepare_test_firm`
 - [`upstream.tf`](../../infra/staging-admin/upstream.tf)

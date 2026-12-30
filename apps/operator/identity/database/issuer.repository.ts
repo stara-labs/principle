@@ -3,12 +3,12 @@ import type { Pool } from 'pg';
 import type { OperatorBinding } from '../profile.ts';
 
 async function loadStatements() {
-  const [verify, issue, revoke] = await Promise.all(['verify', 'issue', 'revoke'].map(async name => {
+  const [verify, issue, revoke, directory] = await Promise.all(['verify', 'issue', 'revoke', 'directory'].map(async name => {
     const sql = await readFile(new URL(name + '.sql', import.meta.url), 'utf8');
     if (!sql.trim()) throw new Error('Missing operator identity statement');
     return sql;
   }));
-  return { verify, issue, revoke };
+  return { verify, issue, revoke, directory };
 }
 
 // Keep file errors inside the identity service's bounded startup handler.
@@ -35,6 +35,16 @@ function issuerAccess(pool: Pool) {
   }
 
   return {
+    async directory(subject: string, email: string): Promise<OperatorBinding | undefined> {
+      const { directory } = await statements();
+      const { rows } = await pool.query(directory, [subject, email]);
+      const entry = rows[0]?.binding;
+      if (rows.length !== 1 || !entry || entry.email !== email || entry.subject !== subject) return undefined;
+      if (typeof entry.uid !== 'string' || !entry.uid || typeof entry.actor !== 'string') return undefined;
+      if (!['directory','principle_staging_operator_primary','principle_staging_operator_backup'].includes(entry.user)) return undefined;
+      return { subject, email, uid: entry.uid, actor: entry.actor, user: entry.user,
+        setupExpiresAt: entry.setupExpiresAt ?? undefined };
+    },
     async issue({ actor, user, email }: OperatorBinding, digest: Buffer, authTime: number, expiresAt: number) {
       if (!Number.isSafeInteger(authTime) || !Number.isSafeInteger(expiresAt)) return false;
       const { issue } = await statements();

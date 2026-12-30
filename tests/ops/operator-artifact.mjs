@@ -6,7 +6,7 @@ const root = process.argv[2];
 assert.ok(root);
 const files = readdirSync(root, { recursive: true, withFileTypes: true });
 const serverFiles = ['iap.ts', 'operator-panel.ts', 'service.ts', 'database/operator.repository.ts',
-  'database/principal.sql', 'database/observer.sql', 'database/binding.sql', 'database/queue.sql',
+  'database/directory.sql', 'database/principal.sql', 'database/observer.sql', 'database/binding.sql', 'database/queue.sql',
   'database/confirm-recipient.sql',
   'database/test-firm-access.sql',
   'database/prepare-test-firm.sql',

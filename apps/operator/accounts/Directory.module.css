@@ -1,0 +1,19 @@
+.directory :is(header,nav,h1,form,[role=status]) { margin-bottom: var(--principle-space-4); }
+.directory a { color: var(--principle-color-interaction); }
+.directory dialog {
+  color: inherit;
+  background: var(--principle-color-surface-primary);
+  max-inline-size: min(24rem, 80vw);
+  border: 1px solid var(--principle-color-border-strong);
+  border-radius: var(--principle-radius-control);
+}
+.directory dialog::backdrop { background: rgb(0 0 0 / 44%); }
+.directory form :is(input,select) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: var(--principle-space-2) 0;
+}
+.directory option { background: var(--principle-color-surface-primary); color: var(--principle-color-text-primary); }
+.directory .actions { align-items: end; }
+.directory button, .directory input[type=search] { margin-block: var(--principle-space-2); }

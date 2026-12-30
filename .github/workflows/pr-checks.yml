@@ -137,6 +137,14 @@ jobs:
           trap 'docker rm "$container" >/dev/null' EXIT
           docker cp "$container:/operator/sign-in/." "$out/"
           echo "IDENTITY_WEB_ROOT=$out" >> "$GITHUB_ENV"
+      - name: Build the isolated operator account service
+        run: |
+          docker build -f apps/operator/Dockerfile --target operator-accounts -t principle-accounts:pr .
+          out="$(mktemp -d "$RUNNER_TEMP/accounts.XXXXXX")"
+          container=$(docker create principle-accounts:pr)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/operator/directory/." "$out/"
+          echo "ACCOUNTS_WEB_ROOT=$out" >> "$GITHUB_ENV"
       - name: Start local stack
         id: local-stack
         timeout-minutes: 10

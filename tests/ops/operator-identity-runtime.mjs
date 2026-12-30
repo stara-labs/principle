@@ -75,7 +75,7 @@ test('panel configuration is absent from the identity image', () => assert.equal
 test('identity excludes migration and legacy query packages', () => assert.deepEqual(snapshot.unexpectedPackages, []));
 
 const modules = [
-  'identity/account.ts', 'identity/database/issue.sql', 'identity/database/issuer.repository.ts',
+  'identity/account.ts', 'identity/database/directory.sql', 'identity/database/issue.sql', 'identity/database/issuer.repository.ts',
   'identity/database/revoke.sql', 'identity/database/verify.sql', 'identity/profile.ts',
   'identity/proof.ts', 'identity/server.ts', 'identity/service.ts', 'server/iap.ts',
 ];

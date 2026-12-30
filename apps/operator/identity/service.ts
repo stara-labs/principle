@@ -21,8 +21,10 @@ async function start() {
   });
   pool.on('error', () => console.error('operator.identity.database.unavailable'));
   await verifyIssuer(pool);
+  const sessions = issuerAccess(pool);
   const server = createIdentityServer({
-    profile, sessions: issuerAccess(pool), webRoot: fileURLToPath(new URL('../sign-in/', import.meta.url)),
+    directory: process.env.OPERATOR_DIRECTORY === 'enabled' ? sessions.directory : undefined,
+    profile, sessions, webRoot: fileURLToPath(new URL('../sign-in/', import.meta.url)),
   });
   server.on('error', () => { console.error('operator.identity.listener.unavailable'); process.exit(1); });
   server.listen(port, '0.0.0.0');

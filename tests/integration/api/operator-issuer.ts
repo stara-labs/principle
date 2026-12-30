@@ -13,7 +13,7 @@ const issuer = 'principle_staging_operator_issuer';
 const observer = 'principle_staging_operator_observer';
 const digest = () => randomBytes(32);
 
-async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof backup | typeof issuer | typeof observer) {
+async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof backup | typeof issuer | typeof observer | 'principle_staging_accounts') {
   const { host, port, database } = admin.options;
   const password = randomBytes(32).toString('hex');
   const pool = new pg.Pool({ host, port, database, user, password });
@@ -272,4 +272,4 @@ async function verifySessions(t: TestContext, admin: pg.Pool, checkBrowser: Brow
   await t.test('operator sign-in and revocation in Chromium', child => checkBrowser(child, fixture));
 }
 
-export { checkOperatorIssuer, registerOperator };
+export { checkOperatorIssuer, registerOperator, login };

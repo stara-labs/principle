@@ -18,7 +18,8 @@ COPY apps/operator/server/iap.ts /server/iap.ts
 COPY apps/operator/server/service.ts /server/service.ts
 
 COPY apps/operator/server/database/operator.repository.ts /server/database/operator.repository.ts
-COPY apps/operator/server/database/principal.sql \
+COPY apps/operator/server/database/directory.sql \
+    apps/operator/server/database/principal.sql \
     apps/operator/server/database/observer.sql \
     apps/operator/server/database/binding.sql \
     apps/operator/server/database/queue.sql \
@@ -59,6 +60,24 @@ ENV NODE_ENV=production
 USER node
 EXPOSE 8080
 ENTRYPOINT ["node", "identity/service.ts"]
+
+FROM build AS directory-build
+COPY apps/operator/accounts/index.html apps/operator/accounts/main.tsx apps/operator/accounts/Directory.module.css apps/operator/accounts/
+RUN npm run build:operator-accounts
+
+FROM node:24-alpine AS operator-accounts
+WORKDIR /operator
+COPY --from=packages /operator/node_modules/ node_modules/
+RUN echo '{"type":"module","private":true}' > package.json
+COPY --from=directory-build /app/apps/operator/accounts/dist/ directory/
+COPY apps/web/public/Inter-OFL.txt directory/Inter-OFL.txt
+COPY apps/operator/server/iap.ts server/iap.ts
+COPY apps/operator/accounts/*.ts apps/operator/accounts/account.sql accounts/
+RUN chmod -R a+rX server accounts directory
+ENV NODE_ENV=production
+USER node
+EXPOSE 8080
+ENTRYPOINT ["node", "accounts/service.ts"]
 
 # Keep the panel as the default target for the existing release workflow.
 FROM node:24-alpine AS runtime

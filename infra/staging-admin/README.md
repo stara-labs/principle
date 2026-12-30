@@ -17,6 +17,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [upstream.tf](upstream.tf) | Optional Google metric warnings for the admin frontend, browser password method and operator authenticator. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
+| [operator-accounts.sql](operator-accounts.sql) | Separate disabled account service grants after issuer setup. See [release sequencing](../../docs/engineering/operator-accounts.md). |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
 | [test-firm-access.sql](test-firm-access.sql) | Optional per-operator delegation to queue synthetic first invitations. |
 | [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for one approved named login. |
@@ -97,6 +98,7 @@ flowchart TD
     Access["verification-access.sql"] -->|Grant execution only| Primary["Approved operator"]
     Primary --> Pending["pending_verifications"]
     Primary --> Record["confirm_recipient"]
+    Directory["operator-accounts.sql"] --> AccountRole["Disabled account service"]
     Identity["operator-issuer.sql"] -->|Grant execution only| Role["Disabled issuer"]
     Role -->|After separate enablement| Change["change_operator_session"]
     Change -->|Commit together| Session["Session and audit event"]
@@ -106,7 +108,7 @@ flowchart TD
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Handoff,Invite,Org,Approval,DDL,Test,Access,Identity entry
+    class Handoff,Invite,Org,Approval,DDL,Test,Access,Directory,Identity entry
 ```
 
 The receiver checks the [first administrator records](../../docs/engineering/database.md#first-administrator)
