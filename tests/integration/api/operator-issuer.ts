@@ -8,11 +8,12 @@ import { issuerAccess, verifyIssuer } from '../../../apps/operator/identity/data
 import { deliveryAccess, loadPrivilegeChecks, operatorAccess } from '../../../apps/operator/server/database/operator.repository.ts';
 
 const primary = 'principle_staging_operator_primary';
+const backup = 'principle_staging_operator_backup';
 const issuer = 'principle_staging_operator_issuer';
 const observer = 'principle_staging_operator_observer';
 const digest = () => randomBytes(32);
 
-async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof issuer | typeof observer) {
+async function login(t: TestContext, admin: pg.Pool, user: typeof primary | typeof backup | typeof issuer | typeof observer) {
   const { host, port, database } = admin.options;
   const password = randomBytes(32).toString('hex');
   const pool = new pg.Pool({ host, port, database, user, password });
@@ -25,21 +26,26 @@ async function login(t: TestContext, admin: pg.Pool, user: typeof primary | type
   return pool;
 }
 
-async function registerOperator(t: TestContext, admin: pg.Pool, email = 'operator@example.test') {
+async function registerOperator(t: TestContext, admin: pg.Pool, email = 'operator@example.test',
+  user: typeof primary | typeof backup = primary) {
   const actor = randomUUID();
   t.after(async () => {
     await admin.query('DELETE FROM firm_access.operators WHERE actor_id = $1', [actor]);
     await admin.query('DELETE FROM protected_audit.operator_session_events WHERE actor_id = $1', [actor]);
   });
   await admin.query(`INSERT INTO firm_access.operators(login_oid, login_name, actor_id, operator_name, verified_email)
-    VALUES ($1::regrole, $1, $2, 'Example Operator', $3)`, [primary, actor, email]);
-  return { actor, user: primary, email, uid: 'synthetic', subject: 'accounts.google.com:1234567890' };
+    VALUES ($1::regrole, $1, $2, 'Example Operator', $3)`, [user, actor, email]);
+  const identity = user === primary
+    ? { uid: 'synthetic', subject: 'accounts.google.com:1234567890' }
+    : { uid: 'second', subject: 'accounts.google.com:1234567891' };
+  return { actor, user, email, ...identity };
 }
 
 type Fixture = {
   admin: pg.Pool;
   sessions: ReturnType<typeof issuerAccess>;
   panel: ReturnType<typeof operatorAccess>;
+  second: ReturnType<typeof operatorAccess>;
   deliveries: ReturnType<typeof deliveryAccess>;
 };
 
@@ -214,20 +220,21 @@ async function checkOperatorIssuer(t: TestContext, admin: pg.Pool, checkBrowser:
   if (host !== '127.0.0.1' || connectionString || user !== 'postgres' || database !== 'principle_staging') {
     throw new Error('Expected isolated operator PostgreSQL fixture');
   }
-  const disabled = await admin.query(`SELECT FROM pg_authid WHERE rolname IN ($1,$2,$3)
-    AND NOT rolcanlogin AND rolpassword IS NULL`, [primary, issuer, observer]);
-  if (disabled.rowCount !== 3) throw new Error('All fixture logins must be disabled without credentials');
+  const disabled = await admin.query(`SELECT FROM pg_authid WHERE rolname IN ($1,$2,$3,$4)
+    AND NOT rolcanlogin AND rolpassword IS NULL`, [primary, issuer, observer, backup]);
+  if (disabled.rowCount !== 4) throw new Error('All fixture logins must be disabled without credentials');
   await t.test('separate issuer and named panel logins', child => verifySessions(child, admin, checkBrowser));
 }
 
 async function verifySessions(t: TestContext, admin: pg.Pool, checkBrowser: BrowserCheck) {
-  const [issuerPool, operatorPool, observerPool, checks] = await Promise.all([
-    login(t, admin, issuer), login(t, admin, primary), login(t, admin, observer), loadPrivilegeChecks(),
+  const [issuerPool, operatorPool, observerPool, secondPool, checks] = await Promise.all([
+    login(t, admin, issuer), login(t, admin, primary), login(t, admin, observer),
+    login(t, admin, backup), loadPrivilegeChecks(),
   ]);
   await Promise.all([verifyIssuer(issuerPool), checks.verifyObserver(observerPool)]);
   const fixture = {
     admin, sessions: issuerAccess(issuerPool), panel: operatorAccess(operatorPool),
-    deliveries: deliveryAccess(observerPool),
+    second: operatorAccess(secondPool), deliveries: deliveryAccess(observerPool),
   };
   await t.test('panel login cannot act as issuer', async () =>
     assert.rejects(verifyIssuer(operatorPool), { code: '42501' }));

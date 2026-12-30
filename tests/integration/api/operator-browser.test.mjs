@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
+import { secondOperator } from './second-operator.mjs';
 import { checkOperatorIssuer, registerOperator } from './operator-issuer.ts';
 import { testFirmFlow } from './operator-test-firms.mjs';
 import { inviteAdministrator, verifyAfterInterruption } from './operator-invitations.mjs';
@@ -314,6 +315,9 @@ async function checkBrowser(t, fixture) {
     await signIn(child, operator.page);
     await testFirmFlow(child, operator, fixture.admin, snapshot);
   });
+  await t.test('two named operators', child => secondOperator(child, browser, fixture, {
+    startSetup, submitPassword, submitChallenge,
+  }));
   await t.test('returning operator, invitation and sign-out', child => returningOperator(child, browser, fixture));
 }
 

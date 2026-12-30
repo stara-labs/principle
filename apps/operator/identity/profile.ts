@@ -46,12 +46,13 @@ function activeSetupExpiry(operator: OperatorBinding, authenticatedAt?: number) 
 
 function validateOperators(operators: OperatorBinding[]) {
   requireValid(Array.isArray(operators) && operators.length >= 1 && operators.length <= 2);
+  // One approved enrollment window per issuer revision, bound to its named operator.
+  requireValid(operators.filter(operator => operator?.setupExpiresAt !== undefined).length <= 1);
   const seen = new Set<string>();
   for (const operator of operators) {
     const { setupExpiresAt, ...identity } = operator;
     requireValid(Object.keys(identity).length === 5);
     if (setupExpiresAt !== undefined) {
-      requireValid(operator.user === 'principle_staging_operator_primary');
       // Unix seconds, bounded to a four-digit UTC year. Reject millisecond timestamps.
       requireValid(Number.isSafeInteger(setupExpiresAt) && setupExpiresAt > 0 && setupExpiresAt <= lastUtcSecond);
     }

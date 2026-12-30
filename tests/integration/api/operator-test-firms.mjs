@@ -206,7 +206,9 @@ async function checkIssuance(t, page, admin, actor) {
   await t.test('the two requests create distinct firms', () => assert.notEqual(cedar, maple));
   const { rows } = await admin.query(`SELECT i.work_email, i.organization_id FROM operator_test.receipts r
     JOIN firm_access.initial_handoffs h ON h.attempt = r.attempt
-    JOIN firm_access.invitations i ON i.id = h.invitation_id WHERE i.work_email LIKE 'test-admin.%' ORDER BY i.work_email`);
+    JOIN firm_access.invitations i ON i.id = h.invitation_id
+    JOIN firm_access.verification_requests v ON v.approval_id = i.approval_id
+    WHERE v.actor_id = $1 AND i.work_email LIKE 'test-admin.%' ORDER BY i.work_email`, [actor]);
   await t.test('each confirmed test address reaches the sink once', () =>
     assert.deepEqual(rows.map(row => row.work_email), [first, second]));
   await t.test('each displayed firm ID matches the invitation delivered to its own recipient', () =>
@@ -226,4 +228,4 @@ async function testFirmFlow(t, { page, actor, posts }, admin, snapshot) {
   await checkIssuance(t, page, admin, actor);
 }
 
-export { testFirmFlow };
+export { enqueue, issue, testFirmFlow };
