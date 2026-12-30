@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createDatabase, databaseDeadlineMs } from './db.ts';
+import { type createDatabase, databaseDeadlineMs, DatabaseDeadlineError, prepareDatabase } from './db.ts';
 import { openDatabasePool, PrivateDatabaseStartupError } from './database-connection.ts';
 
 const loopback = '127.0.0.1';
@@ -112,7 +112,10 @@ async function serveRecord(response: ServerResponse, database: ReturnType<typeof
     } else {
       sendJson(response, 404, { error: 'not found' });
     }
-  } catch {
+  } catch (error) {
+    if (operation === 'readiness' && error instanceof DatabaseDeadlineError) {
+      console.warn('Database readiness deadline exceeded.');
+    }
     sendJson(response, 503, { error: 'service unavailable' });
   }
 }
@@ -174,7 +177,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         max: 4,
         connectionTimeoutMillis: databaseDeadlineMs,
       });
-      database = createDatabase(pool, close);
+      database = await prepareDatabase(pool, close);
     }
     const server = createApiServer(database, WEB_ROOT);
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {

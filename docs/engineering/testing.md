@@ -426,6 +426,13 @@ If an interrupted local run leaves uncertain fixture state, recreate only
 that disposable fixture. For an orphaned integration container, identify
 the `principle-api-test-*` container belonging to the interrupted run first.
 
+With a configured database the server warms Prisma once before listening.
+The first model read loads the query compiler and has a separate 5 s startup
+budget. The SQL statement timeout stays capped at 750 ms. A failed warmup
+logs a bounded warning and leaves liveness available after the existing
+connection checks. No warmup result is cached. The packaged image check waits
+on liveness, then requires the first readiness response to pass without retry.
+
 `GET /health` reports API liveness. `GET /health/ready` checks the singleton
 `database_readiness` row with Prisma Client without reading the sample or
 migration history. The sample endpoint checks readiness and the sample key

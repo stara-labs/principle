@@ -32,5 +32,5 @@ function createRecordRepository(readSnapshot: ReadSnapshot) {
   };
 }
 
-export { createRecordRepository, sampleRecordKey };
+export { createRecordRepository, requireReadiness, sampleRecordKey };
 export type { ReadModels };

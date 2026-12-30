@@ -66,7 +66,7 @@ flowchart LR
 
 | File | API and result |
 | --- | --- |
-| [records.repository.ts](records.repository.ts) | `createRecordRepository` uses the [Prisma models](../../../../deploy/database/prisma/schema.prisma) through the [adapter](../db.ts). Readiness requires the singleton row with ID 1. A ready database without a sample yields `null`. |
+| [records.repository.ts](records.repository.ts) | `createRecordRepository` uses the [Prisma models](../../../../deploy/database/prisma/schema.prisma) through the [adapter](../db.ts). Startup and request reads share `requireReadiness`, which checks for the singleton row with ID 1. A ready database without a sample yields `null`. |
 | [read-deadline.sql](read-deadline.sql) | Set the remaining statement budget on the current read transaction. No tables or persistent settings change. |
 | [statements.ts](statements.ts) | `loadStatements` reads a repository’s fixed SQL files in parallel when the module loads. Only bound parameter values vary per call. |
 | [identifier.ts](identifier.ts) | `identifier` and `workEmail` narrow unknown values to strings with the expected UUID or address shape. They establish no identity or authority. |

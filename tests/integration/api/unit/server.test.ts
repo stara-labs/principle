@@ -10,7 +10,7 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { createDatabase, databaseDeadlineMs, sampleRecordKey } from '../../../../apps/api/src/db.ts';
+import { createDatabase, databaseDeadlineMs, DatabaseDeadlineError, prepareDatabase, sampleRecordKey } from '../../../../apps/api/src/db.ts';
 import { createApiServer, loopback } from '../../../../apps/api/src/server.ts';
 
 // The adapter measures elapsed time independently of its timer. Advance both
@@ -19,6 +19,35 @@ function controlReadClock(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.mock.method(performance, 'now', () => Date.now());
 }
+
+test('startup allows cold initialization but abandons a stalled warmup', async t => {
+  controlReadClock(t);
+  const pool = new pg.Pool();
+  t.after(() => pool.end());
+  const warning = t.mock.method(console, 'warn', () => {});
+  const release = t.mock.fn();
+  const started = Promise.withResolvers<void>();
+  const client = Object.assign(new EventEmitter(), {
+    release,
+    async query(sql: string | object) {
+      if (typeof sql === 'string') return;
+      started.resolve();
+      return new Promise<never>(() => {});
+    },
+  });
+  t.mock.method(pool, 'connect', async () => client);
+  const startup = prepareDatabase(pool, () => pool.end());
+  await started.promise;
+  t.mock.timers.tick(databaseDeadlineMs);
+  const earlyReleases = release.mock.callCount();
+  t.mock.timers.tick(5_000 - databaseDeadlineMs);
+  await startup;
+  await t.test('allows more than one request budget', () => assert.equal(earlyReleases, 0));
+  await t.test('destroys the stalled connection once', () =>
+    assert.deepEqual(release.mock.calls.map(call => call.arguments), [[true]]));
+  await t.test('reports the startup deadline', () =>
+    assert.deepEqual(warning.mock.calls.map(call => call.arguments), [['Database warmup failed (deadline exceeded).']]));
+});
 
 test('database discards a client acquired after the request deadline', async (t) => {
   const release = t.mock.fn();
@@ -82,8 +111,8 @@ test('database discards a client whose record query stalls at the shared deadlin
   await t.test('destroys client exactly once', () => assert.deepEqual(release.mock.calls.map(call => call.arguments), [[true]]));
 });
 
-async function listen(t: TestContext, root?: string) {
-  const server = createApiServer(undefined, root);
+async function listen(t: TestContext, root?: string, database?: ReturnType<typeof createDatabase>) {
+  const server = createApiServer(database, root);
   t.after(() => {
     const disposed = server[Symbol.asyncDispose]();
     server.closeAllConnections();
@@ -95,6 +124,20 @@ async function listen(t: TestContext, root?: string) {
   if (!address || typeof address !== 'object') throw new Error('expected loopback listener');
   return `http://${loopback}:${address.port}`;
 }
+
+test('a readiness deadline stays unavailable and logs no database details', async t => {
+  const warning = t.mock.method(console, 'warn', () => {});
+  const database = createDatabase(new pg.Pool());
+  t.mock.method(database, 'checkReadiness', async () => {
+    throw new DatabaseDeadlineError('private diagnostic');
+  });
+  const origin = await listen(t, undefined, database);
+  const response = await fetch(origin + '/health/ready', { signal: t.signal });
+  await t.test('status', () => assert.equal(response.status, 503));
+  await t.test('neutral body', async () => assert.deepEqual(await response.json(), { error: 'service unavailable' }));
+  await t.test('fixed warning', () =>
+    assert.deepEqual(warning.mock.calls.map(call => call.arguments), [['Database readiness deadline exceeded.']]));
+});
 
 for (const { path, status, body, mediaType } of [
   { path: '/health', status: 200, body: { status: 'ok' }, mediaType: 'application/json' },

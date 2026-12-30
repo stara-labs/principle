@@ -13,7 +13,7 @@ outcomes.
 | --- | --- |
 | [server.ts](server.ts) | `createApiServer(database?, webRoot?, features?)` returns a Node server. Each `RegisterRoutes` callback declares exact paths before listening. Reserved or duplicate registrations fail at startup. |
 | [database-connection.ts](database-connection.ts) | `openDatabasePool` returns a PostgreSQL pool and cleanup function. A configured private instance requires the connector and verified login. `privateCredentials` validates the instance and role-specific URL for runtime and migration tools before connection. Private connector and login failures use `PrivateDatabaseStartupError`. |
-| [db.ts](db.ts) | `createDatabase` exposes readiness, sample reads and cleanup. The 750 ms read budget covers the pool wait, setup, Prisma reads and commit on the same connection. |
+| [db.ts](db.ts) | `prepareDatabase` warms Prisma with a read-only readiness query before the listener opens. `createDatabase` exposes fresh readiness checks, sample reads and cleanup. The 750 ms read budget covers the pool wait, setup, Prisma reads and commit on the same connection. |
 | [database/](database/README.md) | Repositories request Prisma record reads, call protected database functions and validate returned rows. |
 
 ```mermaid

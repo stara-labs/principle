@@ -38,8 +38,18 @@ address="$(docker compose port packaged 4317)"
 origin="http://$address"
 sample_url="$origin/api/records/sample-return"
 
+# Wait for the listener only. A retry of /health/ready could hide a cold 503.
+wait_for_listener() {
+  curl -fsS --max-time 6 --retry 10 --retry-all-errors --retry-delay 1 "$1/health" |
+    jq -e '.status == "ok"' >/dev/null
+}
+check_readiness() {
+  curl -fsS --max-time 6 "$1/health/ready" | jq -e '.status == "ok"' >/dev/null
+}
+
 echo 'Checking packaged startup with migrations only (no seed).'
-curl -fsS --max-time 6 --retry 10 --retry-all-errors --retry-delay 1 "$origin/health/ready" | jq -e '.status == "ok"' >/dev/null
+wait_for_listener "$origin"
+check_readiness "$origin"
 curl -fsS --max-time 6 "$origin/" | grep -q 'id="root"'
 sample_status="$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' "$sample_url")"
 if [[ "$sample_status" != 404 ]]; then
@@ -79,10 +89,6 @@ restricted_container="$(docker compose run -d --no-deps --publish 127.0.0.1::431
 [[ "$(docker inspect --format '{{.Image}}' "$restricted_container")" == "$checked_image" ]]
 restricted_address="$(docker port "$restricted_container" 4317/tcp)"
 restricted_origin="http://$restricted_address"
-restricted_ready() {
-  curl -fsS --max-time 6 --retry 10 --retry-all-errors --retry-delay 1 "$restricted_origin/health/ready" |
-    jq -e '.status == "ok"' >/dev/null
-}
 expect_status() {
   local expected="$1" path="$2" actual
   actual="$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' "$restricted_origin$path")"
@@ -91,13 +97,14 @@ expect_status() {
     return 1
   fi
 }
-restricted_ready
+wait_for_listener "$restricted_origin"
+check_readiness "$restricted_origin"
 expect_status 503 /api/records/sample-return
 database_admin -c 'DELETE FROM public.database_readiness WHERE id = 1'
 expect_status 503 /health/ready
 expect_status 200 /health
 database_admin -c 'INSERT INTO public.database_readiness (id) VALUES (1)'
-restricted_ready
+check_readiness "$restricted_origin"
 docker compose stop db
 expect_status 503 /health/ready
 expect_status 200 /health

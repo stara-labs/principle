@@ -3,11 +3,14 @@ import type { Pool, PoolClient } from 'pg';
 import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { createRecordRepository, sampleRecordKey, type ReadModels } from './database/records.repository.ts';
+import { createRecordRepository, requireReadiness, sampleRecordKey, type ReadModels } from './database/records.repository.ts';
 import { loadStatements } from './database/statements.ts';
 
 const statements = await loadStatements('read-deadline');
 const databaseDeadlineMs = 750;
+const startupWarmupMs = 5_000;
+
+class DatabaseDeadlineError extends Error {}
 
 // PrismaPg accepts a pool. Route its reads to the connection already owned by
 // the request, so a deadline can destroy the socket even if a query stalls.
@@ -48,9 +51,13 @@ function modelsFor(connection: PoolClient) {
   return models;
 }
 
-async function readSnapshot<T>(pool: Pool, read: (models: ReadModels, checkDeadline: () => void) => Promise<T>) {
-  const deadline = performance.now() + databaseDeadlineMs;
-  const timedOut = new Error('Database deadline exceeded');
+async function readSnapshot<T>(
+  pool: Pool,
+  read: (models: ReadModels, checkDeadline: () => void) => Promise<T>,
+  budgetMs = databaseDeadlineMs,
+) {
+  const deadline = performance.now() + budgetMs;
+  const timedOut = new DatabaseDeadlineError('Database deadline exceeded');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let client: PoolClient | undefined;
   let expired = false;
@@ -78,7 +85,7 @@ async function readSnapshot<T>(pool: Pool, read: (models: ReadModels, checkDeadl
       expired = true;
       reject(timedOut);
       release(true);
-    }, databaseDeadlineMs);
+    }, budgetMs);
   });
 
   function checkDeadline() {
@@ -95,7 +102,7 @@ async function readSnapshot<T>(pool: Pool, read: (models: ReadModels, checkDeadl
     }
     await acquired.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     // Include pool wait and transaction setup in the remaining query budget.
-    const remainingMs = Math.floor(deadline - performance.now());
+    const remainingMs = Math.min(databaseDeadlineMs, Math.floor(deadline - performance.now()));
     if (expired || remainingMs < 1) throw timedOut;
     await acquired.query(statements['read-deadline'], [`${remainingMs}ms`]);
     checkDeadline();
@@ -125,4 +132,18 @@ function createDatabase(pool: Pool, closePool?: () => Promise<void>) {
   };
 }
 
-export { createDatabase, databaseDeadlineMs, sampleRecordKey };
+// Prisma loads its query compiler on first use. Exercise the actual model before
+// listen, without caching the result or changing any HTTP or SQL deadline.
+async function prepareDatabase(pool: Pool, closePool: () => Promise<void>) {
+  const database = createDatabase(pool, closePool);
+  try {
+    await readSnapshot(pool, requireReadiness, startupWarmupMs);
+  } catch (error) {
+    // Liveness must still work while the schema is unavailable.
+    const reason = error instanceof DatabaseDeadlineError ? 'deadline exceeded' : 'read unavailable';
+    console.warn(`Database warmup failed (${reason}).`);
+  }
+  return database;
+}
+
+export { createDatabase, databaseDeadlineMs, DatabaseDeadlineError, prepareDatabase, sampleRecordKey };
