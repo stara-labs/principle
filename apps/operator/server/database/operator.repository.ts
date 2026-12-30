@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Pool } from 'pg';
 
-const files = ['principal', 'observer', 'binding', 'queue', 'confirm-recipient',
+const files = ['directory', 'principal', 'observer', 'binding', 'queue', 'confirm-recipient',
   'test-firm-access', 'prepare-test-firm', 'features', 'set-feature', 'issue', 'receive', 'observe'] as const;
 type Statement = typeof files[number];
 let pending: Promise<Readonly<Record<Statement, string>>> | undefined;
@@ -137,6 +137,12 @@ function firmFeatures(rows: Record<string, unknown>[]) {
 // Bound to the individual login selected by the signed identity, never the observer.
 function operatorAccess(db: Pool) {
   return {
+    async directoryMatches(subject: string, actor: string, email: string) {
+      const { directory } = await statements();
+      const { rows } = await db.query(directory, [subject, email]);
+      const binding = rows[0]?.binding;
+      return rows.length === 1 && binding?.actor === actor && binding.email === email && binding.subject === subject;
+    },
     async isBound(actor: string, email: string) {
       const { binding } = await statements();
       const { rows } = await db.query(binding, [actor, email]);

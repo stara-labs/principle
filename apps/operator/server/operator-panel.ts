@@ -55,6 +55,7 @@ async function dispatchConfirmed(operator: OperatorAccess, host: Host,
 type Host = {
   origin: string;
   webRoot: string;
+  directory?: boolean;
   // The internal identity host owns the per-principal pool mapping.
   resolve(digest: Buffer, assertion?: string): Promise<OperatorAccess | null>;
   // Restricted diagnostics sink, never browser-controlled values.
@@ -219,6 +220,7 @@ async function panel(request: IncomingMessage, response: ServerResponse, host: H
     target.kind === 'api' && operator.canPrepareTestFirm(),
   ]);
   if (target.kind === 'page') return serve(response, host.webRoot, 'index.html');
+  if (host.directory) response.setHeader('X-Principle-Directory', 'enabled');
   if (allowed) response.setHeader('X-Principle-Test-Firms', 'allowed');
   reply(200, rows.map(publicItem));
 }

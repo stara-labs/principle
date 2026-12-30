@@ -306,3 +306,15 @@ for (const stage of ['certificates', 'metadata', 'account'] as const) {
     assert.equal(await verifyOperatorProof(await sign(), binding, profile), null);
   });
 }
+
+for (const [label, offset, expected] of [
+  ['enrolled after the authorized window', -501, false],
+  ['enrolled before this authorization', 401, false],
+  ['enrolled in time and signed in later', -400, true],
+] as const) {
+  test('first managed sign-in checks enrollment time: ' + label, async () => {
+    const managed = { ...binding, enrollmentDeadline: authTime + offset };
+    const proof = await verifyOperatorProof(await sign(), managed, profile, dependencies);
+    assert.equal(Boolean(proof), expected);
+  });
+}

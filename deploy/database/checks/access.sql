@@ -11,7 +11,7 @@ WITH namespaces AS (
 ), routines AS (
   SELECT p.*, n.nspowner FROM namespaces n JOIN pg_proc p ON n.oid = p.pronamespace
 ), audit_writers AS (
-  SELECT oid FROM routines WHERE proname IN ('record_verification','record_operator_session','record_entry','record_activation','record_return',
+  SELECT oid FROM routines WHERE proname IN ('account_event','record_verification','record_operator_session','record_entry','record_activation','record_return',
     'record_feature','record_membership','record_staff_issue','record_staff_acceptance','staff_failure')
 ), grants AS (
   SELECT r.*, a.grantee, a.is_grantable FROM routines r,
@@ -33,6 +33,12 @@ SELECT (SELECT count(*) = 2 FROM namespaces)
   )
   AND NOT EXISTS (
     SELECT FROM grants g WHERE g.is_grantable OR g.grantee = to_regrole('principle_staging_runtime')
+      OR g.proname = 'named_operator_session'
+      OR (g.proname IN ('account_command','valid_account_service') AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_accounts'))
+      OR (g.proname = 'directory_binding'
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_issuer')
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_primary')
+        AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_backup'))
       OR (g.proname IN ('valid_operator_issuer','change_operator_session')
         AND g.grantee IS DISTINCT FROM to_regrole('principle_staging_operator_issuer'))
       OR (g.proname IN ('pending_verifications','confirm_recipient','prepare_test_firm')

@@ -7,8 +7,8 @@ The [migration history](../../deploy/database/prisma/migrations/) also enforces 
 constraints and privileges. The optional staging receipt table is separate.
 
 <!-- erd:summary -->
-**After 25 Prisma migrations** the database includes 35 tables and 31 foreign keys, including the baseline.
-<!-- erd:rules fd74ec82037966815de1cdd6bd0778c483ec1485588df24cfb8e589b3e5b03fb -->
+**After 26 Prisma migrations** the database includes 37 tables and 31 foreign keys, including the baseline.
+<!-- erd:rules 3fe0014328ff529c32492c50bc5ca991f74d841a84edbe33b915b60a75c1d6e0 -->
 
 Use `npm run db:status` against an approved target to check the installed history.
 
@@ -148,7 +148,7 @@ Removing the operator cascades to those sessions. The provisioning log
 `firm_access.events` copies identifiers without foreign keys. Protected
 receipts live in [a separate schema](#protected-audit).
 
-<!-- erd:tables firm_access operators operator_sessions events -->
+<!-- erd:tables firm_access operators operator_sessions events operator_accounts -->
 ```mermaid
 ---
 config:
@@ -195,6 +195,24 @@ erDiagram
         uuid cancelled_invitation_id "nullable"
         integer lifetime_minutes "nullable"
         text outcome
+    }
+    operator_accounts {
+        uuid actor PK
+        text email UK
+        text display_name
+        text subject UK "nullable"
+        text uid UK "nullable"
+        boolean manager
+        text state
+        bytea challenge UK "nullable"
+        timestamptz deadline "nullable"
+        uuid attempt "nullable"
+        text delivery "nullable"
+        timestamptz last_login "nullable"
+        timestamptz withdrawn "nullable"
+        timestamptz last_reset "nullable"
+        bytea session_key UK "nullable"
+        timestamptz session_end "nullable"
     }
     operators ||..o{ operator_sessions : "actor_id"
 ```
@@ -608,7 +626,7 @@ The calling login OID identifies the custodian or operator, while the actor
 ID identifies the assigned operator when known. Confirm retention and hold
 handling before enabling access.
 
-<!-- erd:tables protected_audit feature_events operator_session_events verification_events -->
+<!-- erd:tables protected_audit feature_events operator_session_events verification_events operator_account_events -->
 ```mermaid
 ---
 config:
@@ -656,6 +674,15 @@ erDiagram
         uuid request_id "nullable"
         uuid evidence_id "nullable"
         boolean succeeded
+    }
+    operator_account_events {
+        uuid id PK
+        timestamptz occurred_at
+        uuid actor "nullable"
+        uuid target "nullable"
+        text action
+        text reason
+        text outcome
     }
     organizations ||..o{ feature_events : "organization_id"
 ```

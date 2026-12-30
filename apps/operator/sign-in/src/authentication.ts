@@ -1,4 +1,4 @@
-type Operator = { email: string; tenantId: string; apiKey: string; setupExpiresAt?: number };
+type Operator = { managed?: boolean; directoryOnly?: boolean; email: string; tenantId: string; apiKey: string; setupExpiresAt?: number };
 type Challenge = { mfaEnrollmentId: string; mfaPendingCredential: string };
 
 type Setup = { idToken: string; sessionInfo: string; key: string; expiresAtMs: number };
@@ -53,9 +53,10 @@ async function loadOperator(page: AbortSignal): Promise<Operator> {
   const { email, apiKey, tenantId } = config;
   requireValid(hasText(email) && hasText(apiKey) && hasText(tenantId));
   const { setupExpiresAt } = config;
-  if (setupExpiresAt === undefined) return { email, apiKey, tenantId };
+  const flags = config.managed === true ? { managed: true, directoryOnly: config.directoryOnly === true } : {};
+  if (setupExpiresAt === undefined) return { ...flags, email, apiKey, tenantId };
   requireValid(typeof setupExpiresAt === 'number' && Number.isSafeInteger(setupExpiresAt) && setupExpiresAt > 0);
-  return { email, apiKey, tenantId, setupExpiresAt };
+  return { ...flags, email, apiKey, tenantId, setupExpiresAt };
 }
 
 // Only recognize client rejections. A timeout, server failure or contradictory

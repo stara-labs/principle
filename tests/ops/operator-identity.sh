@@ -68,9 +68,17 @@ grant_test_firm "$backup_oid" -v expected_login="$backup"
 expect 'Backup activation is still a separate decision' \
   "SELECT rolcanlogin FROM pg_roles WHERE rolname='principle_staging_operator_backup'" f
 tools sh -ec 'node src/migrate.ts migrate && node src/migrate.ts seed && node src/migrate.ts status'
+docker cp infra/staging-admin/operator-accounts.sql "$cid:/tmp/infra/staging-admin/"
+owner_script staging-admin/operator-accounts.sql
+migration status
+sql -U postgres -c 'GRANT EXECUTE ON FUNCTION firm_access.named_operator_session(text,uuid,text,text,bytea,bigint,bigint) TO principle_staging_accounts'
+if migration status; then fail_check 'Unexpected named session grant must fail verification'; fi
+sql -U postgres -c 'REVOKE EXECUTE ON FUNCTION firm_access.named_operator_session(text,uuid,text,text,bytea,bigint,bigint) FROM principle_staging_accounts'
+migration status
 endpoint=$(docker port "$cid" 5432/tcp)
 [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail_check 'Expected one local disposable database'
 export FIXTURE_PORT="${endpoint##*:}" FIXTURE_PASSWORD="$fixture_password"
 FIXTURE_SYSTEM=$(fixture_sql 'SELECT system_identifier FROM pg_control_system()')
 export FIXTURE_SYSTEM
 node --test tests/integration/api/operator-browser.test.mjs
+node --test tests/integration/api/operator-accounts.test.mjs

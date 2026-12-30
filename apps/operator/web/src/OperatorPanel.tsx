@@ -78,7 +78,8 @@ async function readAssignments() {
   const response = await fetch(path, { ...options, signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error('Assignments unavailable');
   const assignments: Assignment[] = await response.json();
-  return { sentMs, assignments, canPrepare: response.headers.get('X-Principle-Test-Firms') === 'allowed' };
+  return { sentMs, assignments, directory: response.headers.get('X-Principle-Directory') === 'enabled',
+    canPrepare: response.headers.get('X-Principle-Test-Firms') === 'allowed' };
 }
 
 function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome, entry?: Action) {
@@ -144,6 +145,7 @@ function useQueueRequests(setBusy: (busy: boolean) => void, setMessage: (message
 }
 
 function useAssignments() {
+  const [directory,setDirectory] = useState(false);
   const [canPrepare, setCanPrepare] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('Checking operator access…');
@@ -158,10 +160,11 @@ function useAssignments() {
     try {
       const outcome = entry ? await submitAssignment(entry) : 'read';
       if (id !== generation.current) return;
-      const { sentMs, assignments, canPrepare: allowed } = await readAssignments();
+      const { sentMs, assignments, directory, canPrepare: allowed } = await readAssignments();
       if (id !== generation.current || document.hidden) return;
       const items = assignments.map(item => ({ ...item, deadlineMs: sentMs + item.remaining })).filter(inWindow);
       pollingPaused.current = false;
+      setDirectory(directory);
       setCanPrepare(allowed);
       setQueue(items);
       setMessage(queueMessage(items, tracked.current, outcome, entry));
@@ -191,7 +194,7 @@ function useAssignments() {
     // An expired tab must not generate repeat access failures, even on refocus.
     if (!pollingPaused.current) void refresh(undefined, background);
   }, generation);
-  return { busy, canPrepare, message, queue, refresh, status };
+  return { busy, canPrepare, directory, message, queue, refresh, status };
 }
 
 // Remove an expired selection even if a read is still in flight.
@@ -282,9 +285,10 @@ function assignmentDisplay(item: Assignment) {
 }
 
 function OperatorPanel() {
-  const { busy, canPrepare, message, queue, refresh, status } = useAssignments();
+  const { busy, canPrepare, directory, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
     <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/features">Firm features</a>
+      {directory && <a href="/internal/operators">Operators</a>}
       <a href="/internal/sign-in/logout">Sign out</a>
     </nav>
     <h1>First administrator invitations</h1>

@@ -2,14 +2,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
-import { identity, type JWTVerifyGetKey } from '../server/iap.ts';
+import { identity, workIdentity, type JWTVerifyGetKey } from '../server/iap.ts';
 import { verifyOperatorProof, verifySetupProof, type ProofDependencies } from './proof.ts';
 import type { issuerAccess } from './database/issuer.repository.ts';
 import { activeSetupExpiry, type OperatorBinding, type Profile } from './profile.ts';
 
 type Host = {
   profile: Profile;
-  sessions: ReturnType<typeof issuerAccess>;
+  sessions: Pick<ReturnType<typeof issuerAccess>, 'issue' | 'revoke'>;
+  directory?: ReturnType<typeof issuerAccess>['directory'];
   webRoot: string;
   iapKey?: JWTVerifyGetKey;
   provider?: ProofDependencies;
@@ -35,7 +36,8 @@ async function readPage(host: Host, operator: OperatorBinding, path: string, res
     const { apiKey, tenantId } = host.profile;
     response.writeHead(200, { 'Content-Type': 'application/json' });
     const setupExpiresAt = activeSetupExpiry(operator);
-    response.end(JSON.stringify({ email: operator.email, apiKey, tenantId, setupExpiresAt }));
+    response.end(JSON.stringify({ email: operator.email, apiKey, tenantId, setupExpiresAt,
+      managed: host.directory && true, directoryOnly: operator.user === 'directory' || undefined }));
     return;
   }
   const asset = /^\/internal\/sign-in\/(assets\/[\w-]+\.(?:js|css|woff2))$/.exec(path);
@@ -127,12 +129,18 @@ async function submit(host: Host, operator: OperatorBinding, request: IncomingMe
   return sessionResponse(response, createSession(host, operator, body.idToken));
 }
 
+async function resolveOperator(host: Host, assertion: string) {
+  if (!host.directory) return identity(host.profile, assertion, host.iapKey);
+  const work = await workIdentity(host.profile, assertion, host.iapKey);
+  if (work) return host.directory(work.subject, work.email);
+}
+
 async function handle(host: Host, request: IncomingMessage, response: ServerResponse) {
   protect(response);
   if (request.headers.host !== new URL(host.profile.origin).host) return deny(response);
   const assertion = request.headers['x-goog-iap-jwt-assertion'];
   if (typeof assertion !== 'string') return deny(response);
-  const operator = await identity(host.profile, assertion, host.iapKey);
+  const operator = await resolveOperator(host, assertion);
   if (!operator) return deny(response);
   if (request.method === 'GET') return readPage(host, operator, request.url ?? '', response);
   if (request.method !== 'POST') return response.writeHead(405).end();

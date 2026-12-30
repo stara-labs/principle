@@ -5,6 +5,7 @@ type OperatorBinding = {
   user: string;
   uid: string;
   setupExpiresAt?: number;
+  enrollmentDeadline?: number;
 };
 
 const lastUtcSecond = Date.parse('9999-12-31T23:59:59Z') / 1000;
@@ -62,6 +63,7 @@ function validateOperators(operators: OperatorBinding[]) {
     field(operator.user, /^principle_staging_operator_(primary|backup)$/);
     field(operator.uid, /^[A-Za-z0-9_-]{1,128}$/);
     for (const [key, value] of Object.entries(identity)) {
+      requireValid(typeof value === 'string');
       const id = key + '=' + value.toLowerCase();
       requireValid(!seen.has(id));
       seen.add(id);

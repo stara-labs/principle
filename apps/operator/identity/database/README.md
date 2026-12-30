@@ -1,5 +1,7 @@
 # Operator session store
 
+[Directory lookup](directory.sql) resolves the signed subject and exact work address through a restricted function when directory mode is enabled.
+
 The [identity service](../README.md) verifies the signed IAP subject, tenant UID,
 work email and current authenticator proof. The [repository](issuer.repository.ts)
 passes only the actor UUID, login, exact email, cookie digest and proof times
@@ -23,6 +25,7 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
+    Directory["directory.sql"] --> Lookup["Signed subject and email lookup"]
     Startup["verifyIssuer"] --> Verify["verify.sql"] --> Role["valid_operator_issuer"]
     Store["issuerAccess"] --> Issue["issue.sql"] --> Change["change_operator_session"]
     Store --> Revoke["revoke.sql"] --> Change
@@ -32,7 +35,7 @@ flowchart LR
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Startup,Store entry
+    class Directory,Startup,Store entry
 ```
 
 ## Database boundary
@@ -67,6 +70,11 @@ config:
     minEntityWidth: 200
 ---
 erDiagram
+    operator_accounts {
+        uuid actor PK
+        text email UK
+        text subject UK
+    }
     operators ||..o{ operator_sessions : "actor_id"
     operator_session_events {
         uuid id PK

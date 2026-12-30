@@ -3,6 +3,7 @@ import { request } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
 import { generateKeyPair, SignJWT } from 'jose';
+import { accountServer } from '../../../../apps/operator/accounts/server.ts';
 import { createIdentityServer } from '../../../../apps/operator/identity/server.ts';
 import { createOperatorServer } from '../../../../apps/operator/server/operator-panel.ts';
 import { principal, syntheticSink } from '../../../../apps/operator/server/service.ts';
@@ -63,6 +64,7 @@ async function localService(route, service) {
   const url = new URL(incoming.url());
   const headers = await incoming.allHeaders();
   headers.host = url.host;
+  headers['x-principle-client-ip'] = '192.0.2.1';
   headers['x-goog-iap-jwt-assertion'] = service.assertion;
   const outgoing = request({
     host: '127.0.0.1', port: service.port, headers, method: incoming.method(), path: url.pathname + url.search,
@@ -84,10 +86,10 @@ function confirmFactor(user, factor, passwordToken, setupError) {
   return { idToken: passwordToken };
 }
 
-function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupError }) {
+function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupError, password }) {
   const matches = fields => isDeepStrictEqual(data, { tenantId, ...fields });
   if (path === '/v1/accounts:signInWithPassword' &&
-    matches({ email: user.email, password: 'fixture', returnSecureToken: true })) {
+    matches({ email: user.email, password: password ?? 'fixture', returnSecureToken: true })) {
     if (!user.mfaInfo.length) return { idToken: passwordToken };
     return { mfaPendingCredential: 'local', mfaInfo: user.mfaInfo };
   }
@@ -115,28 +117,46 @@ function tenantReply(path, data, { user, factor, passwordToken, mfaToken, setupE
   return null;
 }
 
-function syntheticTenant(route, url, tenant) {
+function syntheticTenant(route, url, tenant, directory) {
   const request = route.request();
   const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (request.method() !== 'POST' || url.search !== '?key=' + apiKey) return route.abort();
   const json = tenantReply(url.pathname, request.postDataJSON(), tenant);
+  // The management lookup and the sign-in provider observe the same enrollment.
+  if (directory && tenant.user.mfaInfo.length) {
+    const record = directory.users.get(tenant.user.localId);
+    if (record) record.mfaInfo = tenant.user.mfaInfo;
+  }
   if (!json) return route.fulfill({ status: 400, headers });
   if (json.interrupted) return route.abort('connectionreset');
   return route.fulfill({ status: json.error?.code ?? 200, headers, json });
 }
 
-async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account, entries = [[binding, panel]]) {
+async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account, entries = [[binding, panel]], directory) {
   const tenant = await assertions(binding, account);
+  if (directory) {
+    Object.defineProperty(tenant, 'password', { get() {
+      const record = directory.users.get(binding.uid);
+      if (!record || record.disabled || record.email !== binding.email || !record.emailVerified) return 'disabled';
+      return record.password;
+    } });
+  }
   const { assertion, iapKey, provider } = tenant;
   const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: entries.map(([item]) => item) };
   const identity = createIdentityServer({
+    directory: directory && sessions.directory,
     profile, sessions, iapKey, provider, webRoot: process.env.IDENTITY_WEB_ROOT ?? 'apps/operator/sign-in/dist',
   });
+  const accounts = directory && await listen(t, accountServer({
+    origin, audience: audience + '3', iapKey, domain: 'example.test',
+    change: directory.change, provider: directory.provider,
+    webRoot: process.env.ACCOUNTS_WEB_ROOT ?? 'apps/operator/accounts/dist',
+  }), assertion(audience + '3'));
   const panelProfile = { ...profile, audience: audience + '2' };
-  const principals = new Map(entries.map(([item, access]) => [item.subject, access]));
+  const principals = new Map(entries.map(([item, access]) => [item.actor, access]));
   const app = createOperatorServer({
-    origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {}, controlFailed() {},
+    directory: Boolean(directory), origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {}, controlFailed() {},
     resolve: (_digest, assertion) => principal(panelProfile, principals, assertion, iapKey),
     observer: deliveries, send: syntheticSink(deliveries),
   });
@@ -145,8 +165,9 @@ async function serveOperator(t, context, binding, { sessions, panel, deliveries 
   ]);
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, tenant);
+    if (url.origin === 'https://identitytoolkit.googleapis.com') return syntheticTenant(route, url, tenant, directory);
     if (url.origin !== origin) return route.abort();
+    if (accounts && url.pathname.startsWith('/internal/operators')) return localService(route, accounts);
     const signIn = url.pathname === '/internal/sign-in' || url.pathname.startsWith('/internal/sign-in/');
     return localService(route, signIn ? issuer : operator);
   });

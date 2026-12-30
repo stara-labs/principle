@@ -28,13 +28,13 @@ async function signedOperator(actor: string) {
     sign(subject, audience, 'other@example.test'),
   ]);
   const signed = { 'x-goog-iap-jwt-assertion': assertion };
-  return { keys, subject, config, signed, deniedIdentities };
+  return { keys, config, signed, deniedIdentities };
 }
 
 async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: string) {
   const token = randomBytes(32).toString('base64url');
   const digest = sessionDigest(token)!;
-  const { keys, subject, config, signed, deniedIdentities } = await signedOperator(actor);
+  const { keys, config, signed, deniedIdentities } = await signedOperator(actor);
   const withoutMfa = randomBytes(32).toString('base64url');
   const signals: string[] = [];
   const local = globalThis.fetch;
@@ -44,7 +44,7 @@ async function operatorFixture(db: Pool, operator: Pool, observer: Pool, actor: 
   async function run<T>(send: Sender, action: (origin: string) => Promise<T>) {
     const host: Host = {
       origin: '', webRoot: process.env.OPERATOR_WEB_ROOT ?? fileURLToPath(new URL('../../../../apps/operator/web/dist/', import.meta.url)),
-      resolve: (_digest, jwt) => principal(config, new Map([[subject, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
+      resolve: (_digest, jwt) => principal(config, new Map([[actor, operatorAccess(operator)]]), jwt, async () => keys.publicKey),
       observer: deliveryAccess(observer), send,
       denied() { signals.push('denied'); },
       controlFailed() { signals.push('failed'); },

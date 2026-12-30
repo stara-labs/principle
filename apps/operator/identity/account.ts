@@ -3,7 +3,7 @@ import type { Profile } from './profile.ts';
 type OperatorTenant = Pick<Profile, 'project' | 'tenantId'>;
 type AccountLookup = (profile: OperatorTenant, uid: string, signal: AbortSignal) => Promise<unknown>;
 type Authentication = { purpose: 'setup' } | { purpose: 'session'; factorId: string };
-type AccountProof = { uid: string; email: string; authentication: Authentication; authTime: number };
+type AccountProof = { enrollmentDeadline?: number; uid: string; email: string; authentication: Authentication; authTime: number };
 
 const metadata = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 const accounts = 'https://identitytoolkit.googleapis.com/v1/projects/';
@@ -48,7 +48,10 @@ function matchesEnrollment(user: Record<string, unknown>, proof: AccountProof) {
   if (!Array.isArray(factors) || factors.length !== 1) return false;
   const [factor] = factors;
   if (!isRecord(factor) || factor.mfaEnrollmentId !== authentication.factorId) return false;
-  return isRecord(factor.totpInfo) && enrolledBeforeLogin(factor.enrolledAt, authTime);
+  if (!isRecord(factor.totpInfo) || !enrolledBeforeLogin(factor.enrolledAt, authTime)) return false;
+  if (proof.enrollmentDeadline === undefined) return true;
+  const enrolledAt = Date.parse(String(factor.enrolledAt)) / 1000;
+  return enrolledAt >= proof.enrollmentDeadline - 900 && enrolledAt < proof.enrollmentDeadline;
 }
 
 function enabledSinceLogin(user: Record<string, unknown>, authTime: number) {

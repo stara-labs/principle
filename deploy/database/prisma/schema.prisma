@@ -537,3 +537,38 @@ model StaffIssuance {
   @@map("staff_issuance")
   @@schema("protected_audit")
 }
+
+model OperatorAccount {
+  actor       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email       String    @unique
+  displayName String    @map("display_name")
+  subject     String?   @unique
+  uid         String?   @unique
+  manager     Boolean   @default(false)
+  state       String
+  challenge   Bytes?    @unique
+  deadline    DateTime? @db.Timestamptz(6)
+  attempt     String?   @db.Uuid
+  delivery    String?
+  lastLogin   DateTime? @map("last_login") @db.Timestamptz(6)
+  withdrawn   DateTime? @db.Timestamptz(6)
+  lastReset   DateTime? @map("last_reset") @db.Timestamptz(6)
+  sessionKey  Bytes?    @unique @map("session_key")
+  sessionEnd  DateTime? @map("session_end") @db.Timestamptz(6)
+
+  @@map("operator_accounts")
+  @@schema("firm_access")
+}
+
+model OperatorAccountEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  actor      String?  @db.Uuid
+  target     String?  @db.Uuid
+  action     String
+  reason     String
+  outcome    String
+
+  @@map("operator_account_events")
+  @@schema("protected_audit")
+}

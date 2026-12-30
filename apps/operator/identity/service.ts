@@ -12,6 +12,7 @@ async function start() {
     throw new Error('Invalid operator identity startup');
   }
   const secret = await readFile('/var/run/operator-identity/config.json', 'utf8');
+  if (![undefined, 'enabled', 'disabled'].includes(process.env.OPERATOR_DIRECTORY)) throw new Error('Invalid directory mode');
   const profile = issuerSettings(process.env.OPERATOR_ENV, secret);
   const connector = new Connector();
   const transport = await connector.getOptions({ instanceConnectionName: profile.instance, ipType: IpAddressTypes.PRIVATE });
@@ -21,8 +22,10 @@ async function start() {
   });
   pool.on('error', () => console.error('operator.identity.database.unavailable'));
   await verifyIssuer(pool);
+  const sessions = issuerAccess(pool);
   const server = createIdentityServer({
-    profile, sessions: issuerAccess(pool), webRoot: fileURLToPath(new URL('../sign-in/', import.meta.url)),
+    directory: process.env.OPERATOR_DIRECTORY === 'enabled' ? sessions.directory : undefined,
+    profile, sessions, webRoot: fileURLToPath(new URL('../sign-in/', import.meta.url)),
   });
   server.on('error', () => { console.error('operator.identity.listener.unavailable'); process.exit(1); });
   server.listen(port, '0.0.0.0');

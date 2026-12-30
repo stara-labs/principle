@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 const image = process.argv[2];
 const resources = [
-  'principal.sql', 'observer.sql', 'binding.sql', 'queue.sql', 'issue.sql',
+  'directory.sql', 'principal.sql', 'observer.sql', 'binding.sql', 'queue.sql', 'issue.sql',
   'confirm-recipient.sql',
   'test-firm-access.sql',
   'prepare-test-firm.sql',

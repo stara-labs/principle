@@ -84,10 +84,10 @@ function useSignIn(page: AbortSignal) {
         setStep({ kind: 'confirming' });
         await confirmSetup(page, operator, step.setup, value);
         const { email, apiKey, tenantId } = operator;
-        setStep({ kind: 'password', operator: { email, apiKey, tenantId }, enrolled: true });
+        setStep({ kind: 'password', operator: { email, apiKey, tenantId, directoryOnly: operator.directoryOnly, managed: operator.managed }, enrolled: true });
       } else {
         await signIn(page, operator, step.challenge, value);
-        location.replace('/internal/onboarding');
+        location.replace(operator.directoryOnly ? '/internal/operators' : '/internal/onboarding');
         return;
       }
     } catch (error) {
@@ -127,6 +127,7 @@ function SignInForm({ step, field, busy, submit }: FormProps) {
         <input ref={field} id="password" type="password" autoComplete="current-password" aria-describedby="operator"
           required disabled={busy} autoFocus={step.enrolled} />
         <button disabled={busy} type="submit">Continue</button>
+        {step.operator.managed && <a href="/internal/operators/forgot">Forgot your password?</a>}
       </>}
       {prompt && <>
         <label htmlFor="code">{prompt.label}</label>
@@ -189,7 +190,7 @@ function SignOut({ page }: AccessProps) {
     <p>This ends your operator session. Your Google account stays signed in.</p>
     <div className={styles.actions}>
       <button type="button" disabled={state === 'busy'} onClick={confirm}>Sign out</button>
-      {state === 'idle' && <a href="/internal/onboarding">Cancel</a>}
+      {state === 'idle' && <a href={location.hash === '#operators' ? '/internal/operators' : '/internal/onboarding'}>Cancel</a>}
     </div>
     <div role="status">{state === 'busy' && 'Signing out…'}</div>
     {state === 'failed' && <>

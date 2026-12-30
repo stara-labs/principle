@@ -1,5 +1,7 @@
 # Operator database access
 
+[Directory lookup](directory.sql) resolves the signed subject and exact work address through a restricted function when directory mode is enabled.
+
 [HTTP service](../README.md) · [Schema sources](../../../../deploy/database/) · [Generated ERDs](../../../../docs/engineering/database.md)
 
 The two privilege checks run before the service begins accepting requests.
@@ -24,6 +26,7 @@ config:
     wrappingWidth: 400
 ---
 flowchart LR
+    Directory["directory.sql"] --> Lookup["Signed subject and email lookup"]
     Load["loadPrivilegeChecks"] --> Principal["principal.sql"]
     Principal --> Binding["operator_binding reads operators and pg_roles"]
     Principal --> Catalog["Role, relation and privilege checks"]
@@ -32,7 +35,7 @@ flowchart LR
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
     classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-    class Load entry
+    class Directory,Load entry
 ```
 
 The principal query uses PostgreSQL catalogs to check privileges. This view lists
@@ -56,6 +59,11 @@ config:
     minEntityWidth: 200
 ---
 erDiagram
+    operator_accounts {
+        uuid actor PK
+        text email UK
+        text subject UK
+    }
     pg_auth_members {
         oid member
     }

@@ -75,7 +75,8 @@ async function verifiedProof(token: string, binding: OperatorBinding, profile: O
   if (purpose === 'setup' && !activeSetupExpiry(binding, authTime)) return null;
 
   const account = await dependencies.lookup({ project, tenantId }, uid, signal);
-  if (!matchesCurrentAccount(account, tenantId, { uid, email, authentication, authTime })) return null;
+  if (!matchesCurrentAccount(account, tenantId, { uid, email, authentication, authTime,
+    enrollmentDeadline: binding.enrollmentDeadline })) return null;
   // Never approve setup or a session from a decision that expired during the read.
   if (purpose === 'setup' && !activeSetupExpiry(binding, authTime)) return null;
   return !signal.aborted && window.expiresAt > Date.now() / 1000 ? window : null;

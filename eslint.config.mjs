@@ -4,7 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['apps/web/dist/**', 'apps/operator/web/dist/**', 'apps/operator/sign-in/dist/**'] },
+  { ignores: ['apps/web/dist/**', 'apps/operator/web/dist/**', 'apps/operator/sign-in/dist/**', 'apps/operator/accounts/dist/**'] },
   { rules: { 'no-self-compare': 'error', 'no-nested-ternary': 'error' } },
   {
     files: ['**/*.{js,mjs,cjs}'],
