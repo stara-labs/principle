@@ -68,18 +68,26 @@ async function featureGrants(t, admin, actors) {
       TO principle_staging_operator_primary, principle_staging_operator_backup`);
 }
 
+async function deniedChange(t, { page, name }, firm, scenario) {
+  const change = { firm, feature: 'memberEntry', enabled: true, expected: null,
+    reason: 'approved_rollout', confirm: 'enable' };
+  await t.test(name + ' operator ' + scenario, async () =>
+    assert.equal(await submit(page, 'features', change), 409));
+}
+
 async function featureAccess(t, admin, primary, backup) {
   const actors = [primary.actor, backup.actor];
   const ids = [primary.firm, backup.firm];
   await featureGrants(t, admin, actors);
-  for (const { page, name, firm } of [primary, backup]) {
-    const change = { firm, feature: 'memberEntry', enabled: true, expected: null,
-      reason: 'approved_rollout', confirm: 'enable' };
-    await t.test(name + ' creator cannot change features without assignment', async () =>
-      assert.equal(await submit(page, 'features', change), 409));
+  for (const creator of [primary, backup]) {
+    await deniedChange(t, creator, creator.firm, 'cannot change an unassigned firm they created');
   }
   await admin.query(`INSERT INTO firm_access.feature_operators(actor_id,organization_id)
-    SELECT actor,firm FROM unnest($1::uuid[]) actor CROSS JOIN unnest($2::uuid[]) firm`, [actors, ids]);
+    SELECT * FROM unnest($1::uuid[], $2::uuid[])`, [actors, ids]);
+  await deniedChange(t, primary, backup.firm, 'cannot change the backup-only firm');
+  await deniedChange(t, backup, primary.firm, 'cannot change the primary-only firm');
+  await admin.query(`INSERT INTO firm_access.feature_operators(actor_id,organization_id)
+    SELECT * FROM unnest($1::uuid[], $2::uuid[])`, [actors, [backup.firm, primary.firm]]);
   for (const { page, name } of [primary, backup]) {
     await page.goto(origin + '/internal/features');
     const selector = page.getByRole('combobox', { name: 'Firm', exact: true });

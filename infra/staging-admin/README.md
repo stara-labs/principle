@@ -19,7 +19,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
 | [test-firm-access.sql](test-firm-access.sql) | Optional per-operator delegation to queue synthetic first invitations. |
-| [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for the primary login. |
+| [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for one approved named login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
@@ -254,10 +254,13 @@ copy of the first operator’s access. Use synthetic staging only. Keep personal
 identifiers, subject bindings, grants and approval evidence in the restricted
 release record. No new privileges or accounts are activated by the migration.
 
-1. Keep automatic customer releases paused. Follow the [migration image procedure](../staging-app/README.md#independent-migration-image-pri-84)
+1. Keep automatic customer releases paused. Before changing the tools pin,
+   record successful status with the migration 24 image and ledger. Verify
+   the primary grants and confirm the backup lacks pending verification,
+   confirmation and creation grants. Stop on drift. The new routine preserves
+   existing grants. Follow the [migration image procedure](../staging-app/README.md#independent-migration-image-pri-84)
    for the new tools fingerprint. With approval install [migration 25](../../deploy/database/prisma/migrations/20261231010000_second_staging_operator/migration.sql)
-   and rerun. It preserves the primary grant. Verify the backup still has
-   no verification or creation grant. Keep the compatible tools pinned.
+   and rerun. Verify the same grants and absences. Keep compatible tools pinned.
 2. Verify the individual work address, Google subject, new operator tenant
    UID, distinct actor UUID and disabled backup login. With separate approval
    bind the actor to the backup login and its OID. Keep existing bindings.
@@ -267,10 +270,9 @@ release record. No new privileges or accounts are activated by the migration.
    Apply [verification access](verification-access.sql) first, then separately
    approve [firm creation](test-firm-access.sql). Verify the exact function
    grants and run the permission checks again. No table or custodian access.
-3. Follow [Firm features](#verify-the-intended-panel-capabilities) separately.
-   Approve the two panel functions and one assignment per authorized firm ID
-   for the second actor. Check the exact set, including omission of unassigned
-   firms. Creation grants no feature assignments or release rights.
+3. Review the proposed firm IDs only. Withhold feature grants and assignments
+   throughout enrollment and the first fresh sign-in check. Creation grants
+   no feature assignments or release rights.
 4. Pause automatic panel releases and drain before changing its configuration.
    Preserve the primary and observer credentials. Use an independent database
    credential for the backup. Verify both named bindings on a private candidate
@@ -278,9 +280,15 @@ release record. No new privileges or accounts are activated by the migration.
    [first authenticator](../../docs/engineering/operator-service.md#first-authenticator)
    with a single 15-minute deadline on the new operator. Keep the existing
    operator’s access unchanged. Obtain approval for the temporary admission
-   and notification. Remove temporary access at expiry and verify closure.
-5. Remove the setup deadline and qualify both services. Approve ongoing
-   admission separately. Verify distinct signed sessions, separate queues,
+   and notification. Verify fresh password and TOTP sign-in without firm
+   assignments. At expiry disable the new account, remove temporary access
+   and verify closure even if the check failed. Remove the setup deadline
+   and qualify both services. Stop if fresh sign-in was not verified.
+5. After closure follow [Firm features](#verify-the-intended-panel-capabilities).
+   Separately approve and grant `panel_features` and `panel_set_feature` and
+   assign each approved firm ID to the second actor. Verify the exact set.
+   Approve ongoing admission separately. Check unassigned firms stay hidden.
+   Verify distinct signed sessions, separate queues,
    synthetic delivery, feature changes and actor-specific audit receipts.
    Resume panel releases only after both profiles and pins are reconciled.
 
