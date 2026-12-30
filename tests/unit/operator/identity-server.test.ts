@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { generateKeyPair } from 'jose';
-import { issuerSettings } from '../../../apps/operator/identity/profile.ts';
+import { activeSetupExpiry, issuerSettings } from '../../../apps/operator/identity/profile.ts';
 import {
   assertion, backup, listen, primary, session, settings, staging, type Submission,
 } from '../../integration/fixtures/operator/issuer-http.ts';
@@ -14,6 +14,19 @@ const configurationError = { message: 'Operator identity configuration unavailab
 
 test('issuer settings retain two distinct named operators', () => {
   assert.equal(settings().operators.length, 2);
+});
+
+test('only the named second operator receives a setup deadline', () => {
+  const setupExpiresAt = Math.floor(Date.now() / 1000) + 300;
+  const config = settings({ operators: [primary, { ...backup, setupExpiresAt }] });
+  assert.deepEqual(config.operators.filter(item => item.setupExpiresAt).map(item => item.uid), [backup.uid]);
+});
+
+test('the second operator’s setup ends at the exact approved deadline', t => {
+  const deadline = 1_800_000_000;
+  t.mock.timers.enable({ apis: ['Date'], now: deadline * 1000 });
+  const profile = settings({ operators: [primary, { ...backup, setupExpiresAt: deadline }] });
+  assert.equal(activeSetupExpiry(profile.operators[1]), undefined);
 });
 
 test('the staging issuer cannot start in production', () => {
@@ -32,8 +45,8 @@ for (const [reason, changes] of Object.entries({
   'a shared IAP subject': { operators: [primary, { ...backup, subject: primary.subject }] },
   'a shared account UID': { operators: [primary, { ...backup, uid: primary.uid }] },
   'a shared database role': { operators: [primary, { ...backup, user: primary.user }] },
-  'a setup deadline for the backup operator': {
-    operators: [primary, { ...backup, setupExpiresAt: Math.floor(Date.now() / 1000) + 300 }],
+  'two setup windows in one configuration': {
+    operators: [primary, backup].map(operator => ({ ...operator, setupExpiresAt: 1_800_000_000 })),
   },
   'a setup deadline in milliseconds': { operators: [{ ...primary, setupExpiresAt: 1_800_000_000_000 }] },
   'a fractional setup second': { operators: [{ ...primary, setupExpiresAt: 1.5 }] },

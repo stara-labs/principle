@@ -67,11 +67,11 @@ Manager version at `/var/run/operator/config.json`. Its JSON fields are:
 | operators | One or two individual entries with subject (Google IAP `accounts.google.com:` ID), email (verified `@stara.co` work account), actor (stable UUID), user (backend role `principle_staging_operator_primary` or `principle_staging_operator_backup`) and password |
 | observerPassword | Separate credential for `principle_staging_operator_observer`. Use unique generated passwords of 24–256 printable non-space ASCII characters. |
 
-For the first staging rollout configure only the primary operator.
-The [migration 22 grant](../../infra/staging-admin/verification-access.sql)
-targets that exact login. Adding an unqualified backup would fail startup
-for the entire panel. A second login needs its own approved grant and
-corresponding database permission review first.
+The two staging slots have the same possible capabilities. Each requires
+its own approved binding and grants. The panel checks every configured
+login before listening. An incomplete second binding stops startup for
+both. Follow the [second operator rollout](../../infra/staging-admin/README.md#second-named-operator)
+before adding it to the serving profile.
 
 Verify the signed IAP JWT on each protected request against Google's ES256
 keys, issuer, exact audience, time bounds, subject and email. Cross-check the
@@ -126,10 +126,10 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    separately creates a passwordless NOLOGIN role with usage and execute on
    just the two entry points. Check both grants before activating any login.
 2. **Named identities.** Use a dedicated staging Identity Platform tenant with
-   password and mandatory TOTP. Use one approved operator with verified email.
+   password and mandatory TOTP. Verify each approved operator’s work email.
    For an account without an enrolled factor, follow
    [first authenticator](#first-authenticator) before panel access. Keep self-service registration, customer
-   accounts and the backup operator out of this path. Verify the signed UID,
+   accounts and shared logins out of this path. Verify the signed UID,
    tenant, factor ID, current enrollment and account revocation response
    against the [tenant account lookup](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/projects.tenants.accounts/lookup).
    Validate the scope of `firebaseauth.users.get` on the issuer identity
@@ -178,7 +178,8 @@ deletion, including a protected service.
 
 ### First authenticator
 
-Setup is off by default. It is for the named primary operator only. It
+Setup is off by default. Only one named operator per revision can have a
+setup deadline. The other operator keeps ordinary MFA sign-in. Setup
 cannot reset a lost authenticator or add another one.
 
 1. Before opening access, approve the exact IAP subject, verified work email,
@@ -195,9 +196,9 @@ cannot reset a lost authenticator or add another one.
    in the **issuer** profile only. Use integer UTC Unix seconds. Setup opens
    15 minutes before this fixed deadline. Reloads and cold starts cannot extend
    it. The [staging edge](../../infra/staging-admin/README.md#protected-sign-in-release)
-   admits the same named IAP users to both backends. Keep that list empty
-   until both services and the approval intake are qualified and access is
-   separately approved. After policy changes propagate, verify effective
+   admits the same named IAP users to both backends. Keep each new user
+   off both lists until the services and intake are qualified and access
+   is separately approved. After policy changes propagate, verify effective
    access for the named operator on both IAP backends before announcing
    readiness. Verify that IAP alone cannot open the panel.
 3. At `/internal/sign-in`, check the locked address and enter the password.

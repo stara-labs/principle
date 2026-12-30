@@ -126,15 +126,15 @@ function syntheticTenant(route, url, tenant) {
   return route.fulfill({ status: json.error?.code ?? 200, headers, json });
 }
 
-async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account) {
+async function serveOperator(t, context, binding, { sessions, panel, deliveries }, account, entries = [[binding, panel]]) {
   const tenant = await assertions(binding, account);
   const { assertion, iapKey, provider } = tenant;
-  const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: [binding] };
+  const profile = { origin, apiKey, tenantId, project, audience: audience + '1', operators: entries.map(([item]) => item) };
   const identity = createIdentityServer({
     profile, sessions, iapKey, provider, webRoot: process.env.IDENTITY_WEB_ROOT ?? 'apps/operator/sign-in/dist',
   });
   const panelProfile = { ...profile, audience: audience + '2' };
-  const principals = new Map([[binding.subject, panel]]);
+  const principals = new Map(entries.map(([item, access]) => [item.subject, access]));
   const app = createOperatorServer({
     origin, webRoot: process.env.OPERATOR_WEB_ROOT ?? 'apps/operator/web/dist', denied() {}, controlFailed() {},
     resolve: (_digest, assertion) => principal(panelProfile, principals, assertion, iapKey),

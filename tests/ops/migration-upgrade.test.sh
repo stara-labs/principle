@@ -42,6 +42,8 @@ install_previous_panel() {
   # to reproduce the installed panel with no standing migration privileges.
   owner_script staging-app/configure-migration-access.sql
   owner_script staging-admin/bootstrap.sql
+  fixture_sql 'GRANT EXECUTE ON FUNCTION firm_access.prepare_test_firm(bytea,text)
+    TO principle_staging_operator_primary'
   owner_script staging-app/retire-onboarding-grants.sql
 }
 
@@ -131,6 +133,10 @@ check_upgrade() {
   [[ $(migration_grants) == "$grants" ]] || fail_check 'Rerun changed standing grants'
   expect 'Existing synthetic record survives both runs' \
     "SELECT label FROM public.synthetic_records WHERE key='prior'" 'Before upgrade'
+  expect 'Upgrade preserves existing primary firm creation' \
+    "SELECT has_function_privilege('principle_staging_operator_primary','firm_access.prepare_test_firm(bytea,text)','EXECUTE')" t
+  expect 'Upgrade does not enable backup firm creation' \
+    "SELECT has_function_privilege('principle_staging_operator_backup','firm_access.prepare_test_firm(bytea,text)','EXECUTE')" f
   expect 'Runtime has no role memberships' "SELECT count(*) FROM pg_auth_members
     WHERE member = 'principle_staging_runtime'::regrole" 0
   expect 'Runtime cannot read migration history' \

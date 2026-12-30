@@ -54,8 +54,8 @@ host-only credential against a current, individually bound MFA session and
 the provisioning allowlist for each request. Only the trusted identity
 service may establish or revoke sessions. The backend maps each principal
 to a restricted service connection for the assigned queue, recording
-verification and session-checked issuance. Only the primary staging operator
-can receive the optional grant to queue a new fictional firm. A separate
+verification and session-checked issuance. Either named staging operator
+can separately receive the optional grant to queue a new fictional firm. A separate
 trusted observer records delivery. Neither the viewer nor firm sign-in is accepted.
 No general provisioning grant or session writer ships with the panel.
 

@@ -4,7 +4,7 @@
 
 The server checks Google Identity-Aware Proxy (IAP) before serving this separate
 browser entry. It selects a named operator and the staging operator tenant.
-The form offers no editable email or tenant field. A primary operator in a
+The form offers no editable email or tenant field. A named operator in a
 [time-limited setup window](../../../docs/engineering/operator-service.md#first-authenticator)
 can add their first authenticator after proving their password. Only the server can issue
 the operator session and authorize access to the [panel](../web/README.md).

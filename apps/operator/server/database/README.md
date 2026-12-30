@@ -111,8 +111,8 @@ flowchart LR
 | --- | --- |
 | [binding.sql](binding.sql) | Recheck the named operator’s verified address. |
 | [queue.sql](queue.sql) | Read pending and verified assignments, current offer state and the server clock. |
-| [test-firm-access.sql](test-firm-access.sql) | Check whether the staging primary has permission to prepare test requests. A missing routine leaves the action hidden. |
-| [prepare-test-firm.sql](prepare-test-firm.sql) | Bind the MFA session digest and short label. The [protected function](../../../../deploy/database/prisma/migrations/20261230000000_panel_test_firm/migration.sql) assigns a new pending request and records its verification event atomically. |
+| [test-firm-access.sql](test-firm-access.sql) | Check whether the named staging operator has permission to prepare test requests. A missing routine leaves the action hidden. |
+| [prepare-test-firm.sql](prepare-test-firm.sql) | Bind the MFA session digest and short label. The [protected function](../../../../deploy/database/prisma/migrations/20261231010000_second_staging_operator/migration.sql) assigns a new pending request and records its verification event atomically. |
 | [confirm-recipient.sql](confirm-recipient.sql) | Bind the session digest, approval, request and exact address to one protected verification. |
 | [issue.sql](issue.sql) | Submit a confirmation for issue or replacement and return a bounded delivery receipt. |
 | [features.sql](features.sql), [set-feature.sql](set-feature.sql) | List authorized firm settings or request a change with the expected version. |

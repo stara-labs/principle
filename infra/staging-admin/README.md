@@ -18,15 +18,15 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
 | [operator-issuer.sql](operator-issuer.sql) | Separate, approval-only grant of two Prisma functions to the disabled operator identity login. |
-| [test-firm-access.sql](test-firm-access.sql) | Optional primary-only delegation to queue synthetic first invitations. |
-| [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for the primary login. |
+| [test-firm-access.sql](test-firm-access.sql) | Optional per-operator delegation to queue synthetic first invitations. |
+| [verification-access.sql](verification-access.sql) | Separately approved execution of two verification functions for one approved named login. |
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
 A null `release` omits both services. A panel release requires a staging admin
 `image` digest and a numeric config `version`. `operators` supplies up to
 two named IAP reviewers after [monitoring qualification](#operator-failure-monitoring).
-Use only the primary login for the [initial synthetic workflow](#synthetic-firm-approvals).
+Start with the primary login. Approve the [second named operator](#second-named-operator) separately.
 With a panel release, `enable_release_identity`
 controls federation and both panel deployment grants together. Leave it
 off for manual deployments. Use `staging_a_record` for DNS and
@@ -94,7 +94,7 @@ flowchart TD
     DDL["bootstrap.sql"] -->|Define| Receive["operator_test.receive"]
     Test["test-firm-access.sql"] -->|Grant execution only| Primary
     Primary --> Simulate["prepare_test_firm"]
-    Access["verification-access.sql"] -->|Grant execution only| Primary["Primary operator"]
+    Access["verification-access.sql"] -->|Grant execution only| Primary["Approved operator"]
     Primary --> Pending["pending_verifications"]
     Primary --> Record["confirm_recipient"]
     Identity["operator-issuer.sql"] -->|Grant execution only| Role["Disabled issuer"]
@@ -185,7 +185,7 @@ subsequent release. Earlier tools will reject the longer migration ledger.
    privately as the standing staging migrator with `expected_database_oid`,
    `expected_owner_oid` and `expected_login_oid` bound to those exact OIDs.
    Review the two function grants and rerun migration status. The updated
-   panel requires both grants at startup. Keep backup access disabled.
+   panel requires both grants at startup. This initial step leaves backup access disabled.
 2. The onboarding authority approves a restricted list separately. Record
    the reviewer, decision time and request UUID outside the panel. Bind each
    row to a distinct approval UUID, stable partner UUID, assigned operator
@@ -234,18 +234,69 @@ The panel receives neither assignment nor retirement privileges for that path.
    rerun with compatible tools. This creates a function with no operator grant.
 2. With a separately approved grant, use [test-firm-access.sql](test-firm-access.sql)
    privately as the migrator with the same three independently verified OIDs
-   as [verification access](#synthetic-firm-approvals). Check only the primary
-   can execute among application logins, and rerun migration status. No service
+   as [verification access](#synthetic-firm-approvals). Check only independently approved
+   operators can execute among application logins, and rerun migration status. No service
    credentials or general assignment access are needed by the operator.
 3. Verify [the staging panel](../../docs/engineering/initial-onboarding.md#internal-operator-panel--pri-36-and-pri-84)
    after the approved release. Check the two distinct IDs, synthetic receipts
    and protected assignment references. Feature assignments require separate
    authorization. Never count this simulation as real contact verification.
 4. To withdraw the capability, separately approve revoking only execution of
-   `firm_access.prepare_test_firm(bytea,text)` from the primary via the
+   `firm_access.prepare_test_firm(bytea,text)` from the selected login via the
    same target and owner checks. Verify the action disappears on refresh.
    Withdrawal stops new requests. Retire existing requests separately through
    the custodian if needed. Keep the compatible database tools in place.
+
+## Second named operator
+
+The backup slot is an independent operator, with no shared login or automatic
+copy of the first operator’s access. Use synthetic staging only. Keep personal
+identifiers, subject bindings, grants and approval evidence in the restricted
+release record. No new privileges or accounts are activated by the migration.
+
+1. Keep automatic customer releases paused. Before changing the tools pin,
+   record successful status with the migration 24 image and ledger. Verify
+   the primary grants and confirm the backup lacks pending verification,
+   confirmation and creation grants. Stop on drift. The new routine preserves
+   existing grants. Follow the [migration image procedure](../staging-app/README.md#independent-migration-image-pri-84)
+   for the new tools fingerprint. With approval install [migration 25](../../deploy/database/prisma/migrations/20261231010000_second_staging_operator/migration.sql)
+   and rerun. Verify the same grants and absences. Keep compatible tools pinned.
+2. Verify the individual work address, Google subject, new operator tenant
+   UID, distinct actor UUID and disabled backup login. With separate approval
+   bind the actor to the backup login and its OID. Keep existing bindings.
+   For **each** authorized script supply the approved database and owner OIDs,
+   `expected_login=principle_staging_operator_backup` and that role’s
+   `expected_login_oid`. Omitting the name selects the primary only.
+   Apply [verification access](verification-access.sql) first, then separately
+   approve [firm creation](test-firm-access.sql). Verify the exact function
+   grants and run the permission checks again. No table or custodian access.
+3. Review the proposed firm IDs only. Withhold feature grants and assignments
+   throughout enrollment and the first fresh sign-in check. Creation grants
+   no feature assignments or release rights.
+4. Pause automatic panel releases and drain before changing its configuration.
+   Preserve the primary and observer credentials. Use an independent database
+   credential for the backup. Verify both named bindings on a private candidate
+   before promotion. Release the compatible issuer separately. Follow
+   [first authenticator](../../docs/engineering/operator-service.md#first-authenticator)
+   with a single 15-minute deadline on the new operator. Keep the existing
+   operator’s access unchanged. Obtain approval for the temporary admission
+   and notification. Verify fresh password and TOTP sign-in without firm
+   assignments. At expiry disable the new account, remove temporary access
+   and verify closure even if the check failed. Remove the setup deadline
+   and qualify both services. Stop if fresh sign-in was not verified.
+5. After closure follow [Firm features](#verify-the-intended-panel-capabilities).
+   Separately approve and grant `panel_features` and `panel_set_feature` and
+   assign each approved firm ID to the second actor. Verify the exact set.
+   Approve ongoing admission separately. Check unassigned firms stay hidden.
+   Verify distinct signed sessions, separate queues,
+   synthetic delivery, feature changes and actor-specific audit receipts.
+   Resume panel releases only after both profiles and pins are reconciled.
+
+To withdraw the second operator, close its two IAP grants, disable its
+identity and revoke its sessions. Restore verified primary-only profiles
+before retiring the backup database login, assignments and optional grants.
+Verify the primary still works and the removed actor cannot enter. Retain
+audit evidence and the forward schema.
 
 ## Operator failure monitoring
 
