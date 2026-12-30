@@ -4,10 +4,10 @@ import { loseOnboardingReply } from './operator-invitations.mjs';
 
 const primary = 'principle_staging_operator_primary';
 const permission = 'EXECUTE ON FUNCTION firm_access.prepare_test_firm(bytea,text)';
-const newFirm = page => page.getByRole('button', { name: 'New test firm' });
+const newFirm = page => page.getByRole('button', { name: 'New firm' });
 const submit = page => page.getByRole('button', { name: 'Add to queue' });
 const label = page => page.getByLabel('Firm name');
-const card = (page, name) => page.locator('section').filter({ hasText: 'Test · ' + name });
+const card = (page, name) => page.locator('section').filter({ has: page.getByRole('heading', { name, exact: true }) });
 
 async function request(page, fields) {
   return page.evaluate(async fields => {
@@ -53,6 +53,8 @@ async function reviewForm(t, page, posts, snapshot) {
   await t.test('an address cannot become a firm name', async () => assert.equal(await submit(page).isDisabled(), true));
   await label(page).fill('Cedar Ledger');
   await page.getByText('test-admin.cedar-ledger@example.test').waitFor();
+  await t.test('new firm dialog uses product wording', async () =>
+    assert.doesNotMatch(await page.getByRole('dialog').innerText(), /test firm|test address|synthetic|staging|fictional|test ·|test administrator/i));
   await snapshot(page, 'operator-test-firm');
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ forcedColors: 'active' });
@@ -61,7 +63,7 @@ async function reviewForm(t, page, posts, snapshot) {
   await t.test('the longest preview wraps at narrow width and double text size', async () =>
     assert.equal(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth), true));
   await page.keyboard.press('Escape');
-  await t.test('Escape returns focus to New test firm', async () =>
+  await t.test('Escape returns focus to New firm', async () =>
     assert.equal(await newFirm(page).evaluate(button => button.matches(':focus')), true));
   await t.test('preview and cancellation make no write', () => assert.equal(posts.length, before));
   await page.emulateMedia({ forcedColors: 'none' });
@@ -152,6 +154,8 @@ async function checkQueue(t, page, admin, actor, posts) {
   await t.test('a lost response refreshes the queue without a second write', () => assert.equal(posts.length, start + 1));
   await t.test('the panel reports uncertainty after interruption', async () =>
     assert.match(await page.getByRole('status').textContent(), /Request unconfirmed/));
+  await t.test('the queue shows the same firm name as the dialog', async () =>
+    assert.equal(await card(page, 'Cedar Ledger').getByRole('heading', { level: 2 }).textContent(), 'Cedar Ledger'));
   await t.test('a case-only replay cannot replace a request', async () =>
     assert.equal(await request(page, { label: 'CEDAR LEDGER' }), 409));
   await holdPoll(page);
@@ -186,7 +190,7 @@ async function issue(t, page, name, address) {
   await email.fill(address);
   await assignment.getByRole('checkbox').check();
   await issue.click();
-  await assignment.getByText('Accepted for test delivery').waitFor();
+  await assignment.getByText('Invitation accepted for delivery').waitFor();
   const id = await assignment.getByText(/^Firm ID /).textContent();
   await t.test(name + ' displays a firm ID', () => assert.match(id, /^Firm ID [a-f0-9-]{36}$/));
   return id;

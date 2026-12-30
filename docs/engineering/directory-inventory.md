@@ -130,7 +130,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`apps/operator/web/src`](../../apps/operator/web/src/README.md)
 
 - [`FirmFeatures.tsx`](../../apps/operator/web/src/FirmFeatures.tsx) — `FirmFeatures`
-- [`NewTestFirm.tsx`](../../apps/operator/web/src/NewTestFirm.tsx) — `NewTestFirm`
+- [`NewTestFirm.tsx`](../../apps/operator/web/src/NewTestFirm.tsx) — `NewTestFirm`, `administratorAddress`
 - [`OperatorPanel.module.css`](../../apps/operator/web/src/OperatorPanel.module.css)
 - [`OperatorPanel.tsx`](../../apps/operator/web/src/OperatorPanel.tsx) — `OperatorPanel`
 - [`main.tsx`](../../apps/operator/web/src/main.tsx)

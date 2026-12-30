@@ -120,7 +120,7 @@ async function openAssignment(t: TestContext, request: PanelRequest, driver: str
     await page.clock.pauseAt(new Date(start + 1000));
     await page.setExtraHTTPHeaders(signed);
     await page.goto(path);
-    await page.getByText('Staging · Synthetic delivery only').waitFor();
+    await page.getByText('Staging').waitFor();
     const firm = page.locator('section').filter({ hasText: 'River CPA' });
     const confirm = async (name: string, email: string) => {
       const input = firm.getByLabel('Confirm exact work email');
@@ -177,7 +177,7 @@ async function checkInterruptedRead(t: TestContext, { page, firm, status }: Assi
     await page.clock.runFor(150000);
     await t.test('operator-panel / interrupted read stops polling', () => assert.equal(reads, 1));
     await page.getByRole('button', { name: 'Check status' }).press('Enter');
-    await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
+    await status.filter({ hasText: 'Invitation accepted for delivery' }).waitFor();
     await t.test('operator-panel / deliberate retry reads once', () => assert.equal(reads, 2));
     await Promise.all([page.waitForResponse(endpoint), page.clock.runFor(30000)]);
     await t.test('operator-panel / successful retry restores polling', () => assert.equal(reads, 3));
@@ -196,7 +196,7 @@ async function confirmDelivery(t: TestContext, setup: InitialInvitations, reques
   assert.equal(deliveries.length, 1, 'operator-panel / delivery before confirmation');
   assert.ok(await observeInitial(setup.observer, { attempt: deliveries[0].attempt, verdict: 'accepted' }));
   await page.clock.runFor(30000);
-  await status.filter({ hasText: 'Accepted for test delivery' }).waitFor();
+  await status.filter({ hasText: 'Invitation accepted for delivery' }).waitFor();
   await checkInterruptedRead(t, assignment);
   await page.reload();
   await firm.getByText(/Support reference/).waitFor();
@@ -215,7 +215,7 @@ async function correctAddress(t: TestContext, db: Pool, setup: InitialInvitation
   await page.getByRole('button', { name: 'Check status' }).press('Enter');
   await firm.getByText('Corrected@example.test').waitFor();
   await confirm('Cancel and reissue invitation', 'Corrected@example.test');
-  await firm.getByText('Accepted for test delivery').waitFor();
+  await firm.getByText('Invitation accepted for delivery').waitFor();
   assert.equal(deliveries.length, 2, 'operator-panel / one correction');
   await t.test('operator-panel / stable firm', () => assert.equal(deliveries[1].firm, old.firm));
   await t.test('operator-panel / corrected mailbox', () => assert.equal((deliveries[1].address) === 'Corrected@example.test', true));
@@ -232,7 +232,7 @@ async function checkExpiredAssignment(t: TestContext, db: Pool, { panel }: Panel
   await db.query('UPDATE firm_access.operator_sessions SET expires_at=$1 WHERE digest=$2',
     [new Date(now + 35000), panel.digest]);
   await page.reload();
-  await firm.getByText('Accepted for test delivery').waitFor();
+  await firm.getByText('Invitation accepted for delivery').waitFor();
   const held = Promise.withResolvers<void>();
   const received = Promise.withResolvers<void>();
   type Poll = { fetch(): Promise<unknown>; fulfill(options: { response: unknown }): Promise<void> };

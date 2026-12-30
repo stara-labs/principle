@@ -111,8 +111,8 @@ async function expiredSetup(t, browser, fixture) {
   const { context, page, posts } = await openOperator(t, browser, fixture, { setup: true });
   await page.clock.install();
   await startSetup(page);
-  await t.test('the staging banner limits synthetic delivery to invitations', async () =>
-    assert.equal(await page.locator('header strong').textContent(), 'Staging · Synthetic invitations only'));
+  await t.test('sign-in identifies staging in the top banner', async () =>
+    assert.equal(await page.locator('#root > strong').textContent(), 'Staging'));
   await page.getByLabel('Setup code').press('Shift+Tab');
   await t.test('Shift+Tab reaches the manual setup key', async () =>
     assert.equal(await page.locator(keySelector).evaluate(el => el.matches(':focus')), true));

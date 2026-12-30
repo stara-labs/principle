@@ -110,8 +110,8 @@ async function assertEmptyState(t, appOrigin) {
       await t.test(path + ' empty document', () => assert.equal(document?.status(), 200));
       await t.test(path + ' empty status', () => assert.equal(sampleResponse.status(), 404));
       await t.test(path + ' empty JSON', async () => assert.deepEqual(await sampleResponse.json(), { error: 'not found' }));
-      await page.getByRole('main').getByText('No sample record yet.', { exact: true }).waitFor();
-      await t.test(path + ' empty announcement', async () => assert.match(await page.getByRole('status').ariaSnapshot(), /No sample record yet\./));
+      await page.getByRole('main').getByText('No returns yet.', { exact: true }).waitFor();
+      await t.test(path + ' empty announcement', async () => assert.match(await page.getByRole('status').ariaSnapshot(), /No returns yet\./));
       await t.test(path + ' empty alert', async () => assert.equal(await page.getByRole('alert').textContent(), ''));
     }
   } finally {
@@ -181,15 +181,13 @@ async function assertSampleInChromium(origin, t) {
       await t.test('sample fixture JSON', async () => assert.deepEqual(await response.json(), sample));
 
       const main = page.getByRole('main');
-      await main.getByRole('heading', { name: 'Sample record', level: 1, exact: true })
+      await main.getByRole('heading', { name: 'Returns', level: 1, exact: true })
         .waitFor({ state: 'visible' });
-      await t.test('root document title', async () => assert.equal(await page.title(), 'Sample record'));
-      const values = main.locator('dl > dd');
-      for (const [position, expected] of [sample.key, sample.label].entries()) {
-        const field = values.nth(position);
-        await field.waitFor({ state: 'visible' });
-        await t.test('sample field ' + position, async () => assert.equal(await field.textContent(), expected));
-      }
+      await t.test('root document title', async () => assert.equal(await page.title(), 'Returns | Principle'));
+      const title = main.getByRole('listitem');
+      await title.waitFor({ state: 'visible' });
+      await t.test('return name', async () => assert.equal(await title.textContent(), 'Tax return'));
+      await t.test('no fixture identifiers', async () => assert.doesNotMatch(await main.innerText(), /sample/i));
 
       t.diagnostic(`Chromium ${browser.version()} received HTTP ${document.status()} for the document`);
       t.diagnostic(`Sample request returned HTTP ${response.status()}`);
@@ -207,7 +205,7 @@ async function assertSampleInChromium(origin, t) {
 }
 
 async function assertStyledShell(t, page, theme) {
-  await page.getByText('Synthetic preview', { exact: true }).waitFor();
+  await page.getByRole('navigation').waitFor();
   const actual = await page.locator(`[data-theme="${theme}"]`).evaluate(async (shell) => {
     const style = getComputedStyle(shell);
     const nav = shell.querySelector('nav');
@@ -254,7 +252,8 @@ async function assertShellsInChromium(t, appOrigin) {
         assert.equal((await page.reload())?.status(), 200, 'preview reload');
         await assertPreviewTitle(t, page, title, 'reload');
         await t.test('heading', async () => assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title));
-        await page.getByText(/^Synthetic preview/).waitFor();
+        await t.test('no staging labels on the local host', async () =>
+          assert.doesNotMatch(await page.locator('body').innerText(), /synthetic|staging|sample|preview/i));
         const darkSurface = await assertStyledShell(t, page, 'dark');
         const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
         const appearance = page.getByRole('group', { name: 'Appearance and context' });
@@ -265,7 +264,7 @@ async function assertShellsInChromium(t, appOrigin) {
         await assertThemeAndContext(t, page, appearance, contextButton, darkSurface);
         await assertContextResize(t, page, navButton, contextButton);
         if (path === '/preview/cpa') {
-          await page.getByText('Sample return', { exact: true }).waitFor();
+          await page.getByText('Tax return', { exact: true }).waitFor();
         }
         await assertNarrowLayout(t, page, navButton, home, contextButton);
       });
@@ -276,7 +275,7 @@ async function assertShellsInChromium(t, appOrigin) {
 }
 
 async function assertPreviewTitle(t, page, heading, navigation) {
-  const expected = `${heading} | Principle synthetic preview`;
+  const expected = `${heading} | Principle`;
   await page.waitForFunction((title) => document.title === title, expected);
   await t.test(`preview document title after ${navigation}`, async () => assert.equal(await page.title(), expected));
 }

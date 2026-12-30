@@ -342,8 +342,8 @@ PostgreSQL fixture. GCP credentials are unnecessary.
 docker compose up --build --wait --wait-timeout 120
 ```
 
-Open <http://127.0.0.1:8080/> and look for the heading **Sample record**, key
-`sample-return`, and label `Sample return`. Starting the API alone never installs or seeds a database.
+Open <http://127.0.0.1:8080/> and look for **Tax return** under **Returns**.
+The browser hides the fixture key and label. The API still returns them. Starting the API alone never installs or seeds a database.
 Both probes should return HTTP 200 with the JSON shown below.
 
 ```sh

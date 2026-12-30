@@ -1,6 +1,6 @@
 import '@fontsource-variable/inter';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { NewTestFirm } from './NewTestFirm';
+import { administratorAddress, NewTestFirm } from './NewTestFirm';
 import styles from './OperatorPanel.module.css';
 
 type Assignment = {
@@ -13,7 +13,7 @@ const options = { cache: 'no-store', redirect: 'error', credentials: 'same-origi
 const path = '/internal/api/onboarding';
 const unavailable = 'Access or status unavailable. Sign in again through Principle and check status before retrying.';
 const statuses = {
-  accepted: 'Accepted for test delivery',
+  accepted: 'Invitation accepted for delivery',
   unknown: 'Delivery unconfirmed. Check status before requesting a verified replacement.',
   failed: 'Delivery failed. Request a verified replacement through the existing onboarding contact.',
 };
@@ -83,8 +83,8 @@ async function readAssignments() {
 
 function queueMessage(items: ReviewCase[], trackedKey: string, outcome: Outcome, entry?: Action) {
   if (entry && 'label' in entry) {
-    if (outcome === 'confirmed') return 'Test firm added to your queue. Verify the test address next.';
-    return 'Request unconfirmed. Check your queue for this name before adding another test firm.';
+    if (outcome === 'confirmed') return 'Firm added to your queue. Verify the administrator’s email address next.';
+    return 'Request unconfirmed. Check your queue for this name before adding another firm.';
   }
   if (entry?.verificationRequired) return verificationMessage(outcome);
   return deliveryMessage(items, trackedKey, outcome);
@@ -108,7 +108,7 @@ function verificationMessage(outcome: Outcome) {
 
 function progress(entry?: Action) {
   if (!entry) return 'Checking operator access…';
-  if ('label' in entry) return 'Adding test firm to your queue…';
+  if ('label' in entry) return 'Adding firm to your queue…';
   return assignmentAction(entry).progress;
 }
 
@@ -269,10 +269,21 @@ function AssignmentAction({ item, busy, refresh }: AssignmentActionProps) {
   </form>;
 }
 
+// Only the generated contact has a display prefix. Preserve imported names
+// and the exact verification address, including its reserved domain.
+function assignmentDisplay(item: Assignment) {
+  const prefix = 'Test · ';
+  const name = item.organization.slice(prefix.length);
+  if (item.organization.startsWith(prefix) && item.recipient === 'Test Administrator' &&
+      item.email === administratorAddress(name)) {
+    return { name, recipient: 'Administrator' };
+  }
+  return { name: item.organization, recipient: item.recipient };
+}
+
 function OperatorPanel() {
   const { busy, canPrepare, message, queue, refresh, status } = useAssignments();
   return <main className={styles.panel}>
-    <strong className={styles.environment}>Staging · Synthetic delivery only</strong>
     <nav aria-label="Internal operations">Principle · Internal operations <a href="/internal/features">Firm features</a>
       <a href="/internal/sign-in/logout">Sign out</a>
     </nav>
@@ -283,12 +294,15 @@ function OperatorPanel() {
       {canPrepare && <NewTestFirm busy={busy} prepare={label => void refresh({ label })} />}
       <button disabled={busy} onClick={() => refresh()}>Check status</button>
     </div>
-    {queue.map(item => <section key={item.key}>
-      <h2>{item.organization}</h2>
-      <p>{item.firm ? 'Firm ID ' + item.firm : 'New allowlisted firm'}</p>
-      <p>{item.recipient} · <bdi>{item.email}</bdi></p>
-      <AssignmentAction item={item} busy={busy} refresh={refresh} />
-    </section>)}
+    {queue.map(item => {
+      const display = assignmentDisplay(item);
+      return <section key={item.key}>
+        <h2>{display.name}</h2>
+        <p>{item.firm ? 'Firm ID ' + item.firm : 'Pending firm'}</p>
+        <p>{display.recipient} · <bdi>{item.email}</bdi></p>
+        <AssignmentAction item={item} busy={busy} refresh={refresh} />
+      </section>;
+    })}
   </main>;
 }
 

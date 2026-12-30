@@ -4,8 +4,8 @@
 
 | File | Responsibility |
 | --- | --- |
-| [main.tsx](main.tsx) | Mounts `FirmFeatures` for `/internal/features` and `OperatorPanel` for the onboarding page. |
-| [NewTestFirm.tsx](NewTestFirm.tsx) | Previews a fictional firm and its fixed test address. Submits only its short name through the panel’s existing write and refresh cycle. |
+| [main.tsx](main.tsx) | Displays the staging banner and mounts `FirmFeatures` for `/internal/features` and `OperatorPanel` for the onboarding page. |
+| [NewTestFirm.tsx](NewTestFirm.tsx) | Previews a firm and uses `administratorAddress` to match the generated contact in the queue. Submits only its short name through the panel’s existing write and refresh cycle. |
 | [OperatorPanel.tsx](OperatorPanel.tsx) | `OperatorPanel` loads assignments, expires stale choices, collects existing-contact verification separately from issuing an invitation, and reads back delivery status after an issue or replacement. |
 | [FirmFeatures.tsx](FirmFeatures.tsx) | `FirmFeatures` shows assigned firms by label and stable ID. It offers controls for released features and asks for a reason before confirmation. |
 | [useFirmFeatures.ts](useFirmFeatures.ts) | Exports `Feature`, `Setting` and `useFirmFeatures`. The hook returns rows, busy state, message, status ref, `clearMessage` and `refresh`. A refresh with a change submits the observed version before reading again. |

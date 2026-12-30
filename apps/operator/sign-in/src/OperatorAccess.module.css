@@ -26,13 +26,6 @@
   border-bottom: 1px solid var(--principle-color-border-subtle);
 }
 
-.panel strong {
-  font: var(--principle-type-control-label);
-  padding: var(--principle-space-related-text) var(--principle-space-2);
-  border: 1px solid currentColor;
-  border-radius: var(--principle-radius-control);
-}
-
 .panel h1 {
   font: var(--principle-type-section-title);
   margin: var(--principle-space-4) 0 0;

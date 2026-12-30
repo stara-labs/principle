@@ -8,15 +8,15 @@ const views = {
     title: 'CPA workspace',
     path: '/preview/cpa',
     contextTitle: 'Record context',
-    detailTitle: 'Data source',
-    detail: 'This record comes from the synthetic staging dataset.',
+    detailTitle: 'Return review',
+    detail: 'Check the return details before following up with the client.',
   },
   client: {
     title: 'Client workspace',
     path: '/preview/client',
     contextTitle: 'What happens next',
     detailTitle: 'Firm review',
-    detail: 'In this example, the firm reviews the return before requesting any follow-up.',
+    detail: 'Your firm will review the return and let you know if it needs anything else.',
   },
 } as const;
 
@@ -147,7 +147,6 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
       <main id={workspaceId} tabIndex={-1} className={styles.workspace} inert={workspaceHidden}>
         <header className={styles.bar}>
           <span className={styles.bandTitle}>Home</span>
-          <span className={styles.previewLabel}>Synthetic preview</span>
         </header>
         <div className={styles.content} tabIndex={0} aria-label="Workspace content">
           <div className={styles.intro}><h1>{workspace.title}</h1></div>
@@ -197,7 +196,7 @@ function ShellPreview({ audience, children }: {
         title: view.title,
         body: audience === 'cpa' ? children : (
           <>
-            <h2>Sample return</h2>
+            <h2>Tax return</h2>
             <dl className={styles.sampleRows}>
               <dt>Status</dt><dd>Waiting for review</dd>
             </dl>

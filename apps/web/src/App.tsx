@@ -2,6 +2,7 @@ import { Organization } from './Organization';
 import { InitialActivation, SignIn } from './InitialActivation';
 import { Invitations } from './Invitations';
 import React, { useEffect, useState } from 'react';
+import theme from './Theme.module.css';
 import ShellPreview from './ShellPreview';
 
 type SampleRecord = {
@@ -41,6 +42,14 @@ function previewFor(path: string) {
 }
 
 function App() {
+  return <>
+    {window.location.hostname === 'staging.principle.tax' &&
+      <strong className={theme.environment}>Staging</strong>}
+    <Route />
+  </>;
+}
+
+function Route() {
   const path = window.location.pathname;
   const [accessEnded, setAccessEnded] = useState(false);
   function leaveFirm() {
@@ -52,7 +61,7 @@ function App() {
   useEffect(() => {
     if (!previewName) return;
     const previousTitle = document.title;
-    document.title = `${previewName} | Principle synthetic preview`;
+    document.title = `${previewName} | Principle`;
     return () => { document.title = previousTitle; };
   }, [previewName]);
   if (path === '/organization') return <Organization onAccessEnded={leaveFirm} />;
@@ -64,7 +73,14 @@ function App() {
     return <ShellPreview audience="cpa"><SampleRecordView nested /></ShellPreview>;
   }
   if (preview?.audience === 'client') return <ShellPreview audience="client" />;
-  return <main><SampleRecordView /></main>;
+  return <main className={theme.returns}><SampleRecordView /></main>;
+}
+
+// Preserve the API fixture used by release checks without presenting its
+// storage key or fixture label as a document name.
+function returnTitle(record: SampleRecord) {
+  if (record.key === 'sample-return' && record.label === 'Sample return') return 'Tax return';
+  return record.label;
 }
 
 function SampleRecordView({ nested = false }: { nested?: boolean }) {
@@ -107,21 +123,18 @@ function SampleRecordView({ nested = false }: { nested?: boolean }) {
 
   return (
     <>
-      {nested ? <h2>Sample record</h2> : <h1>Sample record</h1>}
+      {nested ? <h2>Returns</h2> : <h1>Returns</h1>}
       <div role="status">
-        {state.status === 'loading' && <p>Loading sample record…</p>}
-        {state.status === 'empty' && <p>No sample record yet.</p>}
+        {state.status === 'loading' && <p>Loading returns…</p>}
+        {state.status === 'empty' && <p>No returns yet.</p>}
       </div>
       <div role="alert">
-        {state.status === 'error' && <p>Unable to load the sample record.</p>}
+        {state.status === 'error' && <p>Unable to load returns.</p>}
       </div>
       {state.status === 'success' && (
-        <dl>
-          <dt>Key</dt>
-          <dd>{state.record.key}</dd>
-          <dt>Label</dt>
-          <dd>{state.record.label}</dd>
-        </dl>
+        <ul>
+          <li>{returnTitle(state.record)}</li>
+        </ul>
       )}
     </>
   );
