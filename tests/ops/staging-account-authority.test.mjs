@@ -47,7 +47,13 @@ function provider() {
     ['https://logging.googleapis.com/v2/' + project + '/metrics/' + metric]: { filter: config.log_filter },
     ['https://monitoring.googleapis.com/v3/' + config.alert]: {
       name: config.alert, enabled: true, notificationChannels: [config.channel],
-      conditions: [{ conditionThreshold: { filter: config.alert_filter, comparison: 'COMPARISON_GT', duration: '0s' } }],
+      severity: 'CRITICAL', alertStrategy: { autoClose: '1800s' },
+      conditions: [{
+        conditionThreshold: {
+          filter: config.alert_filter, comparison: 'COMPARISON_GT', duration: '0s',
+          aggregations: [{ alignmentPeriod: '60s', perSeriesAligner: 'ALIGN_SUM', crossSeriesReducer: 'REDUCE_SUM' }],
+        },
+      }],
     },
     [endpoint + ':getIamPolicy']: { etag: 'original', bindings: structuredClone(original) },
   };
@@ -101,6 +107,16 @@ test('revocation keeps the original roles even when monitoring has failed', asyn
 const tenantRead = endpoint + ':getIamPolicy';
 const tenantList = 'https://identitytoolkit.googleapis.com/v2/' + project + '/tenants?pageSize=100&fields=nextPageToken,tenants(name)';
 const monitor = 'https://monitoring.googleapis.com/v3/' + config.alert;
+function threshold(data) {
+  return data[monitor].conditions[0].conditionThreshold;
+}
+
+test('an explicit single-series trigger still alerts on the first event', async () => {
+  threshold(api.responses).trigger = { count: 1 };
+  const result = await reconcile(config, 'grant', undefined, api.request);
+  assert.equal(result.outcome, 'plan only');
+});
+
 for (const [scenario, change, error] of [
   ['different principal', target => { target.principal = 'serviceAccount:other@example.test'; }, /binding/],
   ['unexpected tenant', target => { target.tenant = project + '/tenants/unrelated'; }, /inventory/],
@@ -111,7 +127,11 @@ for (const [scenario, change, error] of [
   ['disabled counter', (_, data) => { data['https://logging.googleapis.com/v2/' + project + '/metrics/' + metric].disabled = true; }, /metric/],
   ['issuer permission drift', (_, data) => { data[issuerRole].includedPermissions.push('firebaseauth.users.update'); }, /role contents/],
   ['unverified channel', (_, data) => { data[channel].verificationStatus = 'UNVERIFIED'; }, /channel/],
-  ['delayed warning', (_, data) => { data[monitor].conditions[0].conditionThreshold.duration = '300s'; }, /alert threshold/],
+  ['weaker severity', (_, data) => { data[monitor].severity = 'WARNING'; }, /alert strategy/],
+  ['unreachable trigger', (_, data) => { threshold(data).trigger = { count: 2 }; }, /alert trigger/],
+  ['grouped counter', (_, data) => { threshold(data).aggregations[0].groupByFields = ['resource.type']; }, /alert aggregation/],
+  ['longer aggregation', (_, data) => { threshold(data).aggregations[0].alignmentPeriod = '300s'; }, /alert aggregation/],
+  ['delayed warning', (_, data) => { threshold(data).duration = '300s'; }, /alert threshold/],
   ['disabled alert', (_, data) => { data[monitor].enabled = false; }, /alert/],
   ['wrong destination', (_, data) => { data[monitor].notificationChannels = []; }, /alert/],
   ['missing policy etag', (_, data) => { delete data[tenantRead].etag; }, /unexpected tenant bindings/],
@@ -134,14 +154,16 @@ test('an acknowledgement without matching fresh policy is unconfirmed', async ()
   await assert.rejects(reconcile(config, 'grant', approval, unchanged), /readback/);
 });
 
-test('a lost write response is never retried automatically', async () => {
+test('lost write acknowledgement', async t => {
   const ambiguous = async (url, body) => {
     const result = await api.request(url, body);
     if (url.endsWith(':setIamPolicy')) throw new Error('lost acknowledgement');
     return result;
   };
-  await assert.rejects(reconcile(config, 'grant', approval, ambiguous), /lost acknowledgement/);
-  assert.equal(api.writes.length, 1);
+  const [result] = await Promise.allSettled([reconcile(config, 'grant', approval, ambiguous)]);
+  const writeCount = api.writes.length;
+  await t.test('the grant remains unconfirmed', () => assert.match(result.reason?.message, /lost acknowledgement/));
+  await t.test('the command never retries the write', () => assert.equal(writeCount, 1));
 });
 
 // Intercept both process and HTTP boundaries before importing the real CLI.

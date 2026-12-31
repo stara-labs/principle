@@ -86,9 +86,19 @@ async function checkMonitoring(config, request) {
 function checkAlert(config, alert) {
   requireMatch(alert.name === config.alert && alert.enabled === true && alert.conditions.length === 1 &&
     isDeepStrictEqual(alert.notificationChannels, [config.channel]), 'alert');
+  requireMatch(alert.severity === 'CRITICAL' && alert.alertStrategy?.autoClose === '1800s', 'alert strategy');
   const threshold = alert.conditions[0].conditionThreshold;
   requireMatch(threshold.filter === config.alert_filter && threshold.filter.includes('/user/' + metric + '"') &&
     threshold.comparison === 'COMPARISON_GT' && threshold.duration === '0s' && (threshold.thresholdValue ?? 0) === 0, 'alert threshold');
+  checkFirstEvent(threshold);
+}
+
+function checkFirstEvent(threshold) {
+  // One reduced series can never satisfy a trigger requiring two or more.
+  requireMatch(isDeepStrictEqual(threshold.aggregations, [{
+    alignmentPeriod: '60s', perSeriesAligner: 'ALIGN_SUM', crossSeriesReducer: 'REDUCE_SUM',
+  }]), 'alert aggregation');
+  requireMatch(threshold.trigger === undefined || isDeepStrictEqual(threshold.trigger, { count: 1 }), 'alert trigger');
 }
 
 function matches(policy, expected) {
