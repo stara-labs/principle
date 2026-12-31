@@ -342,17 +342,15 @@ PostgreSQL fixture. GCP credentials are unnecessary.
 docker compose up --build --wait --wait-timeout 120
 ```
 
-Open <http://127.0.0.1:8080/> and look for **Tax return** under **Returns**.
-The browser hides the fixture key and label. The API still returns them. Starting the API alone never installs or seeds a database.
-Both probes should return HTTP 200 with the JSON shown below.
+Open <http://127.0.0.1:8080/>. Expect a redirect to `/sign-in` and an
+availability notice because Compose has no identity provider. The protected
+PostgreSQL browser rehearsal exercises actual sign-in with an intercepted provider.
+Readiness returns HTTP 200 and `{"status":"ok"}` without seeding a record.
 
 ```sh
 curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/health/ready
-curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/api/records/sample-return
+curl --fail --silent --show-error --include --max-time 5 http://127.0.0.1:8080/
 ```
-
-- Readiness returns `{"status":"ok"}`.
-- The fixture returns `{"key":"sample-return","label":"Sample return"}`.
 
 ### Browser smoke
 
@@ -435,8 +433,8 @@ on liveness, then requires the first readiness response to pass without retry.
 
 `GET /health` reports API liveness. `GET /health/ready` checks the singleton
 `database_readiness` row with Prisma Client without reading the sample or
-migration history. The sample endpoint checks readiness and the sample key
-in one read-only snapshot. Both routes have a 750 ms per-request budget that
+migration history. The PostgreSQL test fixture checks readiness and the sample key
+in one read-only snapshot. Both reads have a 750 ms per-request budget that
 includes waiting for a connection, running queries and committing. The PRI-17 `bootstrap-required`
 run `48464638228` for revision `8c1f1a9aab475589892ef5155089e061bb400a7e`
 measured 751.2 ms for the queued and blocked HTTP request and 3.5 ms for the outage

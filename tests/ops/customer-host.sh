@@ -76,8 +76,9 @@ SQL
       const reply = await fetch(url + path, { redirect: "error" });
       assert.equal(reply.status, expected, "packaged customer " + path);
     }
-    for (const path of ["/health/ready", "/api/records/sample-return", "/sign-in", "/join", "/activate"]) await status(path, 200);
+    for (const path of ["/health/ready", "/sign-in", "/join", "/activate"]) await status(path, 200);
     for (const path of ["/api/admin/invitations", "/api/admin/members", "/api/organization/profile"]) await status(path, 403);
+    await status("/api/records/sample-return", 404);
     await status("/internal/features", 404);
   '
   docker rm -f "$app" >/dev/null

@@ -22,7 +22,18 @@ async function withApi(connectionString: string, exercise: (origin: string) => P
   let closing: Promise<void> | undefined;
   const close = () => closing ??= connection?.close() ?? Promise.resolve();
   try {
-    const server = createApiServer(connection ? createDatabase(connection.pool, close) : undefined);
+    const database = connection && createDatabase(connection.pool, close);
+    // Exercise record deadlines through a test-only route, never the serving image.
+    const server = createApiServer(database, undefined, [routes => {
+      routes.api('/api/records/sample-return', async (_request, response) => {
+        const result = database && await database.readSample().catch(() => undefined);
+        let status = 200;
+        if (result === undefined) status = 503;
+        if (result === null) status = 404;
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(result ?? (status === 503 ? unavailable : { error: 'not found' })));
+      });
+    }]);
     try {
       server.listen(0, loopback);
       await once(server, 'listening');

@@ -178,7 +178,7 @@ async function host(t: TestContext, features?: FeatureSettings, staff?: Paramete
 }
 
 for (const [method, path] of [
-  ['GET', '/activate'], ['GET', '/sign-in'], ['GET', '/organization'],
+  ['GET', '/activate'], ['GET', '/firm'], ['GET', '/organization'],
   ['GET', '/join'], ['POST', '/api/staff/verification'], ['POST', '/api/staff/activation'],
   ['POST', '/api/organization/profile'], ['POST', '/api/admin/members'], ['POST', '/api/admin/members/change'],
   ['POST', '/api/initial/activation'], ['POST', '/api/organization/entry'],
@@ -226,4 +226,27 @@ for (const [label, firm] of [['included', south], ['excluded', north]]) {
       assert.equal(response.status, status);
     });
   }
+}
+
+for (const [method, path, status] of [
+  ['GET', '/', 302], ['GET', '/firm', 302], ['GET', '/organization', 302],
+  ['POST', '/', 404], ['HEAD', '/firm', 404], ['POST', '/sign-in', 404],
+  ['GET', '/firm?role=administrator', 404], ['GET', '/client', 404], ['GET', '/index.html', 404],
+  ['GET', '/preview/client', 404], ['GET', '/preview/cpa', 404], ['GET', '/api/records/sample-return', 404],
+] as const) {
+  test('signed out ' + method + ' ' + path, async t => {
+    const origin = await host(t, { organization: true });
+    const response = await fetch(origin + path, { method, signal: t.signal, redirect: 'manual' });
+    assert.deepEqual([response.status, response.headers.get('location')], [status, status === 302 ? '/sign-in' : null]);
+  });
+}
+
+for (const path of ['/', '/firm', '/organization']) {
+  test('unverified cookie permits only the checking screen on ' + path, async t => {
+    const origin = await host(t, { organization: true });
+    const headers = { cookie: '__Host-principle=' + 'a'.repeat(43) };
+    const response = await fetch(origin + path, { headers, redirect: 'manual' });
+    assert.deepEqual([response.status, response.headers.get('cache-control'), await response.text()],
+      [200, 'private, no-store', 'fixture']);
+  });
 }

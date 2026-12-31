@@ -104,31 +104,6 @@
   font: var(--principle-type-control-label);
 }
 .content { padding: var(--principle-space-4); }
-.intro {
-  display: flex;
-  align-items: baseline;
-  gap: var(--principle-space-3);
-  margin-block-end: var(--principle-space-4);
-}
-.intro h1 { margin: 0; font: var(--principle-type-workspace-title); }
-.workspaceSection h2 {
-  margin: 0;
-  padding-block: var(--principle-space-2);
-  border-bottom: var(--principle-border-hairline) solid var(--principle-color-border-subtle);
-  font: var(--principle-type-section-title);
-}
-.workspaceSection dl {
-  display: grid;
-  grid-template-columns: minmax(0, 9ch) minmax(0,1fr);
-  align-items: baseline;
-  margin: 0;
-}
-.workspaceSection dt, .workspaceSection dd {
-  margin: 0;
-  padding: var(--principle-space-2) var(--principle-row-padding-inline);
-  border-bottom: var(--principle-border-hairline) solid var(--principle-color-border-subtle);
-}
-.workspaceSection dt { color: var(--principle-color-text-secondary); }
 .context { border-inline-start: var(--principle-border-hairline) solid var(--principle-color-border-subtle); }
 .contextContent { padding: var(--principle-space-2) var(--principle-panel-content-padding); }
 .contextContent h3 { margin: 0 0 var(--principle-panel-related-text-gap); font: var(--principle-type-section-title); }

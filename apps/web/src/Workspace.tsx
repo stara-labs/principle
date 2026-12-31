@@ -1,28 +1,11 @@
 import React, { type CSSProperties, type ReactNode, useId, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
-import { usePreviewLayout } from './usePreviewLayout';
-import styles from './ShellPreview.module.css';
-
-const views = {
-  cpa: {
-    title: 'CPA workspace',
-    path: '/preview/cpa',
-    contextTitle: 'Record context',
-    detailTitle: 'Return review',
-    detail: 'Check the return details before following up with the client.',
-  },
-  client: {
-    title: 'Client workspace',
-    path: '/preview/client',
-    contextTitle: 'What happens next',
-    detailTitle: 'Firm review',
-    detail: 'Your firm will review the return and let you know if it needs anything else.',
-  },
-} as const;
+import { useWorkspaceLayout } from './useWorkspaceLayout';
+import styles from './Workspace.module.css';
 
 type FrameProps = {
   homeHref: string;
-  workspace: { title: string; body: ReactNode };
+  workspace: ReactNode;
   context?: { title: string; body: ReactNode };
 };
 
@@ -30,13 +13,13 @@ type Theme = 'light' | 'dark';
 
 function savedTheme(): Theme {
   try {
-    const value = window.localStorage.getItem('principle.preview.theme');
+    const value = window.localStorage.getItem('principle.workspace.theme');
     if (value === 'light' || value === 'dark') return value;
   } catch { /* The appearance control still works if storage is unavailable. */ }
   return 'dark';
 }
 
-type Layout = ReturnType<typeof usePreviewLayout>;
+type Layout = ReturnType<typeof useWorkspaceLayout>;
 
 function Navigation({ layout, homeHref }: { layout: Layout; homeHref: string }) {
   const navId = useId();
@@ -113,19 +96,19 @@ function Controls({ layout, theme, toggleTheme, contextId, hasContext }: Control
   </div>;
 }
 
-function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
+function Workspace({ homeHref, workspace, context }: FrameProps) {
   const workspaceId = useId();
   const contextId = useId();
   const headingId = useId();
   const [theme, setTheme] = useState(savedTheme);
-  const layout = usePreviewLayout(homeHref, !!context);
+  const layout = useWorkspaceLayout(homeHref, !!context);
   const { shellRef, collapsed, contextOpen, overlay, singleRegion, workspaceHidden,
     canResize, actualWidth, closeDetails, rememberFocus } = layout;
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    try { window.localStorage.setItem('principle.preview.theme', next); } catch { /* Optional persistence. */ }
+    try { window.localStorage.setItem('principle.workspace.theme', next); } catch { /* Optional persistence. */ }
   }
 
   return (
@@ -149,8 +132,7 @@ function PreviewFrame({ homeHref, workspace, context }: FrameProps) {
           <span className={styles.bandTitle}>Home</span>
         </header>
         <div className={styles.content} tabIndex={0} aria-label="Workspace content">
-          <div className={styles.intro}><h1>{workspace.title}</h1></div>
-          <div className={styles.workspaceSection}>{workspace.body}</div>
+          {workspace}
         </div>
       </main>
       <Controls layout={layout} theme={theme} toggleTheme={toggleTheme} contextId={contextId} hasContext={!!context} />
@@ -184,31 +166,4 @@ function DarkIcon() {
   </svg>;
 }
 
-function ShellPreview({ audience, children }: {
-  audience: keyof typeof views;
-  children?: ReactNode;
-}) {
-  const view = views[audience];
-  return (
-    <PreviewFrame
-      homeHref={view.path}
-      workspace={{
-        title: view.title,
-        body: audience === 'cpa' ? children : (
-          <>
-            <h2>Tax return</h2>
-            <dl className={styles.sampleRows}>
-              <dt>Status</dt><dd>Waiting for review</dd>
-            </dl>
-          </>
-        ),
-      }}
-      context={{
-        title: view.contextTitle,
-        body: <><h3>{view.detailTitle}</h3><p>{view.detail}</p></>,
-      }}
-    />
-  );
-}
-
-export { ShellPreview as default };
+export { Workspace };

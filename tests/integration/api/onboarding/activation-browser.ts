@@ -7,6 +7,10 @@ import { checkActivationInterruptions } from './activation-recovery.ts';
 async function verifyWorkAccount(t: TestContext, host: ActivationHost, browser: ActivationBrowser) {
   const { origin, south } = host;
   const { page, button, password, code, calls, capture } = browser;
+  await page.goto(origin + '/');
+  await page.getByLabel('Firm code').waitFor();
+  await t.test('signed out / root opens sign-in', () => assert.equal(page.url(), origin + '/sign-in'));
+  await capture('firm-code');
   await page.goto(origin + '/activate#invalid');
   await page.locator('h1:focus').filter({ hasText: 'This invitation can’t be used' }).waitFor();
   await page.getByText(/Don’t forward the link/).waitFor();
@@ -73,7 +77,7 @@ async function acceptInvitation(t: TestContext, origin: string, browser: Activat
   assert.equal((await page.context().cookies()).length, 0, 'no session before acceptance');
   await button('Accept invitation').press('Enter');
   await page.locator('h1:focus').filter({ hasText: 'South Example' }).waitFor();
-  await t.test('organization / organization URL', () => assert.ok(page.url() === origin + '/organization'));
+  await t.test('organization / organization URL', () => assert.ok(page.url() === origin + '/firm'));
   await page.getByText('Organization Administrator', { exact: true }).waitFor();
   await t.test('South / invitation guidance visible', async () =>
     assert.ok(await page.getByText('Invite staff and check the status of pending invitations. Don’t enter client information here.',
@@ -151,12 +155,13 @@ async function signOutAcrossTabs(t: TestContext, origin: string, browser: Activa
   access: OrganizationRequest, cookie: string) {
   const { page, context, button } = browser;
   const away = await context.newPage();
-  await away.goto(origin + '/organization');
+  await away.goto(origin + '/firm');
   await away.getByText('South Example').waitFor();
   await away.goto(origin + '/activate');
   const second = await context.newPage();
-  await second.goto(origin + '/organization');
+  await second.goto(origin + '/');
   await second.getByText('South Example').waitFor();
+  await t.test('organization / root verifies and opens firm', () => assert.equal(second.url(), origin + '/firm'));
   await second.getByRole('button', { name: 'Invite a Firm Member' }).press('Enter');
   await second.getByText('team@example.test', { exact: true }).waitFor();
   await button('Sign out').press('Enter');
@@ -166,10 +171,10 @@ async function signOutAcrossTabs(t: TestContext, origin: string, browser: Activa
   await t.test('organization / logout clears cookies', async () => assert.equal((await page.context().cookies()).length, 0));
   await t.test('organization / old cookie denied', async () => assert.equal((await access('entry', '', cookie)).status, 403));
   await away.goBack();
-  await away.getByText('We couldn’t verify access').waitFor({ timeout: 5000 });
+  await away.getByText('Return to your firm').waitFor({ timeout: 5000 });
   await t.test('organization / away tab clears firm', async () => assert.equal(await away.getByText('South Example').count(), 0));
   await page.reload();
-  await page.getByText('We couldn’t verify access').waitFor();
+  await page.getByText('Return to your firm').waitFor();
   await t.test('organization / home clears firm', async () => assert.equal(await page.getByText('South Example').count(), 0));
 }
 

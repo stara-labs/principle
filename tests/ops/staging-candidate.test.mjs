@@ -10,8 +10,8 @@ function fixtures(wrong = false) {
     calls.push({ url, options });
     if (calls.length === 1) return new Response('abc.def.ghi');
     if (url.endsWith('/health/ready')) return Response.json({ status: 'ok' });
-    if (url.endsWith('/api/records/sample-return')) return Response.json({ key: 'sample-return', label: wrong ? 'wrong' : 'Sample return' });
-    return new Response('<div id="root"></div>');
+    if (url.endsWith('/')) return new Response(null, { status: 302, headers: { location: wrong ? '//foreign' : '/sign-in' } });
+    return new Response('<title>Sign in | Principle</title><div id="root"></div>');
   };
   return { calls, request };
 }
@@ -30,7 +30,7 @@ for (const { target, route, options } of [
       const endpoint = new URL(url);
       await t.test(endpoint.pathname + ' origin', () => assert.equal(endpoint.origin, route));
       await t.test(endpoint.pathname + ' bearer', () => assert.equal(options.headers.Authorization, 'Bearer abc.def.ghi'));
-      await t.test(endpoint.pathname + ' redirects', () => assert.equal(options.redirect, 'error'));
+      await t.test(endpoint.pathname + ' redirects', () => assert.equal(options.redirect, endpoint.pathname === '/' ? 'manual' : 'error'));
     }
   });
 }
@@ -50,7 +50,7 @@ for (const [reason, options] of [
   });
 }
 
-test('a wrong synthetic sample fails closed', async () => {
+test('a foreign redirect fails closed', async () => {
   const { request } = fixtures(true);
-  await assert.rejects(verifyCandidate({ origin, audience, request }), /Expected readiness/);
+  await assert.rejects(verifyCandidate({ origin, audience, request }), /Unexpected entry redirect/);
 });

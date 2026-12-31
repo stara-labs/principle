@@ -8,7 +8,6 @@ import { chromium } from 'playwright';
 
 const exec = promisify(execFile);
 const origin = 'http://127.0.0.1:8080';
-const sample = { key: 'sample-return', label: 'Sample return' };
 const appImage = process.env.PRI20_APP_IMAGE;
 const packagedPort = '4317';
 
@@ -33,23 +32,19 @@ async function waitForHttp(url) {
   }
 }
 
-test('the packaged image serves the web and synthetic API on one port', { skip: !appImage }, async (t) => {
-  const { appOrigin, compose } = await startUnseededApp(t);
-  await assertEmptyState(t, appOrigin);
-
-  // The seed must run against the same database, after proving the empty state.
-  await compose('run', '--rm', '--no-deps', '-T', 'packaged-tools', 'node', 'src/migrate.ts', 'seed');
+test('the packaged image serves entry without a seed', { skip: !appImage }, async (t) => {
+  const { appOrigin } = await startUnseededApp(t);
   await assertPackagedApi(t, appOrigin);
   await assertWebAssets(t, appOrigin);
   await assertMissingRoutes(t, appOrigin);
-  await assertSampleInChromium(appOrigin, t);
+  await assertEntryInChromium(appOrigin, t);
   const license = await request(`${appOrigin}/Inter-OFL.txt`);
   await t.test('the packaged font license is available', () => assert.equal(license.status, 200));
   await t.test('license text', async () => assert.match(await license.text(), /SIL OPEN FONT LICENSE/i));
   await assertShellsInChromium(t, appOrigin);
 });
 
-test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(appImage) }, async (t) => {
+test('the local stack serves sign-in in Chromium', { skip: Boolean(appImage) }, async (t) => {
   const readiness = await fetch(`${origin}/health/ready`, {
     redirect: 'error',
     signal: AbortSignal.timeout(5_000),
@@ -58,7 +53,7 @@ test('the local stack serves the synthetic sample in Chromium', { skip: Boolean(
   await t.test('proxied readiness JSON', async () => assert.deepEqual(await readiness.json(), { status: 'ok' }));
   t.diagnostic(`Readiness returned HTTP ${readiness.status}`);
 
-  await assertSampleInChromium(origin, t);
+  await assertEntryInChromium(origin, t);
   await assertShellsInChromium(t, origin);
 });
 
@@ -97,34 +92,7 @@ async function startUnseededApp(t) {
   return { appOrigin, compose };
 }
 
-async function assertEmptyState(t, appOrigin) {
-  const browser = await chromium.launch({ timeout: 15_000 });
-  try {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(10_000);
-    for (const path of ['/', '/preview/cpa']) {
-      const [sampleResponse, document] = await Promise.all([
-        page.waitForResponse(response => response.url() === `${appOrigin}/api/records/sample-return`),
-        page.goto(`${appOrigin}${path}`),
-      ]);
-      await t.test(path + ' empty document', () => assert.equal(document?.status(), 200));
-      await t.test(path + ' empty status', () => assert.equal(sampleResponse.status(), 404));
-      await t.test(path + ' empty JSON', async () => assert.deepEqual(await sampleResponse.json(), { error: 'not found' }));
-      await page.getByRole('main').getByText('No returns yet.', { exact: true }).waitFor();
-      await t.test(path + ' empty announcement', async () => assert.match(await page.getByRole('status').ariaSnapshot(), /No returns yet\./));
-      await t.test(path + ' empty alert', async () => assert.equal(await page.getByRole('alert').textContent(), ''));
-    }
-  } finally {
-    await browser.close();
-  }
-}
-
 async function assertPackagedApi(t, appOrigin) {
-  const sampleResponse = await request(`${appOrigin}/api/records/sample-return`);
-  await t.test('packaged synthetic record status', () => assert.equal(sampleResponse.status, 200));
-  await t.test('synthetic record content type', () => assert.match(sampleResponse.headers.get('content-type') ?? '', /^application\/json\b/i));
-  await t.test('packaged synthetic record', async () => assert.deepEqual(await sampleResponse.json(), sample));
-
   const readiness = await request(`${appOrigin}/health/ready`);
   await t.test('packaged database readiness status', () => assert.equal(readiness.status, 200));
   await t.test('readiness JSON', async () => assert.deepEqual(await readiness.json(), { status: 'ok' }));
@@ -135,7 +103,7 @@ async function assertPackagedApi(t, appOrigin) {
 }
 
 async function assertWebAssets(t, appOrigin) {
-  const document = await request(`${appOrigin}/`);
+  const document = await request(`${appOrigin}/sign-in`);
   await t.test('packaged web document status', () => assert.equal(document.status, 200));
   await t.test('web document content type', () => assert.match(document.headers.get('content-type') ?? '', /^text\/html\b/i));
   const html = await document.text();
@@ -160,47 +128,25 @@ async function assertMissingRoutes(t, appOrigin) {
   await t.test('unmatched client navigation preserves the original web target status', async () => assert.equal((await request(`${appOrigin}/unmatched-client-route`)).status, 404));
 }
 
-async function assertSampleInChromium(origin, t) {
+async function assertEntryInChromium(origin, t) {
   const browser = await chromium.launch({ timeout: 15_000 });
-  let timer;
-  try {
-    const browserCheck = async () => {
-      const page = await browser.newPage();
-      page.setDefaultTimeout(10_000);
-      const sampleUrl = `${origin}/api/records/sample-return`;
-      const [response, document] = await Promise.all([
-        page.waitForResponse((candidate) => (
-          candidate.url() === sampleUrl && candidate.request().method() === 'GET'
-        )),
-        page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }),
-      ]);
-      assert.ok(document, 'sample navigation returned a document response');
-      await t.test('document status', () => assert.equal(document.status(), 200));
-      await t.test('document URL', () => assert.equal(document.url(), `${origin}/`));
-      await t.test('sample fixture status', () => assert.equal(response.status(), 200));
-      await t.test('sample fixture JSON', async () => assert.deepEqual(await response.json(), sample));
-
-      const main = page.getByRole('main');
-      await main.getByRole('heading', { name: 'Returns', level: 1, exact: true })
-        .waitFor({ state: 'visible' });
-      await t.test('root document title', async () => assert.equal(await page.title(), 'Returns | Principle'));
-      const title = main.getByRole('listitem');
-      await title.waitFor({ state: 'visible' });
-      await t.test('return name', async () => assert.equal(await title.textContent(), 'Tax return'));
-      await t.test('no fixture identifiers', async () => assert.doesNotMatch(await main.innerText(), /sample/i));
-
-      t.diagnostic(`Chromium ${browser.version()} received HTTP ${document.status()} for the document`);
-      t.diagnostic(`Sample request returned HTTP ${response.status()}`);
-    };
-    await Promise.race([
-      browserCheck(),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Chromium smoke exceeded 30 seconds')), 30_000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    await browser.close();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  const requests = [];
+  page.on('request', request => requests.push(request.url()));
+  await page.goto(origin + '/');
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor();
+  await t.test('root opens sign-in', () => assert.equal(page.url(), origin + '/sign-in'));
+  await page.reload();
+  await page.getByText('Sign-in is unavailable on this site.').waitFor();
+  await t.test('unconfigured host never asks for credentials', async () => assert.equal(await page.locator('input').count(), 0));
+  await t.test('no records requested', () => assert.equal(requests.some(url => url.includes('/api/records/')), false));
+  for (const path of ['/preview/cpa', '/preview/client', '/client', '/api/records/sample-return', '/index.html']) {
+    await t.test('absent ' + path, async () => assert.equal((await request(origin + path)).status, 404));
+  }
+  for (const path of ['/', '/sign-in', '/firm']) {
+    await t.test('reject POST ' + path, async () => assert.equal((await fetch(origin + path, { method: 'POST' })).status, 404));
   }
 }
 
@@ -241,43 +187,38 @@ async function assertStyledShell(t, page, theme) {
 async function assertShellsInChromium(t, appOrigin) {
   const browser = await chromium.launch({ timeout: 15_000 });
   try {
-    for (const [path, title] of [['/preview/cpa', 'CPA workspace'], ['/preview/client', 'Client workspace']]) {
-      await t.test(title, async t => {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-        t.after(() => page.close());
-        page.setDefaultTimeout(10_000);
-        const url = appOrigin + path;
-        assert.equal((await page.goto(url))?.status(), 200, 'direct preview navigation');
-        await assertPreviewTitle(t, page, title, 'direct load');
-        assert.equal((await page.reload())?.status(), 200, 'preview reload');
-        await assertPreviewTitle(t, page, title, 'reload');
-        await t.test('heading', async () => assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), title));
-        await t.test('no staging labels on the local host', async () =>
-          assert.doesNotMatch(await page.locator('body').innerText(), /synthetic|staging|sample|preview/i));
-        const darkSurface = await assertStyledShell(t, page, 'dark');
-        const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
-        const appearance = page.getByRole('group', { name: 'Appearance and context' });
-        const contextButton = appearance.getByRole('button', { name: /context/ });
-        const navButton = page.getByRole('button', { name: 'Collapse navigation' });
-
-        await assertDesktopNavigation(t, page, home, path);
-        await assertThemeAndContext(t, page, appearance, contextButton, darkSurface);
-        await assertContextResize(t, page, navButton, contextButton);
-        if (path === '/preview/cpa') {
-          await page.getByText('Tax return', { exact: true }).waitFor();
-        }
-        await assertNarrowLayout(t, page, navButton, home, contextButton);
+    await t.test('firm layout with isolated browser responses', async t => {
+      const path = '/firm';
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      t.after(() => page.close());
+      page.setDefaultTimeout(10_000);
+      // Reuse the built bundle. The PostgreSQL rehearsal covers actual entry.
+      await page.route(appOrigin + path, async route => {
+        const document = await request(appOrigin + '/sign-in');
+        await route.fulfill({ contentType: 'text/html', body: await document.text() });
       });
-    }
+      await page.route('**/api/organization/entry', route => route.fulfill({
+        json: { name: 'South Example', role: 'administrator', member: 'alex', firm: 'south' },
+      }));
+      await page.route('**/api/organization/time', route => route.fulfill({
+        json: { remainingMs: 600_000, deadline: 'idle' },
+      }));
+      await page.goto(appOrigin + path);
+      await page.getByRole('heading', { name: 'South Example' }).waitFor();
+      const darkSurface = await assertStyledShell(t, page, 'dark');
+      const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
+      const appearance = page.getByRole('group', { name: 'Appearance and context' });
+      const contextButton = appearance.getByRole('button', { name: /context/ });
+      const navButton = page.getByRole('button', { name: 'Collapse navigation' });
+
+      await assertDesktopNavigation(t, page, home, path);
+      await assertThemeAndContext(t, page, appearance, contextButton, darkSurface);
+      await assertContextResize(t, page, navButton, contextButton);
+      await assertNarrowLayout(t, page, navButton, home, contextButton);
+    });
   } finally {
     await browser.close();
   }
-}
-
-async function assertPreviewTitle(t, page, heading, navigation) {
-  const expected = `${heading} | Principle`;
-  await page.waitForFunction((title) => document.title === title, expected);
-  await t.test(`preview document title after ${navigation}`, async () => assert.equal(await page.title(), expected));
 }
 
 async function assertDesktopNavigation(t, page, home, path) {
@@ -289,7 +230,10 @@ async function assertDesktopNavigation(t, page, home, path) {
     ['nav', 'main', 'aside'].map((selector) => page.locator(selector).boundingBox()),
   );
   await t.test('column positions', () => assert.ok(nav && workspace && context && nav.x < workspace.x && workspace.x < context.x));
-  await page.keyboard.press('Tab');
+  await page.locator('h1').press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
   await t.test('skip link', async () => assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to workspace'));
   await t.test('visible focus', async () => assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true));
   await page.keyboard.press('Enter');

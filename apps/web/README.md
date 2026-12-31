@@ -23,32 +23,28 @@ config:
 flowchart TD
   Input["index.html, React source and public assets"] --> Vite["Vite build"]
   Vite --> Files["dist"]
-  Files --> Web["Compose web target • nginx"]
   Files --> Packaged["Packaged app target • Node"]
-  Web -->|Static files| Browser["Browser mounts App"]
-  Packaged -->|Static files| Browser
-  Browser -->|Same-origin request in Compose| Web
-  Web -->|API and readiness proxy| Service["Compose API service"]
-  Browser -->|Same-origin request in packaged app| Packaged
+  Browser["Browser"] --> Web["Compose nginx"]
+  Web -->|Original request| Packaged
+  Browser -->|Direct packaged request| Packaged
 
   classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
   classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-  class Input entry
+  class Input,Browser entry
 ```
 
 The [root Dockerfile](../../Dockerfile) builds both targets. In [Compose](../../compose.yaml),
-nginx serves the bundle and forwards `/api/` requests and `/health/ready` to the API.
-The packaged app uses [server.ts](../api/src/server.ts) for both jobs.
-Both serve the sample page at `/` and the review pages at `/preview/cpa` and
-`/preview/client`. Ordinary startup leaves onboarding and firm administration
-routes disabled. See [how route registration works](src/README.md#protected-pages).
+nginx forwards the original request to the packaged Node app. Both paths
+use the same exact routes and methods. Signed-out entry leads to `/sign-in`.
+Ordinary startup leaves authentication and firm administration disabled.
+See [how route registration works](src/README.md#protected-pages).
 
 ## Files and directories
 
 | Path | Purpose |
 | --- | --- |
 | [index.html](index.html) | Defines the `root` mount point and loads [main.tsx](src/main.tsx). |
-| [nginx.conf](nginx.conf) | Configures static files, the two preview paths and the API proxy. Unknown files return 404. |
+| [nginx.conf](nginx.conf) | Proxies page, asset and API requests to Node. Unknown files return 404. |
 | [package.json](package.json) | Defines the Vite development and build commands, React and font dependencies, and the Vitest command. |
 | [public/](public/README.md) | Holds the Inter license. The Docker build copies that license explicitly. |
 | [src/](src/README.md) | Maps browser paths to views and calls the API for data and actions. |
@@ -58,4 +54,4 @@ routes disabled. See [how route registration works](src/README.md#protected-page
 Run `npm run build --workspace apps/web` and `npm run test --workspace apps/web`
 from the repository root. The [component tests](../../tests/integration/web/)
 run in jsdom. Use the [local stack](../../docs/engineering/testing.md#local-stack)
-to check the nginx proxy and sample response together.
+to check the nginx proxy and sign-in redirect together.

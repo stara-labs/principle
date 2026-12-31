@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Pool } from 'pg';
 import { identifier } from './database/identifier.ts';
 import { organizationAccess } from './database/organization.repository.ts';
-import type { Handler, RegisterRoutes } from './server.ts';
+import { redirectToSignIn, type Handler, type PageGuard, type RegisterRoutes } from './server.ts';
 import { entryCapabilities, type Features } from './features.ts';
 import type { EndIfCutOff } from './memberships.ts';
 import { credential } from './invitations.ts';
@@ -104,9 +104,23 @@ function organization(origin: string, pool: Pool, signal: Signal, features: Feat
   };
 }
 
+// A cookie only allows the neutral checking screen. The same-origin POST
+// authorizes the workspace and records entry once, never on a speculative GET.
+const checkSession: PageGuard = async (request, response, render) => {
+  if (request.method !== 'GET' || !sessionDigest(credential(request))) {
+    return redirectToSignIn(request, response);
+  }
+  response.setHeader('Cache-Control', 'private, no-store');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+  if (!await render()) response.writeHead(503).end();
+};
+
 function organizationRoutes(handle: Handler): RegisterRoutes {
   return routes => {
-    routes.page('/organization');
+    routes.page('/', checkSession);
+    routes.page('/firm', checkSession);
+    routes.page('/organization', checkSession);
     routes.api('/api/organization/entry', handle);
     routes.api('/api/organization/logout', handle);
     routes.api('/api/organization/time', handle);

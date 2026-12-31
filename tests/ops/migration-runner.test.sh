@@ -212,9 +212,9 @@ verify_customer() {
       if ((await fetch(origin + "/health/ready").catch(() => null))?.ok) break;
       await new Promise(resolve => setTimeout(resolve, 500));
     }
-    if ((await fetch(origin + "/sign-in")).status !== 404) throw new Error("unexpected customer profile");
+    if ((await fetch(origin + "/activate")).status !== 404) throw new Error("unexpected customer profile");
     if (!(await fetch(origin + "/health/ready")).ok ||
-        (await (await fetch(origin + "/api/records/sample-return")).json()).label !== "Sample return") process.exit(1);
+        (await fetch(origin + "/api/records/sample-return")).status !== 404) process.exit(1);
   '
   docker rm -f "$app" >/dev/null
   app=''

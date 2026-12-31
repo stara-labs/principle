@@ -50,7 +50,8 @@ check_readiness() {
 echo 'Checking packaged startup with migrations only (no seed).'
 wait_for_listener "$origin"
 check_readiness "$origin"
-curl -fsS --max-time 6 "$origin/" | grep -q 'id="root"'
+[[ "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code} %{redirect_url}' "$origin/")" == "302 $origin/sign-in" ]]
+curl -fsS --max-time 6 "$origin/sign-in" | grep -q 'id="root"'
 sample_status="$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' "$sample_url")"
 if [[ "$sample_status" != 404 ]]; then
   echo "Expected HTTP 404 for an absent sample before seeding; got $sample_status." >&2
@@ -62,9 +63,6 @@ if [[ "$record_count" != 0 ]]; then
   exit 1
 fi
 
-echo 'Checking the same image after the explicit disposable demo seed.'
-docker compose run --rm --no-deps packaged-tools node src/migrate.ts seed
-curl -fsS --max-time 6 "$sample_url" | jq -e '.key == "sample-return" and .label == "Sample return"' >/dev/null
 echo 'Checking readiness with a disposable readiness-only database login.'
 database_admin() {
   docker compose exec -T db psql -X -U principle -d principle -v ON_ERROR_STOP=1 "$@"
@@ -99,7 +97,7 @@ expect_status() {
 }
 wait_for_listener "$restricted_origin"
 check_readiness "$restricted_origin"
-expect_status 503 /api/records/sample-return
+expect_status 404 /api/records/sample-return
 database_admin -c 'DELETE FROM public.database_readiness WHERE id = 1'
 expect_status 503 /health/ready
 expect_status 200 /health

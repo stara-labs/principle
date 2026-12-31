@@ -26,7 +26,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`onboarding.ts`](../../apps/api/src/onboarding.ts) — `onboarding`, `onboardingRoutes`
 - [`organization.ts`](../../apps/api/src/organization.ts) — `organization`, `organizationRoutes`, `type OrganizationEvent`
 - [`request-guard.ts`](../../apps/api/src/request-guard.ts) — `continueSession`, `sessionDigest`, `sessionTime`, `withFirmAccess`
-- [`server.ts`](../../apps/api/src/server.ts) — `createApiServer`, `loopback`, `type Handler`, `type RegisterRoutes`
+- [`server.ts`](../../apps/api/src/server.ts) — `createApiServer`, `loopback`, `redirectToSignIn`, `type Handler`, `type PageGuard`, `type RegisterRoutes`
 - [`staff-issue.ts`](../../apps/api/src/staff-issue.ts) — `cancelStaffInvitation`, `correctStaffInvitation`, `issueStaffInvitation`, `reconcileStaffSend`, `resendStaffInvitation`, `type SyntheticSender`
 
 ## [`apps/api/src/database`](../../apps/api/src/database/README.md)
@@ -183,11 +183,11 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 - [`Organization.tsx`](../../apps/web/src/Organization.tsx) — `Help`, `Organization`, `retirePresentedSession`
 - [`SessionCountdown.module.css`](../../apps/web/src/SessionCountdown.module.css)
 - [`SessionCountdown.tsx`](../../apps/web/src/SessionCountdown.tsx) — `SessionCountdown`
-- [`ShellPreview.module.css`](../../apps/web/src/ShellPreview.module.css)
-- [`ShellPreview.tsx`](../../apps/web/src/ShellPreview.tsx) — `default`
 - [`Theme.module.css`](../../apps/web/src/Theme.module.css)
+- [`Workspace.module.css`](../../apps/web/src/Workspace.module.css)
+- [`Workspace.tsx`](../../apps/web/src/Workspace.tsx) — `Workspace`
 - [`main.tsx`](../../apps/web/src/main.tsx)
-- [`usePreviewLayout.ts`](../../apps/web/src/usePreviewLayout.ts) — `usePreviewLayout`
+- [`useWorkspaceLayout.ts`](../../apps/web/src/useWorkspaceLayout.ts) — `useWorkspaceLayout`
 
 ## [`infra`](../../infra/README.md)
 
