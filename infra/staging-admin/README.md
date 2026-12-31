@@ -11,6 +11,7 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | File or directory | Responsibility |
 | --- | --- |
 | [main.tf](main.tf) | Staging registry, panel runtime and release identities, secret container, scoped grants and the optional panel. |
+| [account-authority.tf](account-authority.tf) | Optional operator tenant change alert and unbound password setup role. [Review the tenant binding separately](../../docs/engineering/operator-accounts.md#staging-tenant-authority). |
 | [accounts.tf](accounts.tf) | Optional internal operator invitations, separate IAP audience, configuration and runtime identity. |
 | [issuer.tf](issuer.tf) | Separate sign-in backend, runtime identity, secret and optional issuer service. |
 | [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing across the IAP backends. |

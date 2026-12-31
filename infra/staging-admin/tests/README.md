@@ -6,7 +6,7 @@ Use `tofu test -filter=tests/contract.tftest.hcl` to repeat just the service che
 
 | File | Starting state and expected behavior |
 | --- | --- |
-| [accounts.tftest.hcl](accounts.tftest.hcl) | Verify protected account setup, private release, matched directory switch and explicit subset admission. |
+| [accounts.tftest.hcl](accounts.tftest.hcl) | Verify protected account setup, private release, matched directory switch and explicit subset admission. Check the optional tenant alert and single-permission setup role. |
 | [bootstrap.tftest.hcl](bootstrap.tftest.hcl) | Leave both releases unset. The default omits the issuer. With `issuer_bootstrap`, reserve its identity, empty secret container and protected backend for the audience ID. Keep the service, route and access grants absent. |
 | [paired-release.json](paired-release.json) | Synthetic panel, issuer and account inputs use different image digests and numbered config versions. |
 | [contract.tftest.hcl](contract.tftest.hcl) | Check service ingress, startup, workload identities, secret mounts, deployment grants and instance restrictions. Reject incompatible or mutable pins. |

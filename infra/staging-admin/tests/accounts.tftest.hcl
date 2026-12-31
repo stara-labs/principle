@@ -249,3 +249,71 @@ run "bind_the_account_backend_only" {
     error_message = "Use the independent account backend for this approval."
   }
 }
+
+run "account_setup_is_opt_in" {
+  command = plan
+  assert {
+    condition     = length(google_project_iam_custom_role.account_setup) == 0
+    error_message = "The existing directory must not implicitly enable tenant management."
+  }
+}
+
+run "reject_setup_without_directory" {
+  command = plan
+  variables { prepare_accounts_tenant_update = true }
+  expect_failures = [google_logging_metric.tenant_admin]
+}
+
+run "reject_setup_without_tenant" {
+  command = plan
+  variables {
+    operator_directory             = true
+    prepare_accounts_tenant_update = true
+    operator_google_monitoring     = null
+  }
+  expect_failures = [google_logging_metric.tenant_admin]
+}
+
+run "prepare_scoped_authority" {
+  command = plan
+  variables {
+    operator_directory             = true
+    prepare_accounts_tenant_update = true
+  }
+  assert {
+    condition     = toset(one(google_project_iam_custom_role.account_setup).permissions) == toset(["identitytoolkit.tenants.update"])
+    error_message = "Only the previously denied update permission belongs in the new role."
+  }
+  assert {
+    condition     = one(google_project_iam_member.accounts).role == "roles/cloudsql.client"
+    error_message = "Keep the existing Cloud SQL permission separate."
+  }
+  assert {
+    condition     = output.account_setup.principal == "serviceAccount:accounts@example.test"
+    error_message = "Target the dedicated Accounts identity."
+  }
+  assert {
+    condition     = output.account_setup.tenant == "projects/principle-staging-202611/tenants/operator-fixture"
+    error_message = "Reuse the independently monitored operator tenant."
+  }
+  assert {
+    condition = alltrue([for clause in [
+      "resource.labels.project_id=\"principle-staging-202611\"",
+      "resource.labels.tenant_name=(\"projects/principle-staging-202611/tenants/operator-fixture\"",
+      "TenantManagementService.UpdateTenant", "TenantManagementService.DeleteTenant", "ProjectConfigService.SetIamPolicy",
+    ] : strcontains(output.account_setup.log_filter, clause)])
+    error_message = "Watch tenant configuration and IAM activity for all principals in the exact tenant."
+  }
+  assert {
+    condition     = !can(regex("SetAccountInfo|users.update|tenants.update|principalEmail", output.account_setup.log_filter))
+    error_message = "Do not trigger on normal setup or restrict detection to one actor."
+  }
+  assert {
+    condition     = one(one(google_monitoring_alert_policy.tenant_admin).notification_channels) == var.operator_notification_channel
+    error_message = "Use the approved operator channel."
+  }
+  assert {
+    condition     = one(one(one(google_monitoring_alert_policy.tenant_admin).conditions).condition_threshold).threshold_value == 0
+    error_message = "Alert on the first observed event."
+  }
+}

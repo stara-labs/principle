@@ -37,7 +37,7 @@ Existing firm invitations stay on their synthetic transport. No production profi
    infrastructure edits. Do not give the application IAM delegation.
 5. Restrict the new service identity to the intended database, its own mounted
    secret and tenant user lookup, creation, update and reset (including tenant-scoped
-   `firebaseauth.users.sendEmail`). Demonstrate effective
+   `firebaseauth.users.sendEmail`). Follow the [tenant authority procedure](#staging-tenant-authority) before password setup. Demonstrate effective
    denial outside that tenant before use. Do not grant project-wide user management.
    Configure `OPERATOR_ENV=staging` and mount `/var/run/operator-accounts/config.json`
    with environment, project, tenantId, audience, password, resendKey and sender
@@ -90,6 +90,87 @@ Pause and drain automatic panel releases before changing its configuration.
    for onward sign-in under the approved admissions. Check the intended named
    panel binding separately. A directory entry alone grants no firm privileges.
    Close account admission on failure and follow recovery below.
+
+## Staging tenant authority
+
+The [Accounts adapter](../../apps/operator/accounts/providers.ts) sets the recipient’s
+password on an unused reserved UID. Google denied that `SetAccountInfo` call with
+`identitytoolkit.tenants.update` missing even though the service already had
+`firebaseauth.users.update`. The same call succeeded with a temporary tenant grant.
+[Google’s audit method list](https://cloud.google.com/identity-platform/docs/audit-logging)
+also associates this permission with account creation, reset email and changing
+the tenant itself. A method listing alone cannot establish the effective checks for
+each flow. Qualify them separately.
+
+**Risk to accept before binding.** A compromised Accounts service could change
+operator sign-in settings. Google rejected a conditional binding on this tenant.
+Keep the permission on the one staging operator tenant and its dedicated Accounts
+identity. Never extend the project policy, the shared user role, the panel or the
+issuer. Keep tenant administration out of the application. The alert detects
+changes after they happen. If this exposure is unacceptable, leave the role
+unbound and review isolation in a dedicated identity project.
+
+### Prepare and bind once
+
+1. Freeze concurrent IAM and release edits. Confirm the exact deployed principal,
+   pinned operator tenant, unchanged two base bindings and their role contents.
+   The issuer needs only user lookup. Accounts needs user lookup, create, update
+   and sendEmail. Check inherited access too. Stop on another tenant, unexpected
+   grants or scope ambiguity.
+2. Keep all approved staging inputs and set `prepare_accounts_tenant_update=true`
+   in the private input set. Review a locked plan for [the staging root](../../infra/staging-admin/account-authority.tf).
+   Only an unbound custom role with one permission, a counter and an alert should
+   be created. Obtain approval for the exact plan. Keep the input set on future
+   runs. Verify the enabled channel and live filters before granting anything.
+3. The pinned Google provider lacks a tenant IAM member resource. From the repo
+   root with that initialized backend and an authorized custodian, run
+   `node scripts/ci/staging-account-authority.mjs grant` to plan. The
+   [tool](../../scripts/ci/staging-account-authority.mjs) reads private outputs,
+   the live role, project policy, tenant inventory, monitoring and tenant policy.
+   Compare the proposed dedicated member above with the private inputs.
+   Only after explicit approval run the same command with the full printed digest
+   as the final argument. This writes just the tenant bindings with an etag and
+   checks a fresh read. On conflict or uncertain reply, re-read with the plan-only
+   command. Never replay blindly. No invocation belongs in the app or release job.
+4. Verify the approved `SetIamPolicy` event reaches the monitored channel. Check
+   effective access under the actual Accounts principal after propagation using
+   tenant `testIamPermissions` and independent policy analysis. Require exactly
+   the expected five permissions among those tested. Deny user deletion, IAM
+   delegation, project-level and other-tenant access including inherited routes.
+   Verify panel and issuer still lack user writes and tenant updates. A missing
+   tenant or an inconclusive analysis cannot prove denial. Use an approved
+   isolated control where needed. Never use a real invitation as a permissions test.
+5. Reconcile this binding on role, service identity, tenant or monitoring changes
+   and before resuming releases. OpenTofu alone cannot detect tenant binding drift.
+   A plan-only grant should say `already matched`. Keep private evidence of exact
+   scope, timing and outcomes. Revoke on failed qualification.
+
+### Method checks and recovery
+
+Use separately authorized controlled identities and inboxes. Confirm each effective
+method and denial in bounded audit evidence. Keep passwords, codes, addresses,
+links, request bodies and raw provider replies out of evidence.
+
+| Flow | Required evidence |
+| --- | --- |
+| Reserved setup | `GetAccountInfo` verifies the unused UID, then `SetAccountInfo` and fresh lookup confirm the same enabled account. Finish MFA and sign in again. |
+| New account | `SignUp` creates only the expected new UID in the operator tenant. Confirm it by lookup and fresh MFA sign-in. No automatic manager or firm access. |
+| Manager reset | Confirm the exact active target, authorized manager and trusted client IP. Verify `GetOobCode`, controlled inbox receipt, password change and fresh MFA. Check the prior password fails. |
+| Isolation | Verify out-of-scope calls are denied for the same identity against a controlled target. No user, mail, IAM or configuration side effect may occur. Record untested methods explicitly. |
+
+Review every matching tenant `UpdateTenant`, `DeleteTenant` or `SetIamPolicy`
+event in Admin Activity against an approved change, including actor, result, MFA,
+providers and sign-up settings. The count-only alert can group events. Cross-check
+the log for all events and review separate denial signals. Ordinary user password
+updates should produce no tenant configuration event.
+
+On unexplained changes, pause account actions and escalate to the staging owner.
+Plan with `node scripts/ci/staging-account-authority.mjs revoke` and use its own
+approved digest to remove only the added binding. This path works during monitoring
+failure. If the policy has drifted, have the custodian review the current etag and
+remove only that member. Confirm effective denial after propagation and reconcile
+settings, both original bindings, existing operator access and any uncertain claims
+before resuming. Keep monitoring in place through rollback.
 
 ## Walkthrough
 

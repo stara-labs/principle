@@ -200,6 +200,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`infra/staging-admin`](../../infra/staging-admin/README.md)
 
 - [`.terraform.lock.hcl`](../../infra/staging-admin/.terraform.lock.hcl)
+- [`account-authority.tf`](../../infra/staging-admin/account-authority.tf)
 - [`accounts.tf`](../../infra/staging-admin/accounts.tf)
 - [`bootstrap.sql`](../../infra/staging-admin/bootstrap.sql) — `firm_access.approvals`, `firm_access.initial_handoffs`, `firm_access.invitations`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.organizations`, `firm_access.panel_issue`, `firm_access.pending_staff`, `operator_test.receipts`, `operator_test.receive`
 - [`edge.tf`](../../infra/staging-admin/edge.tf)
