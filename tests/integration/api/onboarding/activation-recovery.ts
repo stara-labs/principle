@@ -65,15 +65,27 @@ async function checkRotatedSession(t: TestContext, scenario: RecoveryCase, orpha
     WHERE organization_id=$1 AND revoked_at IS NULL RETURNING hard_until::text`, [offer.firm]);
   assert.equal(deadline.rowCount, 1, prefix + 'idle warning fixture');
   await page.reload();
+  await button('Continue session').waitFor();
+  await button('Show context').press('Enter');
+  await page.getByRole('complementary').waitFor();
+  await t.test(prefix + 'idle warning remains visible with context open', async () =>
+    assert.ok(await page.getByText(/Your session will end soon/).isVisible()));
   await button('Continue session').press('Enter');
   await page.getByText('Session continued.').waitFor();
   await t.test(prefix + 'Continue preserves absolute cap', async () => assert.equal((await db.query(
     'SELECT hard_until::text FROM firm_access.sessions WHERE organization_id=$1 AND revoked_at IS NULL',
     [offer.firm])).rows[0]?.hard_until, deadline.rows[0].hard_until));
-  await button('Sign out').press('Enter');
-  await page.getByText('You signed out').waitFor();
+  await db.query(`UPDATE firm_access.sessions SET idle_until=now()
+    WHERE organization_id=$1 AND revoked_at IS NULL`, [offer.firm]);
+  await page.goto(host.origin + '/');
+  await page.getByText('We couldn’t verify access').waitFor();
+  await t.test(prefix + 'expired root hides firm', async () => assert.equal(await page.getByText(label).count(), 0));
+  await t.test(prefix + 'no automatic retirement', async () =>
+    assert.ok((await browser.context.cookies()).some((cookie: { name: string }) => cookie.name === '__Host-principle')));
   await button('Back to sign-in').press('Enter');
   await page.getByLabel('Firm code').waitFor();
+  await t.test(prefix + 'retired before fresh credentials', async () =>
+    assert.ok(!(await browser.context.cookies()).some((cookie: { name: string }) => cookie.name === '__Host-principle')));
   await t.test(prefix + 'firm code guidance', async () => assert.ok(await described('Firm code', 'Never enter a sign-in code')));
   await capture('return-dark');
 }
@@ -82,7 +94,7 @@ async function signInWithFirmCode(t: TestContext, scenario: RecoveryCase) {
   const { host, browser, label, tenant } = scenario;
   const { db, freshProof } = host;
   const { calls, provider, page, button, password, code } = browser;
-  // The post-logout form has no invitation hint. Enter the contact-supplied
+  // The post-retirement form has no invitation hint. Enter the contact-supplied
   // code and obtain an authentication strictly later than revocation.
   const manual = calls.length;
   await page.getByLabel('Firm code').fill(tenant);

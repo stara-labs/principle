@@ -8,8 +8,8 @@ function offline() {
   const scenario = process.env.SCENARIO;
   let index = 0;
   globalThis.fetch = async (url, options) => {
-    const phase = ['identity', 'readiness', 'sample', 'shell'][index++];
-    if (options.redirect !== 'error' || !options.signal) process.exit(78);
+    const phase = ['identity', 'readiness', 'entry', 'shell'][index++];
+    if (options.redirect !== (phase === 'entry' ? 'manual' : 'error') || !options.signal) process.exit(78);
     if (scenario === phase + '-network') throw new Error(marker + url + JSON.stringify(options.headers));
     const headers = { 'X-Private': marker };
     if (scenario === phase + '-http') return new Response(marker, { status: 403, headers });
@@ -17,9 +17,9 @@ function offline() {
     if (scenario === 'bad-code') return { ok: false, status: marker };
     if (phase === 'identity') return new Response('sensitive-fixture.fake.token');
     if (phase === 'readiness') return Response.json({ status: scenario === 'not-ready' ? marker : 'ok' }, { status: 202 });
-    if (phase === 'sample') return Response.json({ key: 'sample-return',
-      label: scenario === 'wrong-sample' ? marker : 'Sample return' }, { status: 201 });
-    return new Response('<div id="root"></div>');
+    if (phase === 'entry') return new Response(null, { status: 302,
+      headers: { location: scenario === 'wrong-entry' ? marker : '/sign-in' } });
+    return new Response('<title>Sign in | Principle</title><div id="root"></div>');
   };
 }
 
@@ -30,9 +30,9 @@ const scenarios = [
   ['configuration', 'configuration'],
   ['bad-code', 'identity'],
   ['not-ready', 'readiness', 202],
-  ['wrong-sample', 'sample', 201],
+  ['wrong-entry', 'entry', 302],
 ];
-for (const phase of ['identity', 'readiness', 'sample', 'shell']) {
+for (const phase of ['identity', 'readiness', 'entry', 'shell']) {
   scenarios.push([phase + '-network', phase], [phase + '-http', phase, 403], [phase + '-invalid', phase, 200]);
 }
 

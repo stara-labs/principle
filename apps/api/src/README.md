@@ -33,10 +33,8 @@ flowchart LR
     Get["GET request"] --> Router["createApiServer"]
     Router -->|"GET /health"| Live["200, no database read"]
     Router -->|"GET /health/ready"| Ready["checkReadiness"]
-    Router -->|"GET /api/records/sample-return"| Sample["readSample"]
     Ready --> Readiness["Database readiness row"]
-    Sample --> Readiness
-    Sample --> Record["Record or 404 if unseeded"]
+    Router -->|"GET / signed out"| Entry["Redirect to /sign-in"]
     Router -->|"web root configured"| Web["Static file or 404"]
 
     classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
@@ -44,10 +42,10 @@ flowchart LR
     class Get entry
 ```
 
-A missing database, missing readiness row or failed read produces 503 on the two
-database paths. Static files support GET and HEAD. The root and both
-preview paths (`/preview/cpa`, `/preview/client`) map to the web index.
-A preview does not establish a user role.
+A missing database, missing readiness row or failed read produces 503 on
+`/health/ready`. Static assets support GET and HEAD. Customer documents
+require exact GET paths. The unconfigured host shows an availability notice
+at `/sign-in`. Record deadline exercises are isolated in the PostgreSQL fixture.
 
 ## Protected host
 
@@ -114,7 +112,7 @@ Handlers still verify access on each request. UI capability flags cannot grant i
 
 | Additional setting | Method and path | Successful result |
 | --- | --- | --- |
-| None | GET `/activate`, `/sign-in`, `/organization` | Customer web index |
+| None | GET `/activate`, `/sign-in`, `/firm` | Customer web index |
 | None | GET `/api/initial/provider` | Browser identity configuration |
 | None | POST `/api/initial/verification` | Firm name for confirmation |
 | None | POST `/api/initial/activation`, `/api/initial/sign-in` | Session cookie after activation or returning sign-in |

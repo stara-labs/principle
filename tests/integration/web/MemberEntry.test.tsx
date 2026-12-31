@@ -14,7 +14,7 @@ async function landing(
   read = async () => Response.json(profile),
 ) {
   const { root, mount } = view();
-  window.history.replaceState(null, '', '/organization');
+  window.history.replaceState(null, '', '/firm');
   const requests = vi.fn(async (url: string, options: RequestInit) => {
     if (options.method === 'POST') {
       if (url === '/api/organization/entry' && scope) return Response.json(scope);
@@ -64,6 +64,14 @@ async function openProfile(read?: () => Promise<Response>) {
   await act(async () => control.click());
   return page;
 }
+
+it('closes the profile on Home', async () => {
+  const { mount } = await openProfile();
+  const home = mount.querySelector<HTMLAnchorElement>('nav a');
+  if (!home) throw new Error('Missing Home link');
+  await act(async () => home.click());
+  expect(mount.textContent).not.toContain(profile.email);
+});
 
 it('binds the profile request to the expected membership', async () => {
   const { requests } = await openProfile();

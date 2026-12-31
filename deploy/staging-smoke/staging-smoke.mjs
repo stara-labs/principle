@@ -44,32 +44,27 @@ async function check({ origin, audience, request = fetch, target = 'candidate' }
   async function read(phase, url, headers) {
     progress.phase = phase;
     progress.status = undefined;
-    const response = await request(url, options(headers));
+    const settings = options(headers);
+    if (phase === 'entry') settings.redirect = 'manual';
+    const response = await request(url, settings);
     const status = response.status;
     if (Number.isInteger(status) && status >= 100 && status <= 599) progress.status = status;
+    if (phase === 'entry') {
+      await response.body?.cancel();
+      if (status !== 302 || response.headers.get('location') !== '/sign-in') throw new Error('Unexpected entry redirect');
+      return '';
+    }
     return body(response);
   }
   const token = (await read('identity', tokenUrl.href, { 'Metadata-Flavor': 'Google' })).trim();
   if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('Invalid identity token');
   const headers = { Authorization: `Bearer ${token}` };
   const ready = JSON.parse(await read('readiness', origin + '/health/ready', headers));
-  const readinessStatus = progress.status;
-  const sample = JSON.parse(await read('sample', origin + '/api/records/sample-return', headers));
-  const sampleStatus = progress.status;
-  const page = await read('shell', origin + '/', headers);
-  // Preserve the original request order and validate only after all three reads.
-  if (ready?.status !== 'ok') {
-    progress.phase = 'readiness';
-    progress.status = readinessStatus;
-    throw new Error('Expected readiness, synthetic sample and web shell');
-  }
-  if (sample?.key !== 'sample-return' || sample.label !== 'Sample return') {
-    progress.phase = 'sample';
-    progress.status = sampleStatus;
-    throw new Error('Expected readiness, synthetic sample and web shell');
-  }
-  if (!page.includes('id="root"')) {
-    throw new Error('Expected readiness, synthetic sample and web shell');
+  if (ready?.status !== 'ok') throw new Error('Expected readiness');
+  await read('entry', origin + '/', headers);
+  const page = await read('shell', origin + '/sign-in', headers);
+  if (!page.includes('id="root"') || !page.includes('Sign in | Principle')) {
+    throw new Error('Expected sign-in document');
   }
 }
 

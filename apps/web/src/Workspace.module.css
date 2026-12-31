@@ -1,4 +1,10 @@
 :global(body):has(.shell) { margin: 0; }
+.frame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: calc(100dvh - var(--environment-height, 0px));
+}
+.frame > section { max-height: 50dvh; overflow: auto; }
 .shell, .shell * { box-sizing: border-box; }
 .shell {
   /* Principle-owned shell values. The private design repository is not a build input. */
@@ -35,9 +41,9 @@
   display: grid;
   --nav-width: var(--principle-frame-nav-expanded);
   grid-template-columns: var(--nav-width) minmax(0, 1fr) var(--context-width, var(--principle-frame-context));
-  min-height: calc(100vh - var(--environment-height, 0px));
+  min-height: 0;
   grid-template-rows: minmax(0, 1fr);
-  height: calc(100dvh - var(--environment-height, 0px));
+  height: 100%;
   color: var(--principle-color-text-primary);
   background: var(--principle-color-canvas);
   font: var(--principle-type-body);
@@ -104,31 +110,6 @@
   font: var(--principle-type-control-label);
 }
 .content { padding: var(--principle-space-4); }
-.intro {
-  display: flex;
-  align-items: baseline;
-  gap: var(--principle-space-3);
-  margin-block-end: var(--principle-space-4);
-}
-.intro h1 { margin: 0; font: var(--principle-type-workspace-title); }
-.workspaceSection h2 {
-  margin: 0;
-  padding-block: var(--principle-space-2);
-  border-bottom: var(--principle-border-hairline) solid var(--principle-color-border-subtle);
-  font: var(--principle-type-section-title);
-}
-.workspaceSection dl {
-  display: grid;
-  grid-template-columns: minmax(0, 9ch) minmax(0,1fr);
-  align-items: baseline;
-  margin: 0;
-}
-.workspaceSection dt, .workspaceSection dd {
-  margin: 0;
-  padding: var(--principle-space-2) var(--principle-row-padding-inline);
-  border-bottom: var(--principle-border-hairline) solid var(--principle-color-border-subtle);
-}
-.workspaceSection dt { color: var(--principle-color-text-secondary); }
 .context { border-inline-start: var(--principle-border-hairline) solid var(--principle-color-border-subtle); }
 .contextContent { padding: var(--principle-space-2) var(--principle-panel-content-padding); }
 .contextContent h3 { margin: 0 0 var(--principle-panel-related-text-gap); font: var(--principle-type-section-title); }
@@ -235,17 +216,20 @@
     grid-template-rows: var(--principle-frame-tab) minmax(0, 1fr);
   }
   .shell .navigation {
-    grid-template-columns: max-content max-content 1fr;
+    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    padding-inline-end: calc(2 * var(--principle-control-compact) + var(--principle-space-2));
     grid-template-rows: 1fr;
     border-inline-end: 0;
     border-block-end: var(--principle-border-hairline) solid var(--principle-color-border-subtle);
   }
-  .shell .navigation .bar { border: 0; }
+  .shell .navigation .bar { border: 0; align-items: center; }
+  .shell .navigation .bar .brand { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .shell .navigation .brand { position: static; clip-path: none; inline-size: auto; block-size: auto; padding-inline: var(--principle-space-2); }
   .shell .navigation .destinations { display: flex; align-items: center; padding: 0; }
   .shell .navigation .home span { position: static; clip-path: none; inline-size: auto; block-size: auto; }
   .shell .navigation .home::after { display: none; }
   .shell .workspace > .bar { padding-inline-end: 0; }
+  .context { grid-template-rows: minmax(var(--principle-frame-tab), max-content) minmax(0, 1fr); }
   .shell[data-context="present"] .workspace { visibility: hidden; }
   .shell[data-overlay="true"] .context:not([hidden]) { inline-size: 100%; }
 }

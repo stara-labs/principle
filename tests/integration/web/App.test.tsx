@@ -1,124 +1,47 @@
 import React, { act } from 'react';
 import { describe, expect, vi, it } from 'vitest';
 import App from '../../../apps/web/src/App';
-import { view, type View } from './dom';
+import { view } from './dom';
 
-const sampleRecord = { key: 'sample-return', label: '2026 income tax return' };
-const missing = () => Response.json({ error: 'not found' }, { status: 404 });
-const pending = () => new Promise<Response>(() => {});
-
-async function render({ mount, root }: View, response: () => Promise<Response>, path = '/') {
+async function openPage(path: string, role = 'administrator') {
+  const { root, mount } = view();
   window.history.replaceState(null, '', path);
-  document.title = 'Returns | Principle';
-  const fetchRecord = vi.fn<typeof fetch>().mockReturnValue(response());
-  vi.stubGlobal('fetch', fetchRecord);
+  const request = vi.fn(async (url: string) => {
+    if (url === '/api/organization/time') return Response.json({ remainingMs: 600_000, deadline: 'idle' });
+    return Response.json({ name: 'North Example', role, firm: 'north', member: 'alex' });
+  });
+  vi.stubGlobal('fetch', request);
   await act(async () => root.render(<App />));
-  return { mount, title: document.title, fetchRecord, find: (selector: string) => mount.querySelector(selector) };
+  return { mount, request };
 }
 
-function samplePage(response: () => Promise<Response>, path = '/') {
-  const page = () => render(view(), response, path);
-  if (path === '/preview/client') {
-    it('uses local data', async () => expect((await page()).fetchRecord).not.toHaveBeenCalled());
-    return page;
-  }
-  it('fetches once', async () => expect((await page()).fetchRecord).toHaveBeenCalledTimes(1));
-  it('requests the sample by GET', async () => {
-    const app = await page();
-    expect(app.fetchRecord).toHaveBeenCalledWith('/api/records/sample-return', expect.objectContaining({ method: 'GET' }));
-  });
-  return page;
-}
-
-describe('pending sample', () => {
-  const page = samplePage(pending);
-  it('announces loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe('Loading returns…'));
-  it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
+describe.each(['/organization', '/preview/cpa', '/preview/client', '/client', '/unknown'])('retired or unknown %s', path => {
+  it('makes no data request', async () => expect((await openPage(path)).request).not.toHaveBeenCalled());
 });
 
-for (const [code, status, alert] of [[404, 'No returns yet.', ''], [503, '', 'Unable to load returns.']] as const) {
-  describe('pending request resolves to HTTP ' + code, () => {
-    samplePage(pending);
-    for (const [role, initial, final] of [['status', 'Loading returns…', status], ['alert', '', alert]]) {
-      async function transition(view: View) {
-        const request = Promise.withResolvers<Response>();
-        const { find } = await render(view, () => request.promise);
-        const selector = `[role="${role}"]`;
-        const original = find(selector);
-        const before = original?.textContent;
-        await act(async () => request.resolve(code === 404 ? missing() : new Response(null, { status: code })));
-        return { before, original, current: find(selector) };
-      }
-      it(role + ' starts with pending copy', async () => expect((await transition(view())).before).toBe(initial));
-      it(role + ' retains its live region', async () => {
-        const { original, current } = await transition(view());
-        expect(current).toBe(original);
-      });
-      it(role + ' updates in place', async () => expect((await transition(view())).original?.textContent).toBe(final));
-    }
-  });
-}
+it('makes no data requests on sign-in', async () =>
+  expect((await openPage('/sign-in')).request).not.toHaveBeenCalled());
 
-describe('root sample', () => {
-  const page = samplePage(async () => Response.json(sampleRecord));
-  it('shows the heading', async () => expect((await page()).find('h1')?.textContent).toBe('Returns'));
-  it('preserves the title', async () => { expect((await page()).title).toBe('Returns | Principle'); });
-  it('presents the return name', async () => expect((await page()).find('li')?.textContent).toBe(sampleRecord.label));
-  it('keeps the storage key out of the UI', async () => expect((await page()).mount.textContent).not.toContain(sampleRecord.key));
-  it('shows a document title for the seeded return', async () => {
-    const app = await render(view(), async () => Response.json({ ...sampleRecord, label: 'Sample return' }));
-    expect(app.find('li')?.textContent).toBe('Tax return');
-  });
-  it('marks the staging host above the main content', async () => {
-    const harness = view();
-    vi.stubGlobal('location', new URL('https://staging.principle.tax/'));
-    const app = await render(harness, pending);
-    expect(app.mount.firstElementChild?.textContent).toBe('Staging');
-  });
-  it('omits the banner outside staging', async () => expect((await page()).mount.textContent).not.toContain('Staging'));
-  it('clears the loading notice', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
+it('marks the staging host above the form', async () => {
+  const { root, mount } = view();
+  vi.stubGlobal('location', new URL('https://staging.principle.tax/sign-in'));
+  await act(async () => root.render(<App />));
+  expect(mount.firstElementChild?.textContent).toBe('Staging');
 });
 
-for (const path of ['/', '/preview/cpa']) {
-  describe('missing sample at ' + path, () => {
-    const page = samplePage(async () => missing(), path);
-    it('gives neutral status', async () => expect((await page()).find('main [role="status"]')?.textContent).toBe('No returns yet.'));
-    it('does not alert', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe(''));
-  });
-}
+it('omits the banner outside staging', async () =>
+  expect((await openPage('/sign-in')).mount.textContent).not.toContain('Staging'));
 
-for (const [name, response] of [
-  ['network failure', () => Promise.reject(new TypeError('Network error'))],
-  ['unexpected 404 body', async () => Response.json({}, { status: 404 })],
-  ['HTML 404', async () => new Response('<html></html>', { status: 404 })],
-  ['invalid JSON', async () => new Response('{')],
-  ['service unavailable', async () => new Response(null, { status: 503 })],
-  ['null', async () => Response.json(null)],
-  ['missing label', async () => Response.json({ key: sampleRecord.key })],
-  ['non-string label', async () => Response.json({ ...sampleRecord, label: 42 })],
-  ['unexpected field', async () => Response.json({ ...sampleRecord, extra: 'not part of the contract' })],
-] as const) {
-  describe(name, () => {
-    const page = samplePage(response);
-    it('announces failure', async () => expect((await page()).find('[role="alert"]')?.textContent).toBe('Unable to load returns.'));
-    it('clears loading', async () => expect((await page()).find('[role="status"]')?.textContent).toBe(''));
-    it('withholds fields', async () => expect((await page()).find('dl')).toBeNull());
-  });
-}
+it('opens the shared sign-in form', async () =>
+  expect((await openPage('/sign-in')).mount.querySelector('input[name=firm]')).toBeTruthy());
 
-for (const [kind, heading, content, aside] of [
-  ['cpa', 'CPA workspace', sampleRecord.label, 'Record context'],
-  ['client', 'Client workspace', 'Waiting for review', 'What happens next'],
-]) {
-  describe(kind + ' preview', () => {
-    const path = '/preview/' + kind;
-    const page = samplePage(async () => Response.json(sampleRecord), path);
-    it('shows heading', async () => expect((await page()).find('h1')?.textContent).toBe(heading));
-    it('sets the document title', async () => { expect((await page()).title).toBe(heading + ' | Principle'); });
-    it('shows workspace content', async () => expect((await page()).find('main')?.textContent).toContain(content));
-    it('labels the sidebar', async () => expect((await page()).find('aside h2')?.textContent).toBe(aside));
-    it('marks current navigation', async () => expect((await page()).find('nav a[aria-current="page"]')?.getAttribute('href')).toBe(path));
-    it('keeps the workspace free of environment copy', async () =>
-      expect((await page()).mount.textContent).not.toMatch(/synthetic|preview|staging|sample|example/i));
-  });
-}
+it('canonicalizes verified entry', async () => {
+  await openPage('/');
+  expect(location.pathname).toBe('/firm');
+});
+
+it('does not expose an unrecognized role', async () =>
+  expect((await openPage('/', 'client')).mount.textContent).not.toContain('North Example'));
+
+it('marks the firm home as current', async () =>
+  expect((await openPage('/firm')).mount.querySelector('nav a[aria-current=page]')?.getAttribute('href')).toBe('/firm'));

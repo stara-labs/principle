@@ -6,46 +6,15 @@
 `#root`. `App` reads the browser pathname once the host serves the HTML.
 A React branch alone cannot make a path available on the server.
 
-## Sample and previews
+## Customer entry
 
-```mermaid
----
-config:
-  themeCSS: |
-    .node, .node *, .actor { filter: none !important; }
-    .edgeLabel .label text { color-scheme: light dark; fill: #4f4f58; fill: light-dark(#4f4f58, #c9c9d0); }
-    .edgeLabel rect.background { color-scheme: light dark; color: #fff; color: light-dark(#fff, #0d1117); fill: currentColor; stroke: currentColor; stroke-width: 6px; opacity: 1; }
-    .edgeLabels text { font-size: 14px; }
-  htmlLabels: false
-  flowchart:
-    htmlLabels: false
-    wrappingWidth: 400
----
-flowchart TD
-  App["App reads pathname"] -->|Home| Record["SampleRecordView"]
-  App -->|CPA preview| CPA["ShellPreview with sample child"]
-  App -->|Client preview| Client["ShellPreview with example content"]
-  CPA --> Record
-  CPA --> Layout["usePreviewLayout"]
-  Client --> Layout
-  Record --> API["GET /api/records/sample-return"]
-  API -->|Valid record| Fields["Return title"]
-  API -->|Recognized missing record| Empty["Empty state"]
-  API -->|Other failure| Alert["Error alert"]
-
-  classDef default fill:#9a9aa414,stroke:#80808f,stroke-width:1px,rx:6px,ry:6px
-  classDef entry fill:#9692f520,stroke:#7874e6,stroke-width:2px,rx:6px,ry:6px,font-weight:500
-  class App entry
-```
-
-The sample view inside [App.tsx](App.tsx) accepts only a record with string
-`key` and `label` fields. It shows the empty state only for a 404 with the
-expected JSON error. Both preview audiences are illustrative and confer no access.
-
-| Module | Interface |
-| --- | --- |
-| [ShellPreview.tsx](ShellPreview.tsx) | The default `ShellPreview` takes an audience and optional children. It renders the navigation, workspace and details panel. |
-| [usePreviewLayout.ts](usePreviewLayout.ts) | `usePreviewLayout(homeHref, hasContext)` returns layout measurements, focus references and resize and toggle actions. |
+Signed-out visitors start at `/sign-in`. The unconfigured image displays
+an availability message and registers no authentication APIs. With onboarding
+enabled, the server admits a session cookie to a neutral checking screen.
+[Organization.tsx](Organization.tsx) requests authorization before displaying
+[Workspace.tsx](Workspace.tsx) at `/firm`. The [layout hook](useWorkspaceLayout.ts)
+manages the navigation, resizable context panel and keyboard focus.
+Client entry and preview routes are unavailable.
 
 ## Protected pages
 
@@ -75,7 +44,7 @@ flowchart TD
   Auth -->|Completion callback| Caller["Calling view"]
   Caller -->|Invitation| Check["Verify firm, then confirm activation"]
   Caller -->|Returning user| Login["Request a session"]
-  Check -->|Success| Home["/organization"]
+  Check -->|Success| Home["/firm"]
   Login -->|Success| Home
   Home --> Scope["Load firm, role and capabilities"]
   Scope --> Timer["SessionCountdown"]
@@ -111,7 +80,7 @@ flowchart TD
 | CSS module | Responsibility |
 | --- | --- |
 | [Theme.module.css](Theme.module.css) | Shared light and dark colors, typography, spacing and control sizes. |
-| [ShellPreview.module.css](ShellPreview.module.css) | Preview layout, navigation rail, context panel and sizing variables read by the layout hook. |
+| [Workspace.module.css](Workspace.module.css) | Workspace layout, navigation rail, context panel and sizing variables read by the layout hook. |
 | [EntryFailure.module.css](EntryFailure.module.css) | Entry messages, sign-in fields and activation forms. |
 | [Organization.module.css](Organization.module.css) | Organization home, profile and access states. |
 | [SessionCountdown.module.css](SessionCountdown.module.css) | Session warning, timer and continuation control. |

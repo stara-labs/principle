@@ -25,6 +25,18 @@ it('explains that removal is permanent before submitting', async () => {
   expect(page.mount.textContent?.includes('Removal is permanent')).toBe(true);
 });
 
+it('keeps staff access mounted during a submitted change when Home is pressed', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const page = await panel({ result: pending.promise });
+  await page.click('Suspend');
+  await page.click('Confirm suspension');
+  const home = page.mount.querySelector<HTMLAnchorElement>('nav a');
+  if (!home) throw new Error('Missing Home link');
+  await act(async () => home.click());
+  await act(async () => pending.resolve(Response.json({ outcome: 'changed' })));
+  expect(page.find('Refresh staff list')).toBeDefined();
+});
+
 it('does not request a change on cancel', async () => {
   const page = await panel();
   await page.click('Suspend');

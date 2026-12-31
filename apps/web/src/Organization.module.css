@@ -1,3 +1,12 @@
+.firm {
+  max-inline-size: 36rem;
+  overflow-wrap: anywhere;
+  --principle-color-focus: var(--principle-color-interaction);
+  --principle-space-related-text: var(--principle-panel-related-text-gap);
+  --principle-button-padding-inline: 10px;
+  --principle-color-text-inverse: var(--principle-color-surface-primary);
+  --principle-color-interaction-hover: var(--principle-color-interaction);
+}
 .home {
   composes: theme from './Theme.module.css';
   margin: 8vh auto;
@@ -8,13 +17,14 @@
   font: var(--principle-type-supporting);
   overflow-wrap: anywhere;
 }
-.home h1, .home h2 { margin: 0; font: var(--principle-type-section-title); }
-.home dl { margin-block: var(--principle-space-3); }
-.home dt { font: var(--principle-type-control-label); color: var(--principle-color-text-muted); }
-.home dd { margin: var(--principle-space-related-text) 0 var(--principle-space-3); }
-.home p { margin: var(--principle-space-3) 0; }
-.home .role { margin-top: var(--principle-space-related-text); color: var(--principle-color-text-muted); }
-.primary, .secondary, .profileAction, .home summary {
+:is(.home, .firm) h1, :is(.home, .firm) h2 { margin: 0; font: var(--principle-type-section-title); }
+:is(.home, .firm) dl { margin-block: var(--principle-space-3); }
+:is(.home, .firm) dt { font: var(--principle-type-control-label); color: var(--principle-color-text-muted); }
+:is(.home, .firm) dd { margin: var(--principle-space-related-text) 0 var(--principle-space-3); }
+:is(.home, .firm) p { margin: var(--principle-space-3) 0; }
+:is(.home, .firm) .role { margin-top: var(--principle-space-related-text); color: var(--principle-color-text-muted); }
+.firm h1 { font: var(--principle-type-workspace-title); }
+.primary, .secondary, .profileAction, :is(.home, .firm) summary {
   display: block;
   cursor: pointer;
   font: var(--principle-type-control-label);
@@ -25,7 +35,7 @@
   min-block-size: var(--principle-control-compact);
   margin-block: var(--principle-space-3);
 }
-.home summary { display: list-item; }
+:is(.home, .firm) summary { display: list-item; }
 .primary {
   color: var(--principle-color-text-inverse);
   background: var(--principle-color-interaction);
@@ -41,10 +51,10 @@
   padding-inline: var(--principle-button-padding-inline);
 }
 .profileAction:hover { border-color: var(--principle-color-interaction-hover); }
-.home :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
+:is(.home, .firm) :focus-visible { outline: 2px solid var(--principle-color-focus); outline-offset: 2px; }
 @media (forced-colors: active) {
   .primary, .profileAction { border: 1px solid ButtonText; }
-  .home :focus-visible { outline-color: Highlight; }
+  :is(.home, .firm) :focus-visible { outline-color: Highlight; }
 }
 
 @media (prefers-color-scheme: dark) {

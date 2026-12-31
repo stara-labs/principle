@@ -225,11 +225,11 @@ for (const path of ['/', '/preview/cpa', '/preview/client?review=1', '/preview/e
     await writeFile(join(root, 'index.html'), '<div id="root"></div>');
     const origin = await listen(t, root);
     const response = await fetch(origin + path, { signal: t.signal });
-    const document = ['/', '/preview/cpa', '/preview/client?review=1'].includes(path);
+    const document = path === '/';
     await t.test('status', () => assert.equal(response.status, document ? 200 : 404));
     if (document) {
       await t.test('serves HTML', () => assert.match(response.headers.get('content-type') ?? '', /^text\/html/));
-      await t.test('entry document', async () => assert.equal(await response.text(), '<div id="root"></div>'));
+      await t.test('entry document', async () => assert.equal(await response.text(), '<div id="root" data-customer="disabled"></div>'));
     } else {
       await t.test('neutral rejection', async () => assert.deepEqual(await response.json(), { error: 'not found' }));
     }

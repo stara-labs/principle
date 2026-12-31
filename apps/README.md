@@ -6,7 +6,7 @@ only when its server registers the route and the caller has access.
 
 | Directory | Responsibility | Start tracing here |
 | --- | --- | --- |
-| [web](web/README.md) | Customer pages and previews | [App.tsx](web/src/App.tsx) selects a view from the browser path. |
+| [web](web/README.md) | Customer pages | [App.tsx](web/src/App.tsx) selects a view from the browser path. |
 | [api](api/README.md) | Customer HTTP server and database access | [server.ts](api/src/server.ts) handles built-in requests and accepts additional route registrations. |
 | [operator](operator/README.md) | Internal onboarding and firm feature controls | [service.ts](operator/server/service.ts) assembles the operator server separately from the customer API. |
 
@@ -30,9 +30,9 @@ config:
     wrappingWidth: 400
 ---
 flowchart TB
-    Web["Customer browser"] -->|"GET /api/records/sample-return"| API["Customer API"]
-    API --> Records["Record repository"]
-    Records -->|"Prisma Client"| DB[("PostgreSQL")]
+    Web["Customer browser"] -->|"POST /api/organization/entry"| API["Customer API"]
+    API --> Records["Organization repository"]
+    Records -->|"Protected entry function"| DB[("PostgreSQL")]
     Panel["Operator browser"] -->|"Internal requests"| Server["Operator server"]
     Server -->|"Verified operator"| Repo["Operator repository"]
     Repo -->|"Scoped routines"| DB
@@ -49,7 +49,7 @@ a database does not share a session or grant one service the other's rights.
 ## Find the database contract
 
 - [Customer repositories](api/src/database/README.md) connect module calls to
-  stored data. Start here for a sample read, membership change or session check.
+  stored data. Start here for a readiness check, membership change or session check.
 - [Operator database checks](operator/server/database/README.md) explain the
   two startup privilege checks and the calls available to each login.
 - The [Prisma schema](../deploy/database/prisma/schema.prisma) defines the

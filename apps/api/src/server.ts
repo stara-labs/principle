@@ -24,29 +24,12 @@ function sendJson(response: ServerResponse, status: number, body: object) {
 }
 
 function webFilePath(webRoot: string, requestUrl: string) {
-  const rawPath = requestUrl.split('?', 1)[0];
-  let pathname;
-  try {
-    pathname = decodeURIComponent(rawPath);
-  } catch {
-    return null;
-  }
-
-  // These two review URLs render fixtures, not authenticated product roles.
-  if (rawPath === '/' || rawPath === '/preview/cpa' || rawPath === '/preview/client') {
-    pathname = '/index.html';
-  }
-  if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
-    return null;
-  }
-
-  const segments = pathname.slice(1).split('/');
-  if (segments[0] === 'api' || segments[0] === 'health' ||
-      segments.some((segment) => !segment || segment === '.' || segment === '..')) {
-    return null;
-  }
-
-  return join(webRoot, ...segments);
+  // Only Vite assets and the public font license are static. In particular
+  // never let filesystem case folding turn a page alias into an asset.
+  const path = requestUrl.split('?', 1)[0];
+  if (path === '/Inter-OFL.txt') return join(webRoot, 'Inter-OFL.txt');
+  const match = /^\/assets\/([a-zA-Z0-9_-]+\.(?:js|css|woff2|svg|png|webp))$/.exec(path);
+  return match ? join(webRoot, 'assets', match[1]) : null;
 }
 
 async function serveWebFile(
@@ -54,12 +37,16 @@ async function serveWebFile(
   webRoot: string,
   requestUrl: string,
   head: boolean,
+  page: 'enabled' | 'disabled' | undefined = undefined,
 ) {
-  const file = webFilePath(webRoot, requestUrl);
+  const file = page ? join(webRoot, 'index.html') : webFilePath(webRoot, requestUrl);
   if (!file) return false;
   const contentType = webContentTypes.get(extname(file)) ?? 'application/octet-stream';
   try {
-    const bytes = await readFile(file);
+    const source = await readFile(file);
+    const bytes = page === 'disabled'
+      ? Buffer.from(source.toString().replace('id="root"', 'id="root" data-customer="disabled"'))
+      : source;
     response.writeHead(200, { 'content-type': contentType, 'content-length': bytes.length });
     response.end(head ? undefined : bytes);
     return true;
@@ -79,9 +66,7 @@ async function servePublicRequest(request: IncomingMessage, response: ServerResp
       case '/health':
         return sendJson(response, 200, { status: 'ok' });
       case '/health/ready':
-        return serveRecord(response, database, 'readiness');
-      case '/api/records/sample-return':
-        return serveRecord(response, database, 'sample');
+        return serveReadiness(response, database);
     }
   }
 
@@ -93,27 +78,17 @@ async function servePublicRequest(request: IncomingMessage, response: ServerResp
   sendJson(response, 404, { error: 'not found' });
 }
 
-async function serveRecord(response: ServerResponse, database: ReturnType<typeof createDatabase> | undefined,
-  operation: 'readiness' | 'sample') {
+async function serveReadiness(response: ServerResponse, database?: ReturnType<typeof createDatabase>) {
   if (!database) {
     sendJson(response, 503, { error: 'service unavailable' });
     return;
   }
 
   try {
-    if (operation === 'readiness') {
-      await database.checkReadiness();
-      sendJson(response, 200, { status: 'ok' });
-      return;
-    }
-    const record = await database.readSample();
-    if (record) {
-      sendJson(response, 200, record);
-    } else {
-      sendJson(response, 404, { error: 'not found' });
-    }
+    await database.checkReadiness();
+    sendJson(response, 200, { status: 'ok' });
   } catch (error) {
-    if (operation === 'readiness' && error instanceof DatabaseDeadlineError) {
+    if (error instanceof DatabaseDeadlineError) {
       console.warn('Database readiness deadline exceeded.');
     }
     sendJson(response, 503, { error: 'service unavailable' });
@@ -128,9 +103,9 @@ type Routes = {
 };
 type RegisterRoutes = (routes: Routes) => void;
 
-function pageHandler(webRoot?: string, guard?: PageGuard): Handler {
+function pageHandler(webRoot?: string, guard?: PageGuard, enabled = true): Handler {
   return async (request, response) => {
-    const render = async () => !!webRoot && serveWebFile(response, webRoot, '/', false);
+    const render = async () => !!webRoot && serveWebFile(response, webRoot, '/', false, enabled ? 'enabled' : 'disabled');
     if (guard) return guard(request, response, render);
     if (request.method === 'GET') {
       response.setHeader('Cache-Control', 'private, no-store');
@@ -142,13 +117,18 @@ function pageHandler(webRoot?: string, guard?: PageGuard): Handler {
   };
 }
 
+async function redirectToSignIn(request: IncomingMessage, response: ServerResponse) {
+  if (request.method !== 'GET') return sendJson(response, 404, { error: 'not found' });
+  response.writeHead(302, { Location: '/sign-in', 'Cache-Control': 'private, no-store' }).end();
+}
+
 function createApiServer(
   database?: ReturnType<typeof createDatabase>,
   webRoot?: string,
   features: readonly RegisterRoutes[] = [],
 ) {
   // Build once before listen. A conflicting declaration must never replace a guard.
-  const reserved = new Set(['/', '/health', '/health/ready', '/api/records/sample-return', '/preview/cpa', '/preview/client']);
+  const reserved = new Set(['/health', '/health/ready']);
   const routes = new Map<string, Handler>();
   function add(path: string, handler: Handler) {
     if (reserved.has(path) || routes.has(path)) throw new Error('Duplicate feature route');
@@ -156,6 +136,13 @@ function createApiServer(
   }
   for (const register of features) {
     register({ api: add, page: (path, guard) => add(path, pageHandler(webRoot, guard)) });
+  }
+
+  // An unconfigured web host can explain why sign-in is unavailable,
+  // but must never register identity APIs or accept a credential.
+  if (webRoot && !routes.has('/sign-in')) {
+    add('/sign-in', pageHandler(webRoot, undefined, false));
+    add('/', pageHandler(webRoot, redirectToSignIn));
   }
 
   const server = createServer(async (request, response) => {
@@ -210,5 +197,5 @@ async function start() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void start();
 
-export { createApiServer, loopback };
-export type { Handler, RegisterRoutes };
+export { createApiServer, loopback, redirectToSignIn };
+export type { Handler, PageGuard, RegisterRoutes };

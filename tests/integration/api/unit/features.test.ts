@@ -107,8 +107,8 @@ test('changing the source list after startup cannot expand the rollout', () => {
 
 test('registration cannot replace another feature’s page', () => {
   assert.throws(() => createApiServer(undefined, undefined, [
-    routes => routes.page('/organization'),
-    routes => routes.page('/organization'),
+    routes => routes.page('/firm'),
+    routes => routes.page('/firm'),
   ]), /Duplicate feature route/);
 });
 
@@ -178,7 +178,7 @@ async function host(t: TestContext, features?: FeatureSettings, staff?: Paramete
 }
 
 for (const [method, path] of [
-  ['GET', '/activate'], ['GET', '/sign-in'], ['GET', '/organization'],
+  ['GET', '/activate'], ['GET', '/firm'], ['GET', '/organization'],
   ['GET', '/join'], ['POST', '/api/staff/verification'], ['POST', '/api/staff/activation'],
   ['POST', '/api/organization/profile'], ['POST', '/api/admin/members'], ['POST', '/api/admin/members/change'],
   ['POST', '/api/initial/activation'], ['POST', '/api/organization/entry'],
@@ -192,7 +192,7 @@ for (const [method, path] of [
 }
 
 for (const [method, path, status] of [
-  ['GET', '/organization', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
+  ['GET', '/firm', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
   ['POST', '/api/organization/entry', 403], ['GET', '/admin/invitations', 404],
   ['GET', '/join', 404], ['POST', '/api/staff/verification', 404], ['POST', '/api/staff/activation', 404],
   ['POST', '/api/organization/profile', 404], ['POST', '/api/admin/members', 404], ['POST', '/api/admin/members/change', 404],
@@ -227,3 +227,33 @@ for (const [label, firm] of [['included', south], ['excluded', north]]) {
     });
   }
 }
+
+for (const [method, path, status] of [
+  ['GET', '/', 302], ['GET', '/firm', 302], ['GET', '/organization', 404],
+  ['POST', '/', 404], ['HEAD', '/firm', 404], ['POST', '/sign-in', 404],
+  ['GET', '/firm?role=administrator', 404], ['GET', '/client', 404], ['GET', '/index.html', 404],
+  ['GET', '/preview/client', 404], ['GET', '/preview/cpa', 404], ['GET', '/api/records/sample-return', 404],
+] as const) {
+  test('signed out ' + method + ' ' + path, async t => {
+    const origin = await host(t, { organization: true });
+    const response = await fetch(origin + path, { method, signal: t.signal, redirect: 'manual' });
+    assert.deepEqual([response.status, response.headers.get('location')], [status, status === 302 ? '/sign-in' : null]);
+  });
+}
+
+for (const path of ['/', '/firm']) {
+  test('unverified cookie permits only the checking screen on ' + path, async t => {
+    const origin = await host(t, { organization: true });
+    const headers = { cookie: '__Host-principle=' + 'a'.repeat(43) };
+    const response = await fetch(origin + path, { headers, redirect: 'manual' });
+    assert.deepEqual([response.status, response.headers.get('cache-control'), await response.text()],
+      [200, 'private, no-store', 'fixture']);
+  });
+}
+
+test('direct sign-in resolves an existing credential before requesting a fresh proof', async t => {
+  const origin = await host(t, { organization: true });
+  const headers = { cookie: '__Host-principle=' + 'a'.repeat(43) };
+  const response = await fetch(origin + '/sign-in', { headers, redirect: 'manual' });
+  assert.deepEqual([response.status, response.headers.get('location')], [302, '/']);
+});

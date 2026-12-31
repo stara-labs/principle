@@ -3,7 +3,7 @@
 [Applications](../README.md) · [Source and routes](src/README.md) · [Database access](src/database/README.md)
 
 The customer API starts a Node HTTP server. By default it serves health
-checks and a synthetic record. It can also serve the customer web build.
+checks. It can also serve the customer web build.
 The [private staging profile](../../infra/staging-app/README.md#managed-customer-entry)
 can register protected onboarding and firm features. The [operator service](../operator/README.md) has its own entry point.
 
@@ -51,7 +51,7 @@ From the repository root with workspace dependencies installed, run
 `npm start --workspace apps/api`. With the default host and port, request
 `curl http://127.0.0.1:3000/health` in a second terminal. A healthy process
 returns `{"status":"ok"}` even without PostgreSQL. In that case
-`/health/ready` and `/api/records/sample-return` return 503.
+`/health/ready` returns 503.
 
 Run `npm test --workspace apps/api` for the [unit suite](../../tests/integration/api/unit/).
 See the [local stack](../../docs/engineering/testing.md#local-stack) for a

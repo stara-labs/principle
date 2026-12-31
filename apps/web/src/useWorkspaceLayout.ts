@@ -77,7 +77,7 @@ function focusInWorkspace(region: Region) {
 }
 
 function useFrameFocus(contextOpen: boolean, overlay: boolean, singleRegion: boolean) {
-  const workspaceHidden = singleRegion && contextOpen;
+  const workspaceHidden = overlay && contextOpen;
   const navToggle = useRef<HTMLButtonElement>(null);
   const homeLink = useRef<HTMLAnchorElement>(null);
   const detailsToggle = useRef<HTMLButtonElement>(null);
@@ -101,13 +101,13 @@ function useFrameFocus(contextOpen: boolean, overlay: boolean, singleRegion: boo
   return { navToggle, homeLink, detailsToggle, rememberFocus, workspaceHidden };
 }
 
-function usePreviewLayout(homeHref: string, hasContext: boolean) {
+function useWorkspaceLayout(homeHref: string, hasContext: boolean) {
   const railDefault = useMedia('(max-width: 1100px)');
   const overlay = useMedia('(max-width: 900px)');
   const singleRegion = useMedia('(max-width: 700px)');
   const [railChoice, setRailChoice] = useState<{ boundary: boolean; collapsed: boolean }>();
   const [detailsChoice, setDetailsChoice] = useState<{ boundary: boolean; open: boolean }>();
-  const widthKey = 'principle.preview.context-width:' + homeHref;
+  const widthKey = 'principle.workspace.context-width:' + homeHref;
   const [contextWidth, setContextWidth] = useState<number | undefined>(() => {
     try {
       const raw = window.sessionStorage.getItem(widthKey);
@@ -157,4 +157,4 @@ function usePreviewLayout(homeHref: string, hasContext: boolean) {
   };
 }
 
-export { usePreviewLayout };
+export { useWorkspaceLayout };

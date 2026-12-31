@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Workspace } from './Workspace';
 import { StaffAccess } from './Members';
 import { Invitations } from './Invitations';
 import { SessionCountdown } from './SessionCountdown';
@@ -144,7 +145,10 @@ function useOrganizationSession(onAccessEnded: () => void) {
       const entry = response.status === 200 && await response.json();
       if (!current) return;
       if (response.status === 410) return onAccessEnded();
+      // An expired cookie still blocks authentication. Let the user confirm
+      // retirement through Back to sign-in before requesting new credentials.
       if (!validEntry(entry)) return setStatus('unavailable');
+      window.history.replaceState(null, '', '/firm');
       presented.current = true;
       setScope(entry);
       setStatus('open');
@@ -216,9 +220,26 @@ function homeGuidance(scope: Scope) {
   return 'Check your firm and role. Contact support if you need help.';
 }
 
-function OrganizationActions({ scope, role, invite, toggleInvite, unavailable, cutOff }: ActionsProps) {
+function usePanels() {
+  const [invite, setInvite] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [members, setMembers] = useState(false);
   const [profile, setProfile] = useState<Profile | 'loading'>();
+  function close() {
+    setInvite(false);
+    setMembers(false);
+    setProfile(undefined);
+  }
+  return {
+    invite, setInvite, members, setMembers, profile, setProfile, changing, setChanging,
+    close: changing || profile === 'loading' ? undefined : close,
+  };
+}
+
+type PanelProps = Omit<ActionsProps, 'invite' | 'toggleInvite'> & { panels: ReturnType<typeof usePanels> };
+
+function OrganizationActions({ scope, role, panels, unavailable, cutOff }: PanelProps) {
+  const { members, setMembers, profile, setProfile, invite, setInvite, changing, setChanging } = panels;
   const canInvite = hasInvitationAction(scope);
   const canInspect = scope.capabilities?.viewOwnProfile === true;
   const atHome = !members && !invite;
@@ -238,9 +259,10 @@ function OrganizationActions({ scope, role, invite, toggleInvite, unavailable, c
 
   return <>
     {hasManagementAction(scope) && !profile && !invite &&
-      <StaffAccess className={styles.profileAction} member={scope.member} open={members} toggle={() => setMembers(!members)}
+      <StaffAccess changing={changing} onChanging={setChanging}
+        className={styles.profileAction} member={scope.member} open={members} toggle={() => setMembers(!members)}
         unavailable={unavailable} cutOff={cutOff} />}
-    {canInvite && !members && !profile && <InviteButton invite={invite} toggleInvite={toggleInvite} />}
+    {canInvite && !members && !profile && <InviteButton invite={invite} toggleInvite={() => setInvite(!invite)} />}
     {canInspect && atHome &&
       <OwnProfile scope={scope} role={role} profile={profile} inspect={inspect} close={() => setProfile(undefined)} />}
     {canInvite && <InvitationPanel scope={scope} invite={invite} unavailable={unavailable} cutOff={cutOff} />}
@@ -278,7 +300,7 @@ function AccessStatus({ status, heading, end, logout }: StatusProps) {
 
 function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
   const { scope, status, unavailable, cutOff, end } = useOrganizationSession(onAccessEnded);
-  const [invite, setInvite] = useState(false);
+  const panels = usePanels();
   const heading = useRef<HTMLHeadingElement>(null);
   const source = useMemo(() => {
     async function sample(action: 'time' | 'continue') {
@@ -295,7 +317,7 @@ function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
   useLayoutEffect(() => {
     document.title = 'Organization | Principle';
     heading.current?.focus();
-  }, [status, invite]);
+  }, [status, panels.invite]);
 
   const logout = <button type="button" className={styles.secondary} onClick={() => end()}>Sign out</button>;
   if (!scope || status !== 'open') {
@@ -304,16 +326,27 @@ function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
 
   const administrator = scope.role === 'administrator';
   const role = administrator ? 'Organization Administrator' : 'Firm Member';
-  return <main className={styles.home}>
-    <h1 tabIndex={-1} ref={heading} aria-describedby="role">{scope.name}</h1>
-    <p id="role" className={styles.role}>{role}</p>
-    <p>{homeGuidance(scope)} Don’t enter client information here.</p>
-    <SessionCountdown source={source} />
-    <OrganizationActions scope={scope} role={role} invite={invite} toggleInvite={() => setInvite(!invite)}
-      unavailable={unavailable} cutOff={cutOff} />
-    {logout}
-    <Help />
-  </main>;
+  function goHome() {
+    panels.close?.();
+    heading.current?.focus();
+  }
+  return <Workspace homeHref="/firm" onHome={panels.close && goHome} session={<SessionCountdown source={source} />}
+    context={{ title: 'Account security', body: <>
+    <h3>Protect your account</h3>
+    <p>Keep sign-in codes and invitation links private. Sign out before leaving a shared device.</p>
+    <p>If you lose access to your authenticator, {administrator
+      ? 'contact your Principle onboarding contact.'
+      : 'ask your firm administrator for help.'}</p>
+  </> }}
+    workspace={<div className={styles.firm}>
+      <h1 tabIndex={-1} ref={heading} aria-describedby="role">{scope.name}</h1>
+      <p id="role" className={styles.role}>{role}</p>
+      <p>{homeGuidance(scope)} Don’t enter client information here.</p>
+      <OrganizationActions scope={scope} role={role} panels={panels}
+        unavailable={unavailable} cutOff={cutOff} />
+      {logout}
+      <Help />
+    </div>} />;
 }
 
 function retirePresentedSession() {

@@ -28,7 +28,7 @@ gcloud compute network-endpoint-groups describe "$neg" "${flags[@]}" --format='j
   jq -e --arg service "$service" '
     .cloudRun.service == $service and (.cloudRun.tag // "") == "" and (.cloudRun.urlMask // "") == ""
   ' >/dev/null || exit 1
-for path in / /api/records/sample-return; do
+for path in / /sign-in /firm; do
   observed="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "https://$host$path")"
   read -r status location <<<"$observed"
   [[ "$status" == 302 && "$location" == https://accounts.google.com/* ]] || exit 1

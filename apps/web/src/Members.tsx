@@ -255,20 +255,21 @@ type StaffAccessProps = {
   className: string;
   member: string;
   open: boolean;
+  changing: boolean;
+  onChanging(busy: boolean): void;
   toggle(): void;
   unavailable(): void;
   cutOff(): void;
 };
 
-function StaffAccess({ className, member, open, toggle, unavailable, cutOff }: StaffAccessProps) {
-  const [changing, setChanging] = useState(false);
+function StaffAccess({ className, member, open, toggle, changing, onChanging, unavailable, cutOff }: StaffAccessProps) {
   const manage = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={manage} type="button" className={className} disabled={changing} onClick={() => {
       toggle();
       if (open) manage.current?.focus();
     }}>{open ? 'Back to organization' : 'Manage staff access'}</button>
-    {open && <Members member={member} onDenied={unavailable} onAccessEnded={cutOff} onChanging={setChanging} />}
+    {open && <Members member={member} onDenied={unavailable} onAccessEnded={cutOff} onChanging={onChanging} />}
   </>;
 }
 

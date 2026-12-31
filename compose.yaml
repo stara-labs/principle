@@ -26,14 +26,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-ec", "node src/migrate.ts migrate && node src/migrate.ts seed"]
+    command: ["node", "src/migrate.ts", "migrate"]
     networks:
       - database
 
   api:
     build:
       context: .
-      target: api
+      target: app
     environment:
       API_HOST: 0.0.0.0
       DATABASE_URL: postgresql://principle@db:5432/principle

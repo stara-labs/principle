@@ -46,7 +46,7 @@ function SignIn({ hint, accessEnded }: { hint?: string; accessEnded?: boolean })
         headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
         signal: AbortSignal.timeout(12000),
       });
-      if (response.status === 204) return window.location.replace('/organization');
+      if (response.status === 204) return window.location.replace('/firm');
       setStatus('access');
     } catch {
       setStatus('provider');
@@ -162,7 +162,7 @@ function useActivation(setup: Setup) {
         body: JSON.stringify({ firm: offer.firm, invitation: offer.invitation, token, displayName }),
       });
       if (confirming) {
-        if (result.status === 204) return window.location.replace('/organization');
+        if (result.status === 204) return window.location.replace('/firm');
         return setState('uncertain');
       }
       if (result.status !== 200) return setState('invitation');
