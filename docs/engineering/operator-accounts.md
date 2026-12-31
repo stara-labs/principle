@@ -71,11 +71,15 @@ Pause and drain automatic panel releases before changing its configuration.
    key. Keep values out of plans, logs and arguments. Verify tenant permissions,
    including inherited denials outside the operator tenant.
 3. Set `accounts_release` to that digest and numbered version, leaving admission
-   empty. Verify private startup, exact mount, service identity, IAP-only ingress,
+   empty. Keep Google monitoring configured and qualify the additional frontend
+   target before admission. Verify private startup, exact mount, service identity, IAP-only ingress,
    proxy header replacement, denial and failure monitoring without sending mail.
 4. Pin compatible panel and issuer configurations. Set `operator_directory=true`
    and review both revisions. The switch is shared but deployments are independent.
-   Verify actual serving revisions before admission. Set the protected environment
+   Use `release.observed_template` only to preserve unchanged metadata. Omit it
+   when changing a revision's environment or configuration. The panel ignores
+   image and traffic changes here. Check the template digest for compatibility,
+   then verify actual serving traffic, image, version and flags before admission. Set the protected environment
    variable `STAGING_ADMIN_DIRECTORY=enabled` and align `STAGING_ADMIN_CONFIG_VERSION`
    before resuming automatic panel releases. An unset directory pin expects
    the original panel environment with no directory flag.

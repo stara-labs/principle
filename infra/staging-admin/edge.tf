@@ -87,11 +87,11 @@ resource "google_compute_url_map" "edge" {
     }
     precondition {
       condition = local.accounts_members == 0 || (
-        var.operator_directory &&
+        var.operator_directory && var.operator_google_monitoring != null &&
         length(distinct(var.accounts_operators)) == local.accounts_members &&
         alltrue([for member in var.accounts_operators : contains(var.operators, member)])
       )
-      error_message = "Admit only separately approved, distinct operators after the directory switch."
+      error_message = "Admit only separately approved, distinct operators after the directory switch and Google alert setup."
     }
     precondition {
       condition     = var.issuer_release == null || local.services_paired

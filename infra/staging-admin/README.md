@@ -55,6 +55,8 @@ config:
 flowchart TD
     Operator["Named operator"] --> IAP["Admin HTTPS and IAP"]
     IAP -->|Sign-in paths| Issuer["Session issuer"]
+    IAP -->|Operator account paths| Accounts["Optional account service"]
+    Accounts --> Signals
     IAP -->|Other paths| Panel["Operator panel"]
     IdentityConfig["Issuer config"] --> Issuer
     Config["Panel config"] --> Panel
@@ -300,8 +302,9 @@ release record. No new privileges or accounts are activated by the migration.
    synthetic delivery, feature changes and actor-specific audit receipts.
    Resume panel releases only after both profiles and pins are reconciled.
 
-To withdraw the second operator, close its two IAP grants, disable its
-identity and revoke its sessions. Restore verified primary-only profiles
+To withdraw the second operator, remove the identity from `accounts_operators`
+before or together with `operators`. Verify effective IAP denial on the panel,
+issuer and any account backend. Disable the identity and revoke its sessions. Restore verified primary-only profiles
 before retiring the backup database login, assignments and optional grants.
 Verify the primary still works and the removed actor cannot enter. Retain
 audit evidence and the forward schema.
@@ -309,9 +312,9 @@ audit evidence and the forward schema.
 ## Operator failure monitoring
 
 [monitoring.tf](monitoring.tf) leaves routing, metrics and alerts off by
-default. Both services emit fixed signals on stderr independently of the
+default. The deployed services emit fixed signals on stderr independently of the
 database transaction. The panel uses `operator.` and the issuer uses
-`operator.identity.`. Filters match the exact project, region, service,
+`operator.identity.`. The optional account service uses `operator.accounts.`. Filters match the exact project, region, service,
 container log and complete message. No request logs, exception text, account
 details or extracted labels are inputs. Protected audit receipts remain
 necessary for attributable decisions.
@@ -324,8 +327,8 @@ so one timeout cannot create a denial burst.
 
 | Signal suffix | Proposed staging response |
 | --- | --- |
-| `access.denied` | Count each server denial. One denial sends no notification. Warn at five across both services in five minutes. |
-| `control.failed`, `database.unavailable`, `listener.unavailable`, `startup.unavailable` | Open a critical incident on the first matching log. Limit repeat notifications to one every five minutes. |
+| `access.denied` (panel and issuer), `denied` (accounts) | Count each server denial. One denial sends no notification. Warn at five across deployed services in five minutes. |
+| `control.failed`, `database.unavailable`, `listener.unavailable` (panel and issuer only), `startup.unavailable` | Open a critical incident on the first matching log. Limit repeat notifications to one every five minutes. |
 
 ### Qualify before admitting operators
 
@@ -334,7 +337,7 @@ so one timeout cannot create a denial burst.
    Confirm Logging and Monitoring availability, cost and restricted access
    to channels, incidents and logs including inherited grants, other sinks
    and `_Default`. This root leaves their permissions and retention unchanged.
-2. Keep both releases pinned and `operators = []`. Set only
+2. Keep releases pinned and both admission lists empty. Set only
    `operator_notification_channel` to the approved resource name
    `projects/principle-staging-202611/notificationChannels/<numeric-id>`.
    Never supply a recipient or webhook. Review the plan for one dedicated
@@ -343,7 +346,7 @@ so one timeout cannot create a denial burst.
    ownership nor delivery.
 3. For live qualification, obtain separate approval for a temporary named
    IAP test reviewer without a panel binding, firm assignment or database
-   access. Validate effective IAM on both backends first. Use the protected
+   access. Validate effective IAM on every deployed backend first. Use the protected
    sign-in page for controlled denials. Keep normal operators excluded.
    For a control failure, use a separately approved isolated revision with
    no customer traffic or credentials to exercise a failed startup. Match
@@ -357,14 +360,15 @@ so one timeout cannot create a denial burst.
    escalation and recovery. Keep only timestamps, revisions, counts and
    restricted evidence references. Never forge service logs as proof.
 5. Separately qualify [Google-side warnings](#google-side-warnings-before-operator-admission). IAP can refuse access before
-   either service runs. A password or authenticator rejection directly at
+   application code runs. A password or authenticator rejection directly at
    Identity Platform can bypass the issuer entirely. Verify approved,
    tenant-scoped provider and edge signals with controlled denials, safe
    fields and actual notification delivery. Avoid collecting authentication
    payloads. Hold admission if coverage, confidentiality or routing is unknown.
 
 For a control failure or missing monitoring, pause delivery, remove named
-access from both backends and follow the [isolation procedure](../../docs/engineering/operator-service.md#operator-sign-in).
+access from every backend by clearing `accounts_operators` and `operators` together.
+Verify inherited access is denied and follow the [isolation procedure](../../docs/engineering/operator-service.md#operator-sign-in).
 Retain the channel and protected bucket while investigating. Clearing the
 input would plan removal of retained evidence. Requalify before reopening.
 
@@ -378,7 +382,7 @@ use them to identify an actor.
 
 | Warning | What the counter sees | What to verify |
 | --- | --- | --- |
-| [Admin frontend](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#loadbalancing) | HTTP 401 or 403 on either admin target with `NO_BACKEND_SELECTED`. | Confirm the protected frontend, URL map and proxy. Check both targets. This is consistent with IAP refusing a request, but other edge controls can respond too. |
+| [Admin frontend](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#loadbalancing) | HTTP 401 or 403 on any deployed admin target with `NO_BACKEND_SELECTED`. | Confirm the protected frontend, URL map and proxy. Check the panel, issuer and account target when routed. This is consistent with IAP refusing a request, but other edge controls can respond too. |
 | [Password](https://cloud.google.com/blog/topics/developers-practitioners/api-keys-are-open-secrets) | Identity Toolkit `SignInWithPassword` 4xx for the dedicated browser key UID. | Check the actual method and credential label. [Service Runtime](https://docs.cloud.google.com/monitoring/api/resources#consumed_api) has no tenant dimension. A key identifies the client and cannot prove tenant isolation. |
 | [Authenticator enrollment](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#identitytoolkit) | Operator tenant TOTP enrollment attempts returning 4xx. | Check first setup separately. A 4xx can include a stale challenge. |
 | Authenticator sign-in | Operator tenant TOTP sign-in attempts returning 4xx. | Confirm the tenant label and distinguish sign-in from enrollment. A count cannot diagnose an incorrect code. |
@@ -397,7 +401,7 @@ use them to identify an actor.
    Keep key values and credentials out of all inputs. Leave request logging off.
    Recheck the identifiers after rotation or tenant changes.
 3. Review a separate saved plan for exactly four new warning policies with
-   `operators = []`. Obtain approval for thresholds, cost, escalation and
+   both admission lists empty. Obtain approval for thresholds, cost, escalation and
    application. Reject changes to services, routing, access or log collection.
    After application, verify each enabled policy and channel. Preserve the
    inputs on later plans. To withdraw only these warnings, keep access closed
