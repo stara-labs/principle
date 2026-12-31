@@ -95,6 +95,7 @@ jobs:
           tofu -chdir=infra/staging-admin validate
           tofu -chdir=infra/staging-admin test
           bash tests/ops/staging-admin-release.test.sh
+          node --test tests/ops/staging-account-authority.test.mjs
       - name: Verify packaged app on an unseeded database
         timeout-minutes: 10
         env:
