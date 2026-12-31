@@ -22,6 +22,10 @@ variable "operator_google_monitoring" {
 }
 
 locals {
+  frontend_targets = concat(
+    [local.name, local.issuer_name],
+    local.accounts_enabled ? [local.accounts_name] : []
+  )
   # Check which spelling Google emits for this tenant during qualification.
   operator_tenant_names = var.operator_google_monitoring == null ? [] : [
     var.operator_google_monitoring.tenant_id,
@@ -46,7 +50,7 @@ locals {
         "resource.labels.forwarding_rule_name=\"${local.name}\"",
         "resource.labels.url_map_name=\"${local.name}\"",
         "resource.labels.target_proxy_name=\"${local.name}\"",
-        "resource.labels.backend_target_name=one_of(\"${local.name}\",\"${local.issuer_name}\")",
+        "resource.labels.backend_target_name=one_of(${join(",", formatlist("%q", local.frontend_targets))})",
         "resource.labels.backend_name=\"NO_BACKEND_SELECTED\"",
         "(metric.labels.response_code=401 OR metric.labels.response_code=403)",
       ]

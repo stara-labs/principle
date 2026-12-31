@@ -200,6 +200,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 ## [`infra/staging-admin`](../../infra/staging-admin/README.md)
 
 - [`.terraform.lock.hcl`](../../infra/staging-admin/.terraform.lock.hcl)
+- [`accounts.tf`](../../infra/staging-admin/accounts.tf)
 - [`bootstrap.sql`](../../infra/staging-admin/bootstrap.sql) — `firm_access.approvals`, `firm_access.initial_handoffs`, `firm_access.invitations`, `firm_access.observe_initial`, `firm_access.operator_binding`, `firm_access.operator_queue`, `firm_access.organizations`, `firm_access.panel_issue`, `firm_access.pending_staff`, `operator_test.receipts`, `operator_test.receive`
 - [`edge.tf`](../../infra/staging-admin/edge.tf)
 - [`federation.tf`](../../infra/staging-admin/federation.tf)
@@ -214,6 +215,7 @@ not establish access. See the [migrated database](database.md) for foreign keys.
 
 ## [`infra/staging-admin/tests`](../../infra/staging-admin/tests/README.md)
 
+- [`accounts.tftest.hcl`](../../infra/staging-admin/tests/accounts.tftest.hcl)
 - [`bootstrap.tftest.hcl`](../../infra/staging-admin/tests/bootstrap.tftest.hcl)
 - [`contract.tftest.hcl`](../../infra/staging-admin/tests/contract.tftest.hcl)
 - [`federation.tftest.hcl`](../../infra/staging-admin/tests/federation.tftest.hcl)

@@ -6,5 +6,9 @@
   "issuer": {
     "image": "us-central1-docker.pkg.dev/principle-staging-202611/staging-admin-images/operator-identity@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "version": "7"
+  },
+  "accounts": {
+    "image": "us-central1-docker.pkg.dev/principle-staging-202611/staging-admin-images/operator-accounts@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "version": "9"
   }
 }

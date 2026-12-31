@@ -166,12 +166,12 @@ node tests/ops/operator-identity-runtime.mjs principle-identity:review
    before admission.
    No assignment or firm approval is created by signing in.
 
-To isolate an incident, pause panel releases, keep issuer bootstrap and
-both releases configured, and set `operators = []`. Confirm effective
-denial on both IAP backends, including inherited access, and revoke
+To isolate an incident, pause panel releases and keep bootstrap and releases
+configured. Set `accounts_operators = []` and `operators = []` together. Confirm
+effective denial on every IAP backend, including inherited access, and revoke
 operator sessions. Preserve the ledger and audit evidence. While isolated,
 pin a known-good issuer image and a compatible, still-valid configuration
-version. Never restore suspect credentials. Requalify both services before
+version. Never restore suspect credentials. Requalify all affected services before
 admitting anyone. Withdrawing the route itself requires a separate reviewed
 routing change. Clearing a release or disabling bootstrap can plan resource
 deletion, including a protected service.

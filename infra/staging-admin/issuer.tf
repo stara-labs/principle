@@ -114,6 +114,13 @@ resource "google_cloud_run_v2_service" "issuer" {
         name  = "OPERATOR_ENV"
         value = "staging"
       }
+      dynamic "env" {
+        for_each = var.operator_directory ? [1] : []
+        content {
+          name  = "OPERATOR_DIRECTORY"
+          value = "enabled"
+        }
+      }
       volume_mounts {
         name       = "config"
         mount_path = "/var/run/operator-identity"

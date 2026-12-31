@@ -65,10 +65,34 @@ resource "google_compute_url_map" "edge" {
         service = path_rule.value.id
       }
     }
+
+    dynamic "path_rule" {
+      for_each = local.accounts_enabled ? google_compute_backend_service.accounts : []
+      content {
+        paths   = ["/internal/operators", "/internal/operators/*"]
+        service = path_rule.value.id
+      }
+    }
   }
 
   # Check even bootstrap plans, where there are no services or reviewers.
   lifecycle {
+    precondition {
+      condition     = var.accounts_release == null || local.accounts_enabled
+      error_message = "Prepare the account backend and monitored services before releasing accounts."
+    }
+    precondition {
+      condition     = !var.operator_directory || local.accounts_enabled
+      error_message = "Require the account service before switching the panel and issuer."
+    }
+    precondition {
+      condition = local.accounts_members == 0 || (
+        var.operator_directory && var.operator_google_monitoring != null &&
+        length(distinct(var.accounts_operators)) == local.accounts_members &&
+        alltrue([for member in var.accounts_operators : contains(var.operators, member)])
+      )
+      error_message = "Admit only separately approved, distinct operators after the directory switch and Google alert setup."
+    }
     precondition {
       condition     = var.issuer_release == null || local.services_paired
       error_message = "Prepare the issuer backend and specify the panel release before releasing the issuer."

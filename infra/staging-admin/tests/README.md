@@ -6,8 +6,9 @@ Use `tofu test -filter=tests/contract.tftest.hcl` to repeat just the service che
 
 | File | Starting state and expected behavior |
 | --- | --- |
+| [accounts.tftest.hcl](accounts.tftest.hcl) | Verify protected account setup, private release, matched directory switch and explicit subset admission. |
 | [bootstrap.tftest.hcl](bootstrap.tftest.hcl) | Leave both releases unset. The default omits the issuer. With `issuer_bootstrap`, reserve its identity, empty secret container and protected backend for the audience ID. Keep the service, route and access grants absent. |
-| [paired-release.json](paired-release.json) | Synthetic panel and issuer inputs use different image digests and numbered config versions. |
+| [paired-release.json](paired-release.json) | Synthetic panel, issuer and account inputs use different image digests and numbered config versions. |
 | [contract.tftest.hcl](contract.tftest.hcl) | Check service ingress, startup, workload identities, secret mounts, deployment grants and instance restrictions. Reject incompatible or mutable pins. |
 | [federation.tftest.hcl](federation.tftest.hcl) | Check the panel deployment role, immutable workflow subject, main-only push and disabled federation path. |
 | [monitoring.tftest.hcl](monitoring.tftest.hcl) | Verify the closed default, staging-only channel, event filters, aggregate threshold and admission guard before opening either backend. |
@@ -29,6 +30,7 @@ flowchart TD
     Plan --> Bootstrap["Default or issuer bootstrap"]
     Plan --> Protected["Pinned panel and issuer"]
     Protected --> Route["Sign-in paths to issuer"]
+    Protected --> Directory["Optional account service and explicit admission"]
     Protected --> Monitoring["Monitoring before access"]
     Monitoring --> Access["Same named users on both backends"]
     Plan --> Rejected["Expected input or pairing error"]

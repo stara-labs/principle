@@ -24,16 +24,19 @@ locals {
     AND resource.labels.location="us-central1"
     AND log_id("run.googleapis.com/stderr")
   FILTER
+  # Include only bounded account-service signals when that backend exists.
+  accounts_denied = "(resource.labels.service_name=\"${local.accounts_name}\" AND textPayload =~ \"^operator[.]accounts[.]denied$\")"
+  accounts_failed = "(resource.labels.service_name=\"${local.accounts_name}\" AND textPayload =~ \"^operator[.]accounts[.](control[.]failed|(database|startup)[.]unavailable)$\")"
   denial_events   = <<-FILTER
     (
       (resource.labels.service_name="${local.name}" AND textPayload =~ "^operator[.]access[.]denied$")
-      OR (resource.labels.service_name="${local.issuer_name}" AND textPayload =~ "^operator[.]identity[.]access[.]denied$")
+      OR (resource.labels.service_name="${local.issuer_name}" AND textPayload =~ "^operator[.]identity[.]access[.]denied$")${local.accounts_enabled ? " OR ${local.accounts_denied}" : ""}
     )
   FILTER
   control_events  = <<-FILTER
     (
       (resource.labels.service_name="${local.name}" AND textPayload =~ "^operator[.](control[.]failed|(database|listener|startup)[.]unavailable)$")
-      OR (resource.labels.service_name="${local.issuer_name}" AND textPayload =~ "^operator[.]identity[.](control[.]failed|(database|listener|startup)[.]unavailable)$")
+      OR (resource.labels.service_name="${local.issuer_name}" AND textPayload =~ "^operator[.]identity[.](control[.]failed|(database|listener|startup)[.]unavailable)$")${local.accounts_enabled ? " OR ${local.accounts_failed}" : ""}
     )
   FILTER
 }
@@ -86,7 +89,7 @@ resource "google_monitoring_alert_policy" "operator_spike" {
   notification_channels = [var.operator_notification_channel]
 
   conditions {
-    display_name = "Five or more denials across both services in five minutes"
+    display_name = local.accounts_enabled ? "Five or more denials across three services in five minutes" : "Five or more denials across both services in five minutes"
     condition_threshold {
       filter = join(" AND ", [
         "resource.type=\"cloud_run_revision\"",
