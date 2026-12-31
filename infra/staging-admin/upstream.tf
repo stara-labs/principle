@@ -92,6 +92,15 @@ resource "google_monitoring_alert_policy" "operator_google" {
   severity              = "WARNING"
   notification_channels = [var.operator_notification_channel]
 
+  # Sparse frontend counts can leave one incident open across all admin routes.
+  # This timeout starts after Monitoring detects missing data.
+  dynamic "alert_strategy" {
+    for_each = each.key == "edge" ? [1] : []
+    content {
+      auto_close = "1800s"
+    }
+  }
+
   conditions {
     display_name = "Five or more responses in five minutes"
     condition_threshold {
