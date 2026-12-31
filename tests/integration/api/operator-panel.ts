@@ -129,7 +129,7 @@ async function checkDenials(t: TestContext, request: PanelRequest, deliveries: D
   await t.test('operator-panel / different address denied', async () => assert.equal((await post(cookie, { ...body, email: 'Different@example.test' })).status, 403));
   await t.test('operator-panel / missing reason denied', async () => assert.equal((await post(cookie, { ...body, reason: '' })).status, 403));
   await t.test('operator-panel / foreign origin denied', async () => assert.equal((await post(cookie, body, 'https://outside.example.test')).status, 403));
-  await t.test('operator-panel / organization data unavailable', async () => assert.equal((await fetch(origin + '/organization', { headers: { cookie, ...signed } })).status, 404));
+  await t.test('operator-panel / organization data unavailable', async () => assert.equal((await fetch(origin + '/firm', { headers: { cookie, ...signed } })).status, 404));
   assert.equal(deliveries.length, 0, 'operator-panel / no unauthorized delivery');
 }
 

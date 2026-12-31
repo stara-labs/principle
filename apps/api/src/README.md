@@ -112,7 +112,7 @@ Handlers still verify access on each request. UI capability flags cannot grant i
 
 | Additional setting | Method and path | Successful result |
 | --- | --- | --- |
-| None | GET `/activate`, `/sign-in`, `/firm`, `/organization` | Customer web index |
+| None | GET `/activate`, `/sign-in`, `/firm` | Customer web index |
 | None | GET `/api/initial/provider` | Browser identity configuration |
 | None | POST `/api/initial/verification` | Firm name for confirmation |
 | None | POST `/api/initial/activation`, `/api/initial/sign-in` | Session cookie after activation or returning sign-in |

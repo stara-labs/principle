@@ -77,7 +77,9 @@ async function acceptInvitation(t: TestContext, origin: string, browser: Activat
   assert.equal((await page.context().cookies()).length, 0, 'no session before acceptance');
   await button('Accept invitation').press('Enter');
   await page.locator('h1:focus').filter({ hasText: 'South Example' }).waitFor();
-  await t.test('organization / organization URL', () => assert.ok(page.url() === origin + '/firm'));
+  await t.test('organization / former page absent with an active session', async () =>
+    assert.equal(await page.evaluate(async () => (await fetch('/organization', { redirect: 'manual' })).status), 404));
+  await t.test('organization / firm URL', () => assert.ok(page.url() === origin + '/firm'));
   await page.getByText('Organization Administrator', { exact: true }).waitFor();
   await t.test('South / invitation guidance visible', async () =>
     assert.ok(await page.getByText('Invite staff and check the status of pending invitations. Don’t enter client information here.',

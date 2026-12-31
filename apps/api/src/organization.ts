@@ -128,7 +128,6 @@ function organizationRoutes(handle: Handler): RegisterRoutes {
     routes.page('/', checkSession);
     routes.page('/sign-in', checkSession);
     routes.page('/firm', checkSession);
-    routes.page('/organization', checkSession);
     routes.api('/api/organization/entry', handle);
     routes.api('/api/organization/logout', handle);
     routes.api('/api/organization/time', handle);

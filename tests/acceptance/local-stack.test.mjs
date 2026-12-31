@@ -142,7 +142,7 @@ async function assertEntryInChromium(origin, t) {
   await page.getByText('Sign-in is unavailable on this site.').waitFor();
   await t.test('unconfigured host never asks for credentials', async () => assert.equal(await page.locator('input').count(), 0));
   await t.test('no records requested', () => assert.equal(requests.some(url => url.includes('/api/records/')), false));
-  for (const path of ['/preview/cpa', '/preview/client', '/client', '/api/records/sample-return', '/index.html', '/INDEX.HTML', '/index%2ehtml']) {
+  for (const path of ['/organization', '/preview/cpa', '/preview/client', '/client', '/api/records/sample-return', '/index.html', '/INDEX.HTML', '/index%2ehtml']) {
     await t.test('absent ' + path, async () => assert.equal((await request(origin + path)).status, 404));
   }
   for (const path of ['/', '/sign-in', '/firm']) {

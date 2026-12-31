@@ -15,7 +15,7 @@ async function openPage(path: string, role = 'administrator') {
   return { mount, request };
 }
 
-describe.each(['/preview/cpa', '/preview/client', '/client', '/unknown'])('retired or unknown %s', path => {
+describe.each(['/organization', '/preview/cpa', '/preview/client', '/client', '/unknown'])('retired or unknown %s', path => {
   it('makes no data request', async () => expect((await openPage(path)).request).not.toHaveBeenCalled());
 });
 

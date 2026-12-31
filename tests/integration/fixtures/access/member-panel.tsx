@@ -59,7 +59,7 @@ function organizationReply(path: string, settings: Replies) {
 // before rendering. Never reuse a consumed response across scenarios.
 async function open(settings: Replies = {}) {
   const { mount, root } = view();
-  window.history.replaceState(null, '', '/organization');
+  window.history.replaceState(null, '', '/firm');
   const actions: RequestInit[] = [];
   const readsByMember: string[] = [];
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {

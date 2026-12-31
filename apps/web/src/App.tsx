@@ -20,7 +20,7 @@ function Route() {
     window.history.replaceState(null, '', '/sign-in');
     setAccessEnded(true);
   }
-  if (path === '/' || path === '/firm' || path === '/organization') {
+  if (path === '/' || path === '/firm') {
     return <Organization onAccessEnded={leaveFirm} />;
   }
   if (path === '/sign-in' && document.getElementById('root')?.dataset.customer === 'disabled') {

@@ -107,8 +107,8 @@ test('changing the source list after startup cannot expand the rollout', () => {
 
 test('registration cannot replace another feature’s page', () => {
   assert.throws(() => createApiServer(undefined, undefined, [
-    routes => routes.page('/organization'),
-    routes => routes.page('/organization'),
+    routes => routes.page('/firm'),
+    routes => routes.page('/firm'),
   ]), /Duplicate feature route/);
 });
 
@@ -192,7 +192,7 @@ for (const [method, path] of [
 }
 
 for (const [method, path, status] of [
-  ['GET', '/organization', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
+  ['GET', '/firm', 200], ['GET', '/activate', 200], ['GET', '/sign-in', 200],
   ['POST', '/api/organization/entry', 403], ['GET', '/admin/invitations', 404],
   ['GET', '/join', 404], ['POST', '/api/staff/verification', 404], ['POST', '/api/staff/activation', 404],
   ['POST', '/api/organization/profile', 404], ['POST', '/api/admin/members', 404], ['POST', '/api/admin/members/change', 404],
@@ -229,7 +229,7 @@ for (const [label, firm] of [['included', south], ['excluded', north]]) {
 }
 
 for (const [method, path, status] of [
-  ['GET', '/', 302], ['GET', '/firm', 302], ['GET', '/organization', 302],
+  ['GET', '/', 302], ['GET', '/firm', 302], ['GET', '/organization', 404],
   ['POST', '/', 404], ['HEAD', '/firm', 404], ['POST', '/sign-in', 404],
   ['GET', '/firm?role=administrator', 404], ['GET', '/client', 404], ['GET', '/index.html', 404],
   ['GET', '/preview/client', 404], ['GET', '/preview/cpa', 404], ['GET', '/api/records/sample-return', 404],
@@ -241,7 +241,7 @@ for (const [method, path, status] of [
   });
 }
 
-for (const path of ['/', '/firm', '/organization']) {
+for (const path of ['/', '/firm']) {
   test('unverified cookie permits only the checking screen on ' + path, async t => {
     const origin = await host(t, { organization: true });
     const headers = { cookie: '__Host-principle=' + 'a'.repeat(43) };

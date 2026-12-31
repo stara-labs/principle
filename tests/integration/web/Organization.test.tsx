@@ -18,7 +18,7 @@ async function openOrganization(capabilities: unknown, role = 'administrator') {
       default: throw new Error('Unexpected organization request');
     }
   });
-  window.history.replaceState(null, '', '/organization');
+  window.history.replaceState(null, '', '/firm');
   await act(async () => root.render(<App />));
 
   const button = (name: string) => Array.from(mount.querySelectorAll('button')).find(item => item.textContent === name);

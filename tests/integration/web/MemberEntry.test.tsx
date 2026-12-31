@@ -14,7 +14,7 @@ async function landing(
   read = async () => Response.json(profile),
 ) {
   const { root, mount } = view();
-  window.history.replaceState(null, '', '/organization');
+  window.history.replaceState(null, '', '/firm');
   const requests = vi.fn(async (url: string, options: RequestInit) => {
     if (options.method === 'POST') {
       if (url === '/api/organization/entry' && scope) return Response.json(scope);

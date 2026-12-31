@@ -14,7 +14,6 @@ enabled, the server admits a session cookie to a neutral checking screen.
 [Organization.tsx](Organization.tsx) requests authorization before displaying
 [Workspace.tsx](Workspace.tsx) at `/firm`. The [layout hook](useWorkspaceLayout.ts)
 manages the navigation, resizable context panel and keyboard focus.
-The former `/organization` path checks access in the same way.
 Client entry and preview routes are unavailable.
 
 ## Protected pages
