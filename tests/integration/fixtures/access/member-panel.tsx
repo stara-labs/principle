@@ -25,7 +25,7 @@ type Replies = {
   entry?: Response;
   list?: Response | Promise<Response>;
   refresh?: Response;
-  result?: Response;
+  result?: Response | Promise<Response>;
   clock?: Response;
   continuation?: Response;
   invitations?: Response;

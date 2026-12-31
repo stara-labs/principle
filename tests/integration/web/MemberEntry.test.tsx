@@ -65,6 +65,14 @@ async function openProfile(read?: () => Promise<Response>) {
   return page;
 }
 
+it('closes the profile on Home', async () => {
+  const { mount } = await openProfile();
+  const home = mount.querySelector<HTMLAnchorElement>('nav a');
+  if (!home) throw new Error('Missing Home link');
+  await act(async () => home.click());
+  expect(mount.textContent).not.toContain(profile.email);
+});
+
 it('binds the profile request to the expected membership', async () => {
   const { requests } = await openProfile();
   const request = requests.mock.calls.find(([url]) => url === '/api/organization/profile');

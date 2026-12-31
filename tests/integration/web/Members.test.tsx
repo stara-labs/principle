@@ -9,6 +9,14 @@ it('offers staff access to an enabled firm administrator', async () => {
   expect((await open()).find('Manage staff access') !== undefined).toBe(true);
 });
 
+it('closes the staff list on Home', async () => {
+  const { mount, find } = await panel();
+  const home = mount.querySelector<HTMLAnchorElement>('nav a');
+  if (!home) throw new Error('Missing Home link');
+  await act(async () => home.click());
+  expect(find('Manage staff access')).toBeDefined();
+});
+
 it('keeps membership controls out of the default entry', async () => {
   const page = await open({ entry: Response.json({ ...signedIn, capabilities: undefined }) });
   expect(page.find('Manage staff access') === undefined).toBe(true);

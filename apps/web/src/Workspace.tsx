@@ -5,7 +5,7 @@ import styles from './Workspace.module.css';
 
 type FrameProps = {
   homeHref: string;
-  onHome(): void;
+  onHome?: () => void;
   session: ReactNode;
   workspace: ReactNode;
   context?: { title: string; body: ReactNode };
@@ -41,11 +41,11 @@ function Navigation({ layout, homeHref, onHome }: Pick<FrameProps, 'homeHref' | 
       )}
     </header>
     <div id={navId} className={styles.destinations}>
-      <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home"
+      <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" aria-disabled={!onHome || undefined} data-tooltip="Home"
         onClick={event => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          onHome();
+          onHome?.();
         }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4zM9 20v-6h6v6" /></svg>
         <span>Home</span>
