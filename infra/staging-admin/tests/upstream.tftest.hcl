@@ -135,6 +135,25 @@ run "aggregate_each_five_minute_sum_without_extra_dimensions" {
   }
 }
 
+run "frontend_warning_expires_after_the_minimum_missing_data_timeout" {
+  command = plan
+  assert {
+    condition     = try(one(google_monitoring_alert_policy.operator_google["edge"].alert_strategy).auto_close, null) == "1800s"
+    error_message = "The frontend warning must use a 30-minute missing-data timeout."
+  }
+}
+
+run "provider_warnings_keep_their_existing_closure_behavior" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for signal, policy in google_monitoring_alert_policy.operator_google :
+      length(policy.alert_strategy) == 0 if signal != "edge"
+    ])
+    error_message = "Do not change password or authenticator alert strategies."
+  }
+}
+
 run "route_active_warnings_only_to_the_approved_channel" {
   command = plan
   assert {

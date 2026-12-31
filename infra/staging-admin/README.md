@@ -375,7 +375,7 @@ input would plan removal of retained evidence. Requalify before reopening.
 ### Google-side warnings before operator admission
 
 [upstream.tf](upstream.tf) reads existing Google metrics. The proposed threshold
-is **five matching responses in five minutes per row**. Each warning sums
+is **five reported responses in five minutes per row**. Each warning sums
 all matching series into one count and uses the existing approved channel.
 Counts can arrive late. Never add these counts to the application counter or
 use them to identify an actor.
@@ -386,6 +386,25 @@ use them to identify an actor.
 | [Password](https://cloud.google.com/blog/topics/developers-practitioners/api-keys-are-open-secrets) | Identity Toolkit `SignInWithPassword` 4xx for the dedicated browser key UID. | Check the actual method and credential label. [Service Runtime](https://docs.cloud.google.com/monitoring/api/resources#consumed_api) has no tenant dimension. A key identifies the client and cannot prove tenant isolation. |
 | [Authenticator enrollment](https://docs.cloud.google.com/monitoring/api/metrics_gcp_i_o#identitytoolkit) | Operator tenant TOTP enrollment attempts returning 4xx. | Check first setup separately. A 4xx can include a stale challenge. |
 | Authenticator sign-in | Operator tenant TOTP sign-in attempts returning 4xx. | Confirm the tenant label and distinguish sign-in from enrollment. A count cannot diagnose an incorrect code. |
+
+### Verify a frontend warning
+
+Google [samples load balancer traffic](https://docs.cloud.google.com/load-balancing/docs/https/https-logging-monitoring#monitoring).
+Five browser denials can yield a different metric count. The frontend warning
+combines all admin targets. An open incident for that series prevents a second
+one. After data stops, [Monitoring](https://docs.cloud.google.com/monitoring/alerts/concepts-indepth)
+waits at least 15 minutes before starting the configured 30-minute timeout.
+Automatic closure alone cannot establish recovery.
+
+- Before an approved exercise, check for an open incident and record a quiet
+  baseline. Investigate any active failure. Never suppress a policy to reset a test.
+- Compare the exact filter and per-target points against the UTC exercise
+  window. A redirect, a prior incident or a warning from a different target
+  cannot prove coverage. If samples are absent, record the result as inconclusive.
+- Match the incident ID to the delivered email and verify recovery separately.
+  Keep the threshold fixed and request logging off.
+
+### Apply and qualify the Google warnings
 
 1. With access closed, verify the panel and issuer pins, current traffic,
    notification destination and effective access to the metrics. When gcloud
