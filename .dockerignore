@@ -79,9 +79,9 @@
 !apps/web/nginx.conf
 !apps/web/src/App.tsx
 !apps/web/src/main.tsx
-!apps/web/src/ShellPreview.tsx
-!apps/web/src/ShellPreview.module.css
-!apps/web/src/usePreviewLayout.ts
+!apps/web/src/Workspace.tsx
+!apps/web/src/Workspace.module.css
+!apps/web/src/useWorkspaceLayout.ts
 !apps/web/src/Theme.module.css
 !apps/web/src/Invitations.tsx
 !apps/web/src/Invitations.module.css
