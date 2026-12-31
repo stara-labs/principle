@@ -146,7 +146,6 @@ function activationRoutes(activate: Handler): RegisterRoutes {
     routes.api('/api/initial/activation', activate);
     routes.api('/api/initial/verification', activate);
     routes.page('/activate');
-    routes.page('/sign-in');
   };
 }
 

@@ -145,7 +145,8 @@ function useOrganizationSession(onAccessEnded: () => void) {
       const entry = response.status === 200 && await response.json();
       if (!current) return;
       if (response.status === 410) return onAccessEnded();
-      if (response.status === 403) return window.location.replace('/sign-in');
+      // An expired cookie still blocks authentication. Let the user confirm
+      // retirement through Back to sign-in before requesting new credentials.
       if (!validEntry(entry)) return setStatus('unavailable');
       window.history.replaceState(null, '', '/firm');
       presented.current = true;
@@ -307,7 +308,12 @@ function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
 
   const administrator = scope.role === 'administrator';
   const role = administrator ? 'Organization Administrator' : 'Firm Member';
-  return <Workspace homeHref="/firm" context={{ title: 'Account security', body: <>
+  function goHome() {
+    setInvite(false);
+    heading.current?.focus();
+  }
+  return <Workspace homeHref="/firm" onHome={goHome} session={<SessionCountdown source={source} />}
+    context={{ title: 'Account security', body: <>
     <h3>Protect your account</h3>
     <p>Keep sign-in codes and invitation links private. Sign out before leaving a shared device.</p>
     <p>If you lose access to your authenticator, {administrator
@@ -318,7 +324,6 @@ function Organization({ onAccessEnded }: { onAccessEnded(): void }) {
       <h1 tabIndex={-1} ref={heading} aria-describedby="role">{scope.name}</h1>
       <p id="role" className={styles.role}>{role}</p>
       <p>{homeGuidance(scope)} Don’t enter client information here.</p>
-      <SessionCountdown source={source} />
       <OrganizationActions scope={scope} role={role} invite={invite} toggleInvite={() => setInvite(!invite)}
         unavailable={unavailable} cutOff={cutOff} />
       {logout}

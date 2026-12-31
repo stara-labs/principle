@@ -19,7 +19,20 @@ describe.each(['/preview/cpa', '/preview/client', '/client', '/unknown'])('retir
   it('makes no data request', async () => expect((await openPage(path)).request).not.toHaveBeenCalled());
 });
 
-it('opens the shared sign-in form without looking up records', async () =>
+it('makes no data requests on sign-in', async () =>
+  expect((await openPage('/sign-in')).request).not.toHaveBeenCalled());
+
+it('marks the staging host above the form', async () => {
+  const { root, mount } = view();
+  vi.stubGlobal('location', new URL('https://staging.principle.tax/sign-in'));
+  await act(async () => root.render(<App />));
+  expect(mount.firstElementChild?.textContent).toBe('Staging');
+});
+
+it('omits the banner outside staging', async () =>
+  expect((await openPage('/sign-in')).mount.textContent).not.toContain('Staging'));
+
+it('opens the shared sign-in form', async () =>
   expect((await openPage('/sign-in')).mount.querySelector('input[name=firm]')).toBeTruthy());
 
 it('canonicalizes verified entry', async () => {

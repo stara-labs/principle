@@ -31,8 +31,8 @@ config:
 ---
 flowchart TB
     Web["Customer browser"] -->|"POST /api/organization/entry"| API["Customer API"]
-    API --> Records["Record repository"]
-    Records -->|"Prisma Client"| DB[("PostgreSQL")]
+    API --> Records["Organization repository"]
+    Records -->|"Protected entry function"| DB[("PostgreSQL")]
     Panel["Operator browser"] -->|"Internal requests"| Server["Operator server"]
     Server -->|"Verified operator"| Repo["Operator repository"]
     Repo -->|"Scoped routines"| DB

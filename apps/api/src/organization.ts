@@ -107,8 +107,15 @@ function organization(origin: string, pool: Pool, signal: Signal, features: Feat
 // A cookie only allows the neutral checking screen. The same-origin POST
 // authorizes the workspace and records entry once, never on a speculative GET.
 const checkSession: PageGuard = async (request, response, render) => {
-  if (request.method !== 'GET' || !sessionDigest(credential(request))) {
-    return redirectToSignIn(request, response);
+  if (request.method !== 'GET') return redirectToSignIn(request, response);
+  const signIn = request.url === '/sign-in';
+  const presented = sessionDigest(credential(request));
+  if (!signIn && !presented) return redirectToSignIn(request, response);
+  // The identity endpoint refuses an existing session. Resolve it first,
+  // including when a stale browser navigates directly to the sign-in form.
+  if (signIn && presented) {
+    response.writeHead(302, { Location: '/', 'Cache-Control': 'private, no-store' }).end();
+    return;
   }
   response.setHeader('Cache-Control', 'private, no-store');
   response.setHeader('Referrer-Policy', 'no-referrer');
@@ -119,6 +126,7 @@ const checkSession: PageGuard = async (request, response, render) => {
 function organizationRoutes(handle: Handler): RegisterRoutes {
   return routes => {
     routes.page('/', checkSession);
+    routes.page('/sign-in', checkSession);
     routes.page('/firm', checkSession);
     routes.page('/organization', checkSession);
     routes.api('/api/organization/entry', handle);

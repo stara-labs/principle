@@ -145,6 +145,11 @@ async function retryLostResend(t: TestContext, origin: string, browser: Activati
   await button('Back to organization').press('Enter');
   await page.getByText(/Reopen invitations/).waitFor();
   await button('Invite a Firm Member').press('Enter');
+  await page.getByRole('link', { name: 'Home' }).press('Enter');
+  await page.getByText(/Reopen invitations/).waitFor();
+  await button('Invite a Firm Member').press('Enter');
+  await t.test('organization / Home retains unresolved resend', async () =>
+    assert.ok(await button('Retry resend').isVisible()));
   await button('Retry resend').press('Enter');
   await page.locator('fieldset:enabled').waitFor();
   await button('Back to organization').press('Enter');

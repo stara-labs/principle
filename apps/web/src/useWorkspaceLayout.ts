@@ -77,7 +77,7 @@ function focusInWorkspace(region: Region) {
 }
 
 function useFrameFocus(contextOpen: boolean, overlay: boolean, singleRegion: boolean) {
-  const workspaceHidden = singleRegion && contextOpen;
+  const workspaceHidden = overlay && contextOpen;
   const navToggle = useRef<HTMLButtonElement>(null);
   const homeLink = useRef<HTMLAnchorElement>(null);
   const detailsToggle = useRef<HTMLButtonElement>(null);

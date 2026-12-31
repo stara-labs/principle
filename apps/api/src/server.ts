@@ -24,26 +24,12 @@ function sendJson(response: ServerResponse, status: number, body: object) {
 }
 
 function webFilePath(webRoot: string, requestUrl: string) {
-  const rawPath = requestUrl.split('?', 1)[0];
-  let pathname;
-  try {
-    pathname = decodeURIComponent(rawPath);
-  } catch {
-    return null;
-  }
-
-  if (pathname.endsWith('.html')) return null;
-  if (!pathname.startsWith('/') || pathname.includes('\\') || pathname.includes('\0')) {
-    return null;
-  }
-
-  const segments = pathname.slice(1).split('/');
-  if (segments[0] === 'api' || segments[0] === 'health' ||
-      segments.some((segment) => !segment || segment === '.' || segment === '..')) {
-    return null;
-  }
-
-  return join(webRoot, ...segments);
+  // Only Vite assets and the public font license are static. In particular
+  // never let filesystem case folding turn a page alias into an asset.
+  const path = requestUrl.split('?', 1)[0];
+  if (path === '/Inter-OFL.txt') return join(webRoot, 'Inter-OFL.txt');
+  const match = /^\/assets\/([a-zA-Z0-9_-]+\.(?:js|css|woff2|svg|png|webp))$/.exec(path);
+  return match ? join(webRoot, 'assets', match[1]) : null;
 }
 
 async function serveWebFile(

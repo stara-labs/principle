@@ -142,7 +142,7 @@ async function assertEntryInChromium(origin, t) {
   await page.getByText('Sign-in is unavailable on this site.').waitFor();
   await t.test('unconfigured host never asks for credentials', async () => assert.equal(await page.locator('input').count(), 0));
   await t.test('no records requested', () => assert.equal(requests.some(url => url.includes('/api/records/')), false));
-  for (const path of ['/preview/cpa', '/preview/client', '/client', '/api/records/sample-return', '/index.html']) {
+  for (const path of ['/preview/cpa', '/preview/client', '/client', '/api/records/sample-return', '/index.html', '/INDEX.HTML', '/index%2ehtml']) {
     await t.test('absent ' + path, async () => assert.equal((await request(origin + path)).status, 404));
   }
   for (const path of ['/', '/sign-in', '/firm']) {
@@ -207,13 +207,14 @@ async function assertShellsInChromium(t, appOrigin) {
       await page.getByRole('heading', { name: 'South Example' }).waitFor();
       const darkSurface = await assertStyledShell(t, page, 'dark');
       const home = page.getByRole('navigation').getByRole('link', { name: 'Home' });
-      const appearance = page.getByRole('group', { name: 'Appearance and context' });
+      const appearance = page.getByRole('region', { name: 'Appearance and context' });
       const contextButton = appearance.getByRole('button', { name: /context/ });
       const navButton = page.getByRole('button', { name: 'Collapse navigation' });
 
       await assertDesktopNavigation(t, page, home, path);
       await assertThemeAndContext(t, page, appearance, contextButton, darkSurface);
       await assertContextResize(t, page, navButton, contextButton);
+      await assertOverlayFocus(t, page, contextButton);
       await assertNarrowLayout(t, page, navButton, home, contextButton);
     });
   } finally {
@@ -290,6 +291,19 @@ async function assertContextResize(t, page, navButton, contextButton) {
   await t.test('context width survives closing and reopening', async () => assert.equal(await sizeNow(), max - 24));
 }
 
+async function assertOverlayFocus(t, page, contextButton) {
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.getByRole('button', { name: 'Expand navigation' }).click();
+  await contextButton.click();
+  await page.getByRole('complementary').waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await t.test('tablet reverse tab skips obscured workspace', async () =>
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest('main, nav')), false));
+  await contextButton.focus();
+  await page.keyboard.press('Escape');
+}
+
 async function assertNarrowLayout(t, page, navButton, home, contextButton) {
   await navButton.focus();
   await t.test('navigation focus', async () => assert.equal(await navButton.evaluate((button) => button === document.activeElement), true));
@@ -303,6 +317,9 @@ async function assertNarrowLayout(t, page, navButton, home, contextButton) {
   await page.getByRole('button', { name: 'Show context' }).waitFor();
   await t.test('drawer initially hidden', async () => assert.equal(await page.getByRole('complementary').count(), 0));
   await page.setViewportSize({ width: 320, height: 700 });
+  const link = await home.boundingBox();
+  const controls = await page.getByRole('region', { name: 'Appearance and context' }).boundingBox();
+  await t.test('enlarged Home clears appearance controls', () => assert.ok(link && controls && link.x + link.width <= controls.x));
   await contextButton.click();
   await page.getByRole('complementary').waitFor();
   await t.test('workspace hidden', async () => assert.equal(await page.getByRole('main').count(), 0));

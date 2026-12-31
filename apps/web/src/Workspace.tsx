@@ -5,6 +5,8 @@ import styles from './Workspace.module.css';
 
 type FrameProps = {
   homeHref: string;
+  onHome(): void;
+  session: ReactNode;
   workspace: ReactNode;
   context?: { title: string; body: ReactNode };
 };
@@ -21,7 +23,7 @@ function savedTheme(): Theme {
 
 type Layout = ReturnType<typeof useWorkspaceLayout>;
 
-function Navigation({ layout, homeHref }: { layout: Layout; homeHref: string }) {
+function Navigation({ layout, homeHref, onHome }: Pick<FrameProps, 'homeHref' | 'onHome'> & { layout: Layout }) {
   const navId = useId();
   const { navRef, workspaceHidden, singleRegion, navToggle, collapsed, mustRail, toggleRail, homeLink } = layout;
   return <nav ref={navRef} aria-label="Workspace navigation" className={styles.navigation} inert={workspaceHidden}>
@@ -39,7 +41,12 @@ function Navigation({ layout, homeHref }: { layout: Layout; homeHref: string }) 
       )}
     </header>
     <div id={navId} className={styles.destinations}>
-      <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home">
+      <a ref={homeLink} className={styles.home} href={homeHref} aria-current="page" data-tooltip="Home"
+        onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onHome();
+        }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4zM9 20v-6h6v6" /></svg>
         <span>Home</span>
       </a>
@@ -83,7 +90,7 @@ function Controls({ layout, theme, toggleTheme, contextId, hasContext }: Control
   const { label, Icon } = theme === 'dark'
     ? { label: 'Switch to light theme', Icon: LightIcon }
     : { label: 'Switch to dark theme', Icon: DarkIcon };
-  return <div className={styles.controls} role="group" aria-label="Appearance and context">
+  return <div className={styles.controls} role="region" aria-label="Appearance and context">
     <button type="button" aria-label={label} onClick={toggleTheme}>
       <Icon />
     </button>
@@ -96,7 +103,7 @@ function Controls({ layout, theme, toggleTheme, contextId, hasContext }: Control
   </div>;
 }
 
-function Workspace({ homeHref, workspace, context }: FrameProps) {
+function Workspace({ homeHref, onHome, session, workspace, context }: FrameProps) {
   const workspaceId = useId();
   const contextId = useId();
   const headingId = useId();
@@ -111,7 +118,8 @@ function Workspace({ homeHref, workspace, context }: FrameProps) {
     try { window.localStorage.setItem('principle.workspace.theme', next); } catch { /* Optional persistence. */ }
   }
 
-  return (
+  return <div className={styles.frame}>
+    <section aria-label="Session controls">{session}</section>
     <div ref={shellRef} className={styles.shell} data-theme={theme}
       data-navigation={collapsed ? 'compact' : 'expanded'}
       data-context={contextOpen ? 'present' : 'absent'}
@@ -126,7 +134,7 @@ function Workspace({ homeHref, workspace, context }: FrameProps) {
         }
       }}>
       {!workspaceHidden && <a className={styles.skip} href={`#${workspaceId}`}>Skip to workspace</a>}
-      <Navigation layout={layout} homeHref={homeHref} />
+      <Navigation layout={layout} homeHref={homeHref} onHome={onHome} />
       <main id={workspaceId} tabIndex={-1} className={styles.workspace} inert={workspaceHidden}>
         <header className={styles.bar}>
           <span className={styles.bandTitle}>Home</span>
@@ -144,7 +152,7 @@ function Workspace({ homeHref, workspace, context }: FrameProps) {
         <div className={styles.contextContent} tabIndex={0} aria-label="Context content">{context.body}</div>
       </aside>}
     </div>
-  );
+  </div>;
 }
 
 function PanelIcon({ right = false }: { right?: boolean }) {

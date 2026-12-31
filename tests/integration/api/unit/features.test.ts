@@ -250,3 +250,10 @@ for (const path of ['/', '/firm', '/organization']) {
       [200, 'private, no-store', 'fixture']);
   });
 }
+
+test('direct sign-in resolves an existing credential before requesting a fresh proof', async t => {
+  const origin = await host(t, { organization: true });
+  const headers = { cookie: '__Host-principle=' + 'a'.repeat(43) };
+  const response = await fetch(origin + '/sign-in', { headers, redirect: 'manual' });
+  assert.deepEqual([response.status, response.headers.get('location')], [302, '/']);
+});
