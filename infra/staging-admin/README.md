@@ -419,9 +419,12 @@ Automatic closure alone cannot establish recovery.
    key remains restricted to Identity Toolkit and this admin origin alone.
    Keep key values and credentials out of all inputs. Leave request logging off.
    Recheck the identifiers after rotation or tenant changes.
-3. Review a separate saved plan for exactly four new warning policies with
-   both admission lists empty. Obtain approval for thresholds, cost, escalation and
-   application. Reject changes to services, routing, access or log collection.
+3. Review a separate saved plan with both admission lists empty. For initial
+   setup, expect exactly four new warning policies. For the timeout update
+   on existing policies, expect only an in-place change to the frontend
+   warning's missing-data timeout. Obtain approval for thresholds, cost,
+   escalation and application. Reject changes to services, routing, access
+   or log collection.
    After application, verify each enabled policy and channel. Preserve the
    inputs on later plans. To withdraw only these warnings, keep access closed
    and separately review setting `operator_google_monitoring` to null.
