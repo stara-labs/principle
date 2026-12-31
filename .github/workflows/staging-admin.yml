@@ -130,5 +130,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.image.outputs.digest }}
+          EXPECTED_DIRECTORY: ${{ vars.STAGING_ADMIN_DIRECTORY }}
           EXPECTED_CONFIG_VERSION: ${{ vars.STAGING_ADMIN_CONFIG_VERSION }}
         run: bash scripts/ci/staging-admin-release.sh

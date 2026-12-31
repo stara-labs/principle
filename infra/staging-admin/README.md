@@ -11,9 +11,10 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | File or directory | Responsibility |
 | --- | --- |
 | [main.tf](main.tf) | Staging registry, panel runtime and release identities, secret container, scoped grants and the optional panel. |
+| [accounts.tf](accounts.tf) | Optional internal operator invitations, separate IAP audience, configuration and runtime identity. |
 | [issuer.tf](issuer.tf) | Separate sign-in backend, runtime identity, secret and optional issuer service. |
-| [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing between the two IAP backends. |
-| [monitoring.tf](monitoring.tf) | Optional staging diagnostics, denial counter and failure alerts for the two operator services. |
+| [edge.tf](edge.tf) | Dedicated IP, TLS frontend, panel backend and routing across the IAP backends. |
+| [monitoring.tf](monitoring.tf) | Optional staging diagnostics, denial counter and failure alerts for the deployed operator services. |
 | [upstream.tf](upstream.tf) | Optional Google metric warnings for the admin frontend, browser password method and operator authenticator. |
 | [federation.tf](federation.tf) | Separate release identity pool restricted to the staging admin workflow on main. |
 | [.terraform.lock.hcl](.terraform.lock.hcl) | Google provider selection and checksums. |
@@ -24,7 +25,12 @@ The operator uses only the [web panel](../../docs/engineering/initial-onboarding
 | [bootstrap.sql](bootstrap.sql) | Disabled database logins, function grants and synthetic delivery receipts. |
 | [tests/](tests/) | Mock plans for bootstrap, protected release and rejected inputs. |
 
-A null `release` omits both services. A panel release requires a staging admin
+For [operator accounts](../../docs/engineering/operator-accounts.md#staging-deployment),
+prepare the empty backend with `accounts_bootstrap`, then pin `accounts_release`.
+The panel and issuer share the `operator_directory` switch. Separate
+`accounts_operators` admission defaults to nobody.
+
+A null `release` omits all services. A panel release requires a staging admin
 `image` digest and a numeric config `version`. `operators` supplies up to
 two named IAP reviewers after [monitoring qualification](#operator-failure-monitoring).
 Start with the primary login. Approve the [second named operator](#second-named-operator) separately.

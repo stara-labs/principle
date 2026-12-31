@@ -50,13 +50,50 @@ Existing firm invitations stay on their synthetic transport. No production profi
    fallback to the static list. Retain its existing bootstrap profile. Verify the
    primary can still sign in before admitting the backup.
 
+## Staging deployment
+
+Operators use one admin site. The account backend holds the sending key and tenant
+write permissions. The panel and sign-in service never need those credentials.
+The invitation recipient reaches setup under IAP before obtaining a panel session.
+
+Use the [staging root](../../infra/staging-admin/accounts.tf). Review each plan
+and stop on changes outside the approved step. Keep all existing operator inputs.
+Pause and drain automatic panel releases before changing its configuration.
+
+1. With `accounts_bootstrap=true` only, reserve the identity, empty secret and
+   protected backend. Verify no workload, connector, reader or route. Read its
+   numeric ID from `accounts_audience_backend_id`.
+2. Separately publish the checked `operator-accounts` target to
+   `staging-admin-images/operator-accounts`. Record the immutable digest and
+   source. The customer, database, panel and sign-in publications cannot supply it.
+   Privately assemble one version of `staging-admin-accounts-config` with the
+   fields above, including the dedicated database password and restricted Resend
+   key. Keep values out of plans, logs and arguments. Verify tenant permissions,
+   including inherited denials outside the operator tenant.
+3. Set `accounts_release` to that digest and numbered version, leaving admission
+   empty. Verify private startup, exact mount, service identity, IAP-only ingress,
+   proxy header replacement, denial and failure monitoring without sending mail.
+4. Pin compatible panel and issuer configurations. Set `operator_directory=true`
+   and review both revisions. The switch is shared but deployments are independent.
+   Verify actual serving revisions before admission. Set the protected environment
+   variable `STAGING_ADMIN_DIRECTORY=enabled` and align `STAGING_ADMIN_CONFIG_VERSION`
+   before resuming automatic panel releases. An unset directory pin expects
+   the original panel environment with no directory flag.
+5. Admit the primary first through `accounts_operators`, a separately approved
+   subset of `operators`. From a clean browser sign in again with MFA, open
+   **Operators** and confirm the reserved account and **Send invitation** action.
+   Verify the recipient can reach the account backend for setup and the issuer
+   for onward sign-in under the approved admissions. Check the intended named
+   panel binding separately. A directory entry alone grants no firm privileges.
+   Close account admission on failure and follow recovery below.
+
 ## Walkthrough
 
 Open **Operators**, review the reserved address and choose **Send invitation**.
 Resend acceptance means queued for delivery. Check the controlled inbox separately.
 The recipient opens the fixed setup page under their Google work account, enters
-the one-time code within 24 hours and creates their own password. Complete
-authenticator setup within 15 minutes. Confirm Google’s recorded enrollment time falls inside that window. Only a fresh password and TOTP sign-in
+the one-time code within 24 hours of issuance and creates their own password. Complete
+authenticator setup within 15 minutes of a valid claim. Confirm Google’s recorded enrollment time falls inside that window. Only a fresh password and TOTP sign-in
 opens a session. Confirm the named backup can reach the panel and see only assigned
 firms. Verify recovery with a controlled account before real onboarding.
 

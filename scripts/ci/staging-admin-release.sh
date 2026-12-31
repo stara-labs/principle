@@ -11,6 +11,12 @@ image=us-central1-docker.pkg.dev/principle-staging-202611/staging-admin-images/a
 [[ "${DIGEST:-}" == "$image"@sha256:* && "${DIGEST#*@}" =~ ^sha256:[0-9a-f]{64}$ ]] || stop 'image digest'
 [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]] || stop 'run identity'
 [[ "${EXPECTED_CONFIG_VERSION:-}" =~ ^[1-9][0-9]*$ ]] || stop 'configuration pin'
+# The existing staging profile omits the directory flag entirely.
+case "${EXPECTED_DIRECTORY:-}" in
+  '') expected_env='[{"name":"OPERATOR_ENV","value":"staging"}]' ;;
+  enabled) expected_env='[{"name":"OPERATOR_ENV","value":"staging"},{"name":"OPERATOR_DIRECTORY","value":"enabled"}]' ;;
+  *) stop 'directory pin' ;;
+esac
 suffix="r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 candidate="$service-$suffix"
 tag="verify-$suffix"
@@ -48,7 +54,7 @@ cleanup_candidate() {
 
 verify_candidate() {
   run revisions describe "$candidate" | jq -e \
-    --arg image "$DIGEST" --arg revision "$candidate" --arg version "$EXPECTED_CONFIG_VERSION" '
+    --argjson expectedEnv "$expected_env" --arg image "$DIGEST" --arg revision "$candidate" --arg version "$EXPECTED_CONFIG_VERSION" '
     [.spec.volumes[] | select(.name == "config") | .secret] as $configs |
     .metadata.name == $revision and .status.imageDigest == $image and
     .spec.serviceAccountName == "stage-admin-runtime@principle-staging-202611.iam.gserviceaccount.com" and
@@ -57,7 +63,7 @@ verify_candidate() {
     ($configs | length) == 1 and $configs[0].secretName == "staging-admin-config" and
     [$configs[0].items[] | {key, path}] == [{key: $version, path: "config.json"}] and
     (.spec.volumes | length) == 1 and
-    .spec.containers[0].env == [{name:"OPERATOR_ENV",value:"staging"}] and
+    (.spec.containers[0].env | sort_by(.name)) == ($expectedEnv | sort_by(.name)) and
     .spec.containers[0].startupProbe.tcpSocket.port == 8080 and
     ([.status.conditions[] | select(.status == "True") | .type] as $ready |
       (["Ready", "Active", "ContainerHealthy"] - $ready) == [])' >/dev/null 2>&1

@@ -91,8 +91,10 @@ describe_candidate() {
   version='"18"'
   ready=True
   healthy=True
+  directory=""
   account=stage-admin-runtime
   case "$scenario" in
+    directory_on|unexpected_directory) directory=',{"name":"OPERATOR_DIRECTORY","value":"enabled"}' ;;
     mismatch) DIGEST=other ;;
     missing) version=null ;;
     wrong) version='"17"' ;;
@@ -106,7 +108,7 @@ describe_candidate() {
   "metadata":{"name":"principle-staging-admin-r11-1"},
   "status":{"imageDigest":"$DIGEST","conditions":[{"type":"Ready","status":"$ready"},{"type":"Active","status":"True"},{"type":"ContainerHealthy","status":"$healthy"}]},
   "spec":{
-    "containers":[{"env":[{"name":"OPERATOR_ENV","value":"staging"}],"startupProbe":{"tcpSocket":{"port":8080}},"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],
+    "containers":[{"env":[{"name":"OPERATOR_ENV","value":"staging"}$directory],"startupProbe":{"tcpSocket":{"port":8080}},"volumeMounts":[{"name":"config","mountPath":"/var/run/operator"}]}],
     "volumes":[{"name":"config","secret":{"secretName":"staging-admin-config",
       "items":[{"key":$version,"path":"config.json"}]}}],
     "serviceAccountName":"$account@principle-staging-202611.iam.gserviceaccount.com"
@@ -160,6 +162,7 @@ fail_case() {
 }
 
 publish_case() (
+  unset EXPECTED_DIRECTORY
   export scenario="$1" state="$root/publish-$1" EXPECTED_SHA="$GITHUB_SHA"
   export CHECKED_IMAGE=principle-staging-admin:local IMAGE="${DIGEST%@*}" PROJECT=principle-staging-202611
   export GITHUB_OUTPUT="$state/output"
@@ -199,6 +202,7 @@ publish_case success success
 # Each subshell owns its environment and mutation journal. Check the ordered
 # observations together so a later denial cannot hide an earlier mutation.
 run_case() (
+  unset EXPECTED_DIRECTORY
   export scenario="$1" state="$root/$1" EXPECTED_CONFIG_VERSION=18
   export GITHUB_STEP_SUMMARY="$state/summary"
   mkdir "$state"
@@ -214,6 +218,8 @@ run_case() (
     bad_run) export GITHUB_RUN_ATTEMPT=other ;;
     unpinned) unset EXPECTED_CONFIG_VERSION ;;
     latest) export EXPECTED_CONFIG_VERSION=latest ;;
+    directory_on|missing_directory) export EXPECTED_DIRECTORY=enabled ;;
+    bad_directory) export EXPECTED_DIRECTORY=yes ;;
   esac
 
   status=0
@@ -263,6 +269,10 @@ run_case allows_bypass before_update 'environment protection'
 run_case unprotected before_update 'main-only policy'
 run_case partial_traffic before_update 'initial traffic'
 
+run_case bad_directory before_update 'directory pin'
+run_case unexpected_directory before_promotion 'candidate verification'
+run_case missing_directory before_promotion 'candidate verification'
+run_case directory_on success
 run_case update_error before_promotion 'candidate update'
 for defect in mismatch read_error missing wrong alias not_ready unhealthy wrong_identity; do
   run_case "$defect" before_promotion 'candidate verification'
